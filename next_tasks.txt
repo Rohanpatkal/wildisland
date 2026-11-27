@@ -1,0 +1,40 @@
+task 1
+    subtask 1
+        add zombis follow player and damage 
+        make zombis autom and give good animations and visual feedback of damage and deathate
+        full zombis behaviour like other games
+
+    subtask 2
+        and add small tools like exe for tree cutting and collect wood
+        one pikex for remove stones and collect them in game player can buy from store 
+    
+    subtask 3
+        remove shoot,damage, collectable obsticles and that are no needed zombis can damage player
+        and give collactable wood , stones, gold and starting of game player has nothing only 150 coinse
+
+    subtask 4
+        add sound in this game for shooting collecting resources driving vehicles like this
+
+task 2
+make low poly good looking old style small tractor in blender
+make low poly tractor farming equepments in blender
+
+task 3 
+add tractor and equipments in game tractor can attach that equepments and start farming 
+in world one equepment can make grass land into farm land 
+second can start seeding then water pump like this
+
+task 4
+make game farming plus shooting test full scenarios and fix bugs and make game like farming and shooting game
+
+task 5
+player can expand thire island by one machine name sand collector from ocean 
+this muchine collect sand from ocean and near that machine add sand like this island expand 
+for player can make more farming area and playing area
+
+taks 6
+make real games like ui 
+
+task 7 
+test all tasks implemention correct and if miss something then add test and if 
+something not working correctly then fix make game more intresting 

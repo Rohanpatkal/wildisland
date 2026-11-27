@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WildLand — 3D Game Starter</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="WildLand 3D game viewport"></canvas>
+
+      <header class="hud" aria-label="Game status">
+        <div class="hud-group">
+          <div class="hud-pill" id="kills-display" aria-live="polite">
+            🧟 Kills: <strong id="kills-value">0</strong>
+          </div>
+          <div class="hud-pill" id="resources-display" aria-live="polite">
+            🪵 <strong id="wood-value">0</strong> · 🪨 <strong id="stone-value">0</strong> · ✨ <strong id="gold-value">0</strong>
+          </div>
+          <div class="hud-pill" id="coins-display" aria-live="polite">
+            🪙 <strong id="coins-value">150</strong>
+          </div>
+          <div class="hud-pill hud-accent" id="freelook-badge" aria-live="polite" hidden>
+            Free Look (Alt)
+          </div>
+        </div>
+        <div class="hud-group">
+          <button id="sound-toggle" class="hud-button" type="button" aria-pressed="false">
+            🔊 SFX
+          </button>
+          <button
+            id="bag-toggle"
+            class="hud-button"
+            type="button"
+            aria-expanded="false"
+            aria-controls="inventory-menu"
+          >
+            Bag (I)
+          </button>
+          <button
+            id="menu-toggle"
+            class="hud-button"
+            type="button"
+            aria-expanded="false"
+            aria-controls="pause-menu"
+          >
+            Menu (Esc)
+          </button>
+        </div>
+      </header>
+
+      <div id="underwater-tint" class="underwater-tint" aria-hidden="true" hidden></div>
+      <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
+      <div id="interact-prompt" class="interact-prompt" role="status" aria-live="polite" hidden></div>
+
+      <!-- Center PUBG Dynamic Crosshair & Hit Marker -->
+      <div id="crosshair" class="crosshair" aria-hidden="true" hidden>
+        <span class="ch-dot"></span>
+        <span class="ch-tick ch-top"></span>
+        <span class="ch-tick ch-bottom"></span>
+        <span class="ch-tick ch-left"></span>
+        <span class="ch-tick ch-right"></span>
+        <div id="hit-marker" class="hit-marker" hidden>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- Bottom-right PUBG Weapon & Ammo HUD -->
+      <aside id="weapon-hud" class="weapon-hud" aria-label="Equipped weapon status" hidden>
+        <div class="weapon-top">
+          <strong id="weapon-name">M416</strong>
+          <span id="weapon-mode" class="weapon-mode">AUTO (B)</span>
+        </div>
+        <div class="weapon-ammo">
+          <span id="weapon-mag" class="ammo-mag">30</span>
+          <span class="ammo-sep">/</span>
+          <span id="weapon-reserve" class="ammo-reserve">120</span>
+          <span id="weapon-caliber" class="ammo-caliber">5.56mm</span>
+        </div>
+        <div id="reload-track" class="reload-track" hidden>
+          <div id="reload-fill" class="reload-fill"></div>
+        </div>
+      </aside>
+
+      <!-- Bottom-center PUBG-style Oxygen + Boost + Health & Minecraft-style Hotbar -->
+      <section class="bottom-hud" aria-label="Player vitals and hotbar">
+        <div class="pubg-vitals">
+          <div class="boost-row" id="oxygen-row" hidden>
+            <span class="boost-badge oxygen-badge">🫁 O₂</span>
+            <div
+              class="oxygen-track"
+              role="progressbar"
+              aria-label="Oxygen"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="100"
+              id="oxygen-progressbar"
+            >
+              <div class="oxygen-fill" id="oxygen-fill" style="width: 100%"></div>
+            </div>
+            <span class="vital-num" id="oxygen-text">100</span>
+          </div>
+
+          <div class="boost-row">
+            <span class="boost-badge" id="boost-badge" aria-live="polite">⚡ BOOST</span>
+            <div
+              class="pubg-boost-track"
+              role="progressbar"
+              aria-label="Boost Energy"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="25"
+              id="energy-progressbar"
+            >
+              <div class="boost-segment seg-1">
+                <div class="boost-seg-fill" id="boost-seg-1"></div>
+              </div>
+              <div class="boost-segment seg-2">
+                <div class="boost-seg-fill" id="boost-seg-2"></div>
+              </div>
+              <div class="boost-segment seg-3">
+                <div class="boost-seg-fill" id="boost-seg-3"></div>
+              </div>
+              <div class="boost-segment seg-4">
+                <div class="boost-seg-fill" id="boost-seg-4"></div>
+              </div>
+            </div>
+            <span class="vital-num" id="energy-text">25</span>
+          </div>
+
+          <div
+            class="pubg-health-track"
+            role="progressbar"
+            aria-label="Health"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="100"
+            id="health-progressbar"
+          >
+            <div class="pubg-health-ghost" id="health-ghost" style="width: 100%"></div>
+            <div class="pubg-health-fill" id="health-fill" style="width: 100%"></div>
+            <span class="pubg-cap-marker" title="75% Bandage / First Aid cap" aria-hidden="true"></span>
+            <span class="pubg-health-label">
+              <span>+</span>
+              <strong id="health-text">100 / 100</strong>
+            </span>
+          </div>
+        </div>
+
+        <div class="selected-item-caption" id="selected-item-label" aria-live="polite">
+          Explorer Axe
+        </div>
+
+        <div class="hotbar" id="hotbar" role="toolbar" aria-label="Item hotbar"></div>
+      </section>
+
+      <!-- Minecraft-style Backpack + Hotbar Inventory Modal -->
+      <div
+        id="inventory-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="inventory-title"
+        hidden
+      >
+        <div class="panel inventory-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="inventory-title">Inventory</h2>
+              <p class="inventory-hint">
+                Click a slot then another to move or stack items. Press <kbd>F</kbd> to use consumables.
+              </p>
+            </div>
+            <button id="inventory-close" class="hud-button" type="button">Close (I)</button>
+          </div>
+
+          <div class="inventory-section-label">Backpack</div>
+          <div class="inventory-grid" id="backpack-grid" role="grid" aria-label="Backpack slots"></div>
+
+          <div class="inventory-section-label">Hotbar</div>
+          <div class="inventory-grid" id="inventory-hotbar-grid" role="grid" aria-label="Hotbar slots"></div>
+
+          <div class="actions">
+            <button id="use-item-button" class="primary-button" type="button">
+              Use Selected (F)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Store House Supply Shop Modal -->
+      <div
+        id="shop-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shop-title"
+        hidden
+      >
+        <div class="panel shop-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="shop-title">🏪 WildLand Supply Store</h2>
+              <p class="inventory-hint">
+                Buy tools, weapons, supplies &amp; vehicles — or sell Wood, Stone, and Gold for Coins.
+              </p>
+            </div>
+            <div class="hud-pill">🪙 <strong id="shop-coins">150</strong></div>
+          </div>
+
+          <div class="sell-bar" id="shop-sell-bar"></div>
+          <div class="shop-grid" id="shop-grid"></div>
+
+          <div class="actions">
+            <button id="shop-close" class="secondary-button" type="button">
+              Close Shop (G / Esc)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Eliminated / Drowned Overlay -->
+      <div
+        id="death-screen"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="death-title"
+        hidden
+      >
+        <div class="panel death-panel">
+          <h1 id="death-title">💀 Eliminated</h1>
+          <p class="subtitle" id="death-reason">You ran out of oxygen in deep water.</p>
+          <div class="actions">
+            <button id="respawn-button" class="primary-button" type="button">
+              Respawn on Island
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause / Accessibility Menu -->
+      <div
+        id="pause-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="menu-title"
+        hidden
+      >
+        <div class="panel">
+          <h1 id="menu-title">WildLand</h1>
+          <p class="subtitle">Simple &amp; Accessible 3D Starter</p>
+
+          <section aria-labelledby="controls-heading">
+            <h2 id="controls-heading">Controls</h2>
+            <ul class="controls-list">
+              <li><kbd>W A S D</kbd> or <kbd>Arrow Keys</kbd> — Move / Run</li>
+              <li><kbd>Shift</kbd> — Sprint (+speed at Boost Tier 3–4)</li>
+              <li><kbd>Space</kbd> — Jump</li>
+              <li><kbd>1</kbd>–<kbd>9</kbd> — Select hotbar slot / weapon</li>
+              <li><kbd>Left Click</kbd> or <kbd>J</kbd> — Fire weapon</li>
+              <li><kbd>Right Click</kbd> or <kbd>K</kbd> — Aim (ADS)</li>
+              <li><kbd>R</kbd> — Reload · <kbd>B</kbd> — Switch Auto / Single</li>
+              <li><kbd>F</kbd> — Use selected medical / boost item</li>
+              <li><kbd>G</kbd> — Open Supply Store (at Store House)</li>
+              <li><kbd>V</kbd> — Enter / Exit Vehicle (near Buggy)</li>
+              <li><kbd>I</kbd> or <kbd>Tab</kbd> — Open Inventory</li>
+              <li><kbd>C</kbd> — Celebrate / Cheer</li>
+              <li><kbd>Mouse</kbd> or <kbd>Q</kbd> / <kbd>E</kbd> — Look / Orbit camera</li>
+              <li><kbd>Hold Alt</kbd> — Free Look (PUBG-style 360° eye)</li>
+              <li><kbd>Scroll</kbd> — Zoom camera</li>
+              <li><kbd>Esc</kbd> or <kbd>P</kbd> — Pause / Menu</li>
+            </ul>
+          </section>
+
+          <section class="settings" aria-labelledby="accessibility-heading">
+            <h2 id="accessibility-heading">Accessibility</h2>
+            <label class="toggle-row">
+              <input type="checkbox" id="reduced-motion-toggle" />
+              <span>Reduced motion (gentle camera &amp; animations)</span>
+            </label>
+            <label class="toggle-row">
+              <input type="checkbox" id="high-contrast-toggle" />
+              <span>High contrast HUD</span>
+            </label>
+          </section>
+
+          <div class="actions">
+            <button id="resume-button" class="primary-button" type="button">
+              Resume Game
+            </button>
+            <button id="reset-button" class="secondary-button" type="button">
+              Reset World
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

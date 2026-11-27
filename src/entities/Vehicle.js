@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+import { clampToIsland, GAME_SETTINGS } from '../config/settings.js';
+
+/**
+ * Drivable PUBG-style off-road buggy spawned in the Store Parking Bay upon purchase.
+ */
+export class Vehicle {
+  constructor(model = null) {
+    this.mesh = model || this._createFallbackMesh();
+    this.mesh.visible = false;
+    this.owned = false;
+    this.speed = 0;
+    this.yaw = 0;
+    this.radius = 1.4;
+  }
+
+  _createFallbackMesh() {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.9, 3.0),
+      new THREE.MeshStandardMaterial({ color: 0x4d6b3c, roughness: 0.55 })
+    );
+    body.position.y = 0.65;
+    body.castShadow = true;
+    group.add(body);
+    return group;
+  }
+
+  spawnInParking(x, z, yaw = 0) {
+    this.owned = true;
+    this.speed = 0;
+    this.yaw = yaw;
+    this.mesh.position.set(x, 0, z);
+    this.mesh.rotation.set(0, yaw, 0);
+    this.mesh.visible = true;
+  }
+
+  reset() {
+    this.owned = false;
+    this.speed = 0;
+    this.yaw = 0;
+    this.mesh.visible = false;
+  }
+
+  isNear(pos, maxDist = 3.2) {
+    if (!this.owned) return false;
+    const dx = pos.x - this.mesh.position.x;
+    const dz = pos.z - this.mesh.position.z;
+    return dx * dx + dz * dz <= maxDist * maxDist;
+  }
+
+  getExitPosition() {
+    const sideX = -Math.cos(this.yaw) * 2.0;
+    const sideZ = Math.sin(this.yaw) * 2.0;
+    const clamped = clampToIsland(
+      this.mesh.position.x + sideX,
+      this.mesh.position.z + sideZ,
+      GAME_SETTINGS.world.playBoundary
+    );
+    return new THREE.Vector3(clamped.x, 0, clamped.z);
+  }
+
+  update(dt, input, obstacles, getFloorY = null, getMaxRadius = null) {
+    if (!this.owned) return;
+
+    const { forward, right } = input.getMoveAxes();
+    const maxForward = 20;
+    const maxReverse = -9;
+    const accel = 26;
+    const brake = 34;
+    const drag = 10;
+
+    if (input.isDown('Space')) {
+      if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);
+      else if (this.speed < 0) this.speed = Math.min(0, this.speed + brake * dt);
+    } else if (forward > 0) {
+      this.speed = Math.min(maxForward, this.speed + accel * dt);
+    } else if (forward < 0) {
+      this.speed = Math.max(maxReverse, this.speed - accel * 0.85 * dt);
+    } else {
+      if (this.speed > 0) this.speed = Math.max(0, this.speed - drag * dt);
+      else if (this.speed < 0) this.speed = Math.min(0, this.speed + drag * dt);
+    }
+
+    if (Math.abs(this.speed) > 0.4 && right !== 0) {
+      const steerDir = this.speed >= 0 ? -right : right;
+      const speedFactor = Math.min(1, Math.abs(this.speed) / 6);
+      this.yaw += steerDir * 2.2 * speedFactor * dt;
+    }
+
+    const vx = -Math.sin(this.yaw) * this.speed * dt;
+    const vz = -Math.cos(this.yaw) * this.speed * dt;
+    const boundary = GAME_SETTINGS.world.playBoundary - 1.2;
+
+    const nextX = this.mesh.position.x + vx;
+    const nextZ = this.mesh.position.z + vz;
+
+    if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
+      this.mesh.position.x = nextX;
+    } else {
+      this.speed *= 0.25;
+    }
+
+    if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
+      this.mesh.position.z = nextZ;
+    } else {
+      this.speed *= 0.25;
+    }
+
+    const maxR = getMaxRadius
+      ? getMaxRadius(this.mesh.position.x, this.mesh.position.z, 1.2)
+      : boundary;
+    const clamped = clampToIsland(this.mesh.position.x, this.mesh.position.z, maxR);
+    this.mesh.position.x = clamped.x;
+    this.mesh.position.z = clamped.z;
+    if (getFloorY) {
+      this.mesh.position.y = Math.max(-0.25, getFloorY(this.mesh.position.x, this.mesh.position.z));
+    }
+
+    this.mesh.rotation.y = this.yaw;
+  }
+
+  _collides(x, z, obstacles) {
+    for (const obs of obstacles) {
+      const dx = x - obs.x;
+      const dz = z - obs.z;
+      const minDist = this.radius + obs.radius;
+      if (dx * dx + dz * dz < minDist * minDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+
+const RESOURCE_SPECS = {
+  tree: { maxHealth: 60, dropId: 'wood', dropCount: 3, respawnTime: 25, tool: 'axe' },
+  stone: { maxHealth: 75, dropId: 'stone', dropCount: 3, respawnTime: 28, tool: 'pickaxe' },
+  gold: { maxHealth: 90, dropId: 'gold', dropCount: 2, respawnTime: 35, tool: 'pickaxe' },
+};
+
+/**
+ * Harvestable tree, stone boulder, or gold ore node with hit-shake and regrowth.
+ */
+export class ResourceNode {
+  constructor(type, x, y, z, mesh, radius) {
+    this.type = type;
+    this.spec = RESOURCE_SPECS[type];
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.mesh = mesh;
+    this.radius = radius;
+
+    this.health = this.spec.maxHealth;
+    this.depleted = false;
+    this.respawnTimer = 0;
+    this.shakeTimer = 0;
+    this.baseRotZ = mesh.rotation.z;
+    this.collider = { x, z, radius };
+  }
+
+  canHarvestWith(toolId) {
+    return !this.depleted && toolId === this.spec.tool;
+  }
+
+  hit(damage = 25) {
+    if (this.depleted) return null;
+    this.health = Math.max(0, this.health - damage);
+    this.shakeTimer = 0.22;
+
+    if (this.health <= 0) {
+      this.depleted = true;
+      this.respawnTimer = this.spec.respawnTime;
+      this.mesh.visible = false;
+      this.collider.radius = 0;
+      return {
+        destroyed: true,
+        dropId: this.spec.dropId,
+        dropCount: this.spec.dropCount,
+        x: this.x,
+        y: this.y,
+        z: this.z,
+      };
+    }
+
+    return { destroyed: false, x: this.x, y: this.y, z: this.z };
+  }
+
+  update(dt, elapsed) {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.mesh.rotation.z = this.baseRotZ + Math.sin(elapsed * 45) * 0.08 * (this.shakeTimer / 0.22);
+      if (this.shakeTimer === 0) {
+        this.mesh.rotation.z = this.baseRotZ;
+      }
+    }
+
+    if (this.depleted) {
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) {
+        this.reset();
+      }
+    }
+  }
+
+  reset() {
+    this.health = this.spec.maxHealth;
+    this.depleted = false;
+    this.respawnTimer = 0;
+    this.shakeTimer = 0;
+    this.mesh.visible = true;
+    this.mesh.rotation.z = this.baseRotZ;
+    this.collider.radius = this.radius;
+  }
+}
+
+/**
+ * Ground pickup for Wood, Stone, Gold, or Coins.
+ */
+export class ResourceDrop {
+  constructor(itemId, count, x, y, z) {
+    this.itemId = itemId;
+    this.count = count;
+    this.baseY = y + 0.42;
+    this.collected = false;
+    this.phase = Math.random() * Math.PI * 2;
+
+    const colorMap = {
+      wood: 0x8b5a2b,
+      stone: 0x94a3b8,
+      gold: 0xfacc15,
+      coin: 0xfbbf24,
+    };
+    const geo =
+      itemId === 'wood'
+        ? new THREE.CylinderGeometry(0.14, 0.14, 0.46, 7)
+        : new THREE.DodecahedronGeometry(0.24, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: colorMap[itemId] || 0xfacc15,
+      emissive: itemId === 'gold' || itemId === 'coin' ? 0xb45309 : 0x000000,
+      emissiveIntensity: itemId === 'gold' || itemId === 'coin' ? 0.35 : 0,
+      roughness: 0.45,
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    if (itemId === 'wood') {
+      this.mesh.rotation.z = Math.PI / 2;
+    }
+    this.mesh.position.set(x, this.baseY, z);
+    this.mesh.castShadow = true;
+  }
+
+  update(dt, elapsed, playerPos, reducedMotion) {
+    if (this.collected) return false;
+    if (!reducedMotion) {
+      this.mesh.rotation.y += dt * 2.2;
+      this.mesh.position.y = this.baseY + Math.sin(elapsed * 3.0 + this.phase) * 0.1;
+    }
+    const dx = playerPos.x - this.mesh.position.x;
+    const dz = playerPos.z - this.mesh.position.z;
+    if (dx * dx + dz * dz <= 1.65 * 1.65) {
+      this.collected = true;
+      return true;
+    }
+    return false;
+  }
+}

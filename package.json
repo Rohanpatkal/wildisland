@@ -1,0 +1,19 @@
+{
+  "name": "wildland",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A simple, accessible 3D game starter built with Three.js and Vite.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build:assets": "blender --background --python scripts/build_blender_assets.py"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

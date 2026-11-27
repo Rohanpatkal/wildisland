@@ -1,0 +1,333 @@
+import * as THREE from 'three';
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes an organic, wavy coastline radius (in meters) at a given angle.
+ */
+export function getCoastRadius(angle, baseRadius = 27) {
+  const wave =
+    Math.sin(angle * 3 + 0.5) * 2.1 +
+    Math.cos(angle * 5 - 0.9) * 1.3 +
+    Math.sin(angle * 8 + 1.4) * 0.65;
+  return baseRadius + wave;
+}
+
+/**
+ * Returns a flattening weight [0..1] near man-made structures (Store, Parking, Pool, Spawn)
+ * so buildings and pads rest cleanly without clipping.
+ */
+function getFlatPadFactor(x, z, poolSpot) {
+  const distStore = Math.hypot(x - -19.2, z - 0.0);
+  const storeFlat = 1 - smoothstep(6.2, 10.2, distStore);
+
+  const distSpawn = Math.hypot(x, z);
+  const spawnFlat = 1 - smoothstep(3.5, 7.0, distSpawn);
+
+  const nxPool = (x - poolSpot.x) / (poolSpot.radiusX + 2.8);
+  const nzPool = (z - poolSpot.z) / (poolSpot.radiusZ + 2.8);
+  const poolFlat = 1 - smoothstep(0.85, 1.35, Math.hypot(nxPool, nzPool));
+
+  return Math.max(storeFlat, spawnFlat, poolFlat);
+}
+
+/**
+ * Natural height (y) at any world (x, z) including rolling meadow, sandy beach slope,
+ * deep ocean seabed, and the freshwater pool basin.
+ */
+export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot) {
+  const nx = (x - poolSpot.x) / poolSpot.radiusX;
+  const nz = (z - poolSpot.z) / poolSpot.radiusZ;
+  const rPool = Math.hypot(nx, nz);
+  if (rPool < 1.0) {
+    if (rPool <= 0.65) return -1.1;
+    return -1.1 * ((1.0 - rPool) / 0.35);
+  }
+
+  const dist = Math.hypot(x, z);
+  const angle = Math.atan2(z, x);
+  const coastR = getCoastRadius(angle, baseRadius);
+
+  // Rolling natural meadow interior
+  const rawHills =
+    Math.sin(x * 0.14 + 0.3) * Math.cos(z * 0.13 - 0.5) * 0.42 +
+    Math.sin((x + z) * 0.24) * 0.18 +
+    Math.cos(x * 0.36 - z * 0.28) * 0.08;
+
+  const flatFactor = getFlatPadFactor(x, z, poolSpot);
+  const meadowFade = 1 - smoothstep(coastR - 6.0, coastR - 1.2, dist);
+  const interiorY = Math.max(-0.08, rawHills * (1 - flatFactor) * meadowFade);
+
+  // Smooth natural sandy beach slope into shallow water, then deeper ocean floor
+  const sandStart = coastR - 2.2;
+  const sandEnd = coastR + beachWidth;
+  if (dist <= sandStart) {
+    return interiorY;
+  }
+
+  if (dist <= sandEnd) {
+    const t = smoothstep(sandStart, sandEnd, dist);
+    const beachCrest = 0.08 * (1 - flatFactor);
+    return THREE.MathUtils.lerp(interiorY + beachCrest * (1 - t), -1.15, t);
+  }
+
+  // Deep ocean shelf sloping from -1.15m down to -6.5m deep
+  const deepT = smoothstep(sandEnd, coastR + 36, dist);
+  return THREE.MathUtils.lerp(-1.15, -6.5, deepT);
+}
+
+/**
+ * Builds the upward-facing (+Y) vertex-colored island mesh (lush grass -> dry grass -> natural sand)
+ * with a cut-out hole for the recessed oasis water pool.
+ */
+export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot) {
+  const angularSegs = 96;
+  const radialSegs = 28;
+
+  const positions = [];
+  const colors = [];
+  const meta = [];
+
+  const grassRich = new THREE.Color(0x4b8f36);
+  const grassWarm = new THREE.Color(0x6da843);
+  const grassDry = new THREE.Color(0x9cb158);
+  const sandDry = new THREE.Color(0xe3d2a4);
+  const sandWet = new THREE.Color(0xb69c6d);
+  const tempColor = new THREE.Color();
+
+  for (let rIdx = 0; rIdx <= radialSegs; rIdx += 1) {
+    const rFrac = rIdx / radialSegs;
+    for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
+      const angle = (aIdx / angularSegs) * Math.PI * 2;
+      const coastR = getCoastRadius(angle, baseRadius);
+      const localMaxR = coastR + beachWidth;
+      const rad = rFrac * localMaxR;
+      const x = Math.cos(angle) * rad;
+      const z = Math.sin(angle) * rad;
+      const y = getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot);
+
+      positions.push(x, y, z);
+      meta.push({ x, z, rad, coastR });
+
+      const patchNoise =
+        0.5 +
+        0.3 * Math.sin(x * 0.22 + z * 0.17) +
+        0.2 * Math.cos(x * 0.45 - z * 0.39);
+      tempColor.copy(grassRich).lerp(grassWarm, Math.max(0, Math.min(1, patchNoise)));
+
+      const grassToDry = smoothstep(coastR - 4.8, coastR - 1.6, rad);
+      tempColor.lerp(grassDry, grassToDry * 0.75);
+
+      const dryToSand = smoothstep(coastR - 2.3, coastR + 0.5, rad);
+      tempColor.lerp(sandDry, dryToSand);
+
+      const wetFactor = smoothstep(-0.08, -0.55, y);
+      tempColor.lerp(sandWet, wetFactor * 0.85);
+
+      colors.push(tempColor.r, tempColor.g, tempColor.b);
+    }
+  }
+
+  const indices = [];
+  const stride = angularSegs + 1;
+  const isInsidePool = (idx) => {
+    const { x, z } = meta[idx];
+    const nx = (x - poolSpot.x) / (poolSpot.radiusX - 0.15);
+    const nz = (z - poolSpot.z) / (poolSpot.radiusZ - 0.15);
+    return nx * nx + nz * nz < 1.0;
+  };
+
+  for (let rIdx = 0; rIdx < radialSegs; rIdx += 1) {
+    for (let aIdx = 0; aIdx < angularSegs; aIdx += 1) {
+      const a = rIdx * stride + aIdx;
+      const b = a + 1;
+      const c = (rIdx + 1) * stride + aIdx;
+      const d = c + 1;
+
+      // Positive +Y upward winding order for (cos(a)*r, y, sin(a)*r)
+      if (!(isInsidePool(a) && isInsidePool(b) && isInsidePool(c))) {
+        indices.push(a, b, c);
+      }
+      if (!(isInsidePool(b) && isInsidePool(c) && isInsidePool(d))) {
+        indices.push(b, d, c);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * Builds a sloped underwater seabed, translucent multi-depth ocean surface (visible from above and below),
+ * and a soft sea-foam shoreline ribbon.
+ */
+export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLevel = -0.26) {
+  const angularSegs = 96;
+  const radialSegs = 22;
+  const stride = angularSegs + 1;
+
+  // 1. Sloped underwater Seabed beneath the translucent ocean
+  const bedPositions = [];
+  const bedColors = [];
+  const bedIndices = [];
+  const bedSand = new THREE.Color(0xb0996c);
+  const bedShelf = new THREE.Color(0x3a6468);
+  const bedAbyss = new THREE.Color(0x0b2233);
+  const bedColor = new THREE.Color();
+
+  for (let rIdx = 0; rIdx <= radialSegs; rIdx += 1) {
+    const t = Math.pow(rIdx / radialSegs, 1.75);
+    for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
+      const angle = (aIdx / angularSegs) * Math.PI * 2;
+      const coastR = getCoastRadius(angle, baseRadius);
+      const startR = coastR + beachWidth - 0.4;
+      const rad = THREE.MathUtils.lerp(startR, oceanRadius, t);
+      const x = Math.cos(angle) * rad;
+      const z = Math.sin(angle) * rad;
+
+      const deepT = smoothstep(coastR + beachWidth, coastR + 36, rad);
+      const y = THREE.MathUtils.lerp(-1.1, -6.5, deepT);
+      bedPositions.push(x, y, z);
+
+      if (deepT < 0.35) {
+        bedColor.copy(bedSand).lerp(bedShelf, deepT / 0.35);
+      } else {
+        bedColor.copy(bedShelf).lerp(bedAbyss, (deepT - 0.35) / 0.65);
+      }
+      bedColors.push(bedColor.r, bedColor.g, bedColor.b);
+    }
+  }
+
+  for (let rIdx = 0; rIdx < radialSegs; rIdx += 1) {
+    for (let aIdx = 0; aIdx < angularSegs; aIdx += 1) {
+      const a = rIdx * stride + aIdx;
+      const b = a + 1;
+      const c = (rIdx + 1) * stride + aIdx;
+      const d = c + 1;
+      bedIndices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const bedGeo = new THREE.BufferGeometry();
+  bedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bedPositions, 3));
+  bedGeo.setAttribute('color', new THREE.Float32BufferAttribute(bedColors, 3));
+  bedGeo.setIndex(bedIndices);
+  bedGeo.computeVertexNormals();
+  const seabedMesh = new THREE.Mesh(
+    bedGeo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
+  );
+  seabedMesh.receiveShadow = true;
+
+  // 2. Translucent Ocean Surface (DoubleSide so underwater look-up works cleanly!)
+  const positions = [];
+  const colors = [];
+  const baseY = [];
+
+  const shallowColor = new THREE.Color(0x28bfd4);
+  const midColor = new THREE.Color(0x0b7599);
+  const deepColor = new THREE.Color(0x052d49);
+  const temp = new THREE.Color();
+
+  for (let rIdx = 0; rIdx <= radialSegs; rIdx += 1) {
+    const t = Math.pow(rIdx / radialSegs, 1.85);
+    for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
+      const angle = (aIdx / angularSegs) * Math.PI * 2;
+      const coastR = getCoastRadius(angle, baseRadius);
+      const innerR = coastR + 0.6;
+      const rad = THREE.MathUtils.lerp(innerR, oceanRadius, t);
+      const x = Math.cos(angle) * rad;
+      const z = Math.sin(angle) * rad;
+
+      positions.push(x, 0, z);
+      baseY.push(0);
+
+      const distFromShore = rad - innerR;
+      if (distFromShore < 18) {
+        temp.copy(shallowColor).lerp(midColor, distFromShore / 18);
+      } else {
+        temp.copy(midColor).lerp(deepColor, Math.min(1, (distFromShore - 18) / 70));
+      }
+      colors.push(temp.r, temp.g, temp.b);
+    }
+  }
+
+  const indices = [];
+  for (let rIdx = 0; rIdx < radialSegs; rIdx += 1) {
+    for (let aIdx = 0; aIdx < angularSegs; aIdx += 1) {
+      const a = rIdx * stride + aIdx;
+      const b = a + 1;
+      const c = (rIdx + 1) * stride + aIdx;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const oceanGeo = new THREE.BufferGeometry();
+  oceanGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  oceanGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  oceanGeo.setIndex(indices);
+  oceanGeo.computeVertexNormals();
+
+  const oceanMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.1,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  oceanMesh.position.y = oceanLevel;
+  oceanMesh.receiveShadow = true;
+
+  // 3. Organic sea-foam shoreline ribbon
+  const foamPositions = [];
+  const foamIndices = [];
+  for (let ring = 0; ring < 2; ring += 1) {
+    const offset = ring === 0 ? 1.35 : 2.05;
+    for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
+      const angle = (aIdx / angularSegs) * Math.PI * 2;
+      const rad = getCoastRadius(angle, baseRadius) + offset;
+      foamPositions.push(Math.cos(angle) * rad, 0, Math.sin(angle) * rad);
+    }
+  }
+  for (let aIdx = 0; aIdx < angularSegs; aIdx += 1) {
+    const a = aIdx;
+    const b = a + 1;
+    const c = stride + aIdx;
+    const d = c + 1;
+    foamIndices.push(a, b, c, b, d, c);
+  }
+  const foamGeo = new THREE.BufferGeometry();
+  foamGeo.setAttribute('position', new THREE.Float32BufferAttribute(foamPositions, 3));
+  foamGeo.setIndex(foamIndices);
+  foamGeo.computeVertexNormals();
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: 0xf0f9ff,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const foamMesh = new THREE.Mesh(foamGeo, foamMat);
+  foamMesh.position.y = oceanLevel + 0.03;
+
+  return { seabedMesh, oceanMesh, oceanBaseY: new Float32Array(baseY), foamMesh };
+}

@@ -1,0 +1,443 @@
+import * as THREE from 'three';
+import { GAME_SETTINGS } from '../config/settings.js';
+import { ResourceDrop, ResourceNode } from '../entities/ResourceNode.js';
+import { createRock, createTree } from './Environment.js';
+import {
+  createIslandTerrainMesh,
+  createOceanVisuals,
+  getCoastRadius,
+  getTerrainHeight,
+} from './IslandTerrain.js';
+
+const TREE_SPOTS = [
+  [-8, -7, 1.1],
+  [9, -10, 1.2],
+  [-14, 6, 1.0],
+  [12, 8, 1.3],
+  [-5, 14, 0.95],
+  [16, -3, 1.15],
+  [-18, -12, 1.25],
+  [4, -18, 1.05],
+  [2, 16, 1.1],
+];
+
+const ROCK_SPOTS = [
+  [-6, 4, 0.9],
+  [6, -4, 1.1],
+  [11, 13, 1.0],
+  [-12, -3, 1.2],
+];
+
+const GOLD_SPOTS = [
+  [11, -13, 1.05],
+  [-11, 13, 1.1],
+  [14, 14, 1.0],
+];
+
+export const STORE_SPOT = {
+  x: -20,
+  z: -6,
+  yaw: -Math.PI / 2,
+  counterX: -17.0,
+  counterZ: -6,
+  interactRadius: 3.0,
+};
+
+export const PARKING_SPOT = {
+  x: -20,
+  z: 0,
+  yaw: -Math.PI / 2,
+};
+
+export const TANK_PARKING_SPOT = {
+  x: -20,
+  z: 6.2,
+  yaw: -Math.PI / 2,
+};
+
+export const WATER_POOL_SPOT = {
+  x: 19,
+  z: 7,
+  radiusX: 4.6,
+  radiusZ: 3.6,
+};
+
+/**
+ * Owns terrain, ocean, store house, parking bays, water pool, harvestable resources, and pickups.
+ */
+export class World {
+  constructor(scene, assets = null) {
+    this.scene = scene;
+    this.assets = assets;
+    this.islandRadius = GAME_SETTINGS.world.islandRadius;
+    this.obstacles = [];
+    this.obstacleMeshes = [];
+    this.resourceNodes = [];
+    this.drops = [];
+    this.waterMesh = null;
+    this.waterBaseY = null;
+    this.oceanMesh = null;
+    this.oceanBaseY = null;
+
+    this._addLights();
+    this._addGround();
+    this._addOcean();
+    this._populateProps();
+    this._populateStoreAndParking();
+    this._populateWaterPool();
+  }
+
+  _addLights() {
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.85);
+    this.scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.4);
+    sun.position.set(18, 28, 14);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 80;
+    const extent = 35;
+    sun.shadow.camera.left = -extent;
+    sun.shadow.camera.right = extent;
+    sun.shadow.camera.top = extent;
+    sun.shadow.camera.bottom = -extent;
+    this.scene.add(sun);
+  }
+
+  _addGround() {
+    const islandMesh = createIslandTerrainMesh(
+      this.islandRadius,
+      GAME_SETTINGS.world.beachWidth,
+      WATER_POOL_SPOT
+    );
+    this.scene.add(islandMesh);
+  }
+
+  _addOcean() {
+    const { seabedMesh, oceanMesh, oceanBaseY, foamMesh } = createOceanVisuals(
+      this.islandRadius,
+      GAME_SETTINGS.world.beachWidth,
+      GAME_SETTINGS.world.oceanRadius,
+      GAME_SETTINGS.world.oceanLevel
+    );
+    this.oceanMesh = oceanMesh;
+    this.oceanBaseY = oceanBaseY;
+    this.scene.add(seabedMesh);
+    this.scene.add(oceanMesh);
+    this.scene.add(foamMesh);
+  }
+
+  _populateProps() {
+    for (const [x, z, scale] of TREE_SPOTS) {
+      const y = this.getFloorY(x, z);
+      const mesh = this.assets?.clone('pineTree') || createTree(x, z, scale).mesh;
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(scale);
+      this.scene.add(mesh);
+      this._registerObstacleMeshes(mesh);
+
+      const node = new ResourceNode('tree', x, y, z, mesh, 0.55 * scale);
+      this.resourceNodes.push(node);
+      this.obstacles.push(node.collider);
+    }
+
+    for (const [x, z, scale] of ROCK_SPOTS) {
+      const y = this.getFloorY(x, z);
+      const mesh = this.assets?.clone('rock') || createRock(x, z, scale).mesh;
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(scale);
+      mesh.rotation.y = x * 0.7;
+      this.scene.add(mesh);
+      this._registerObstacleMeshes(mesh);
+
+      const node = new ResourceNode('stone', x, y, z, mesh, 0.9 * scale);
+      this.resourceNodes.push(node);
+      this.obstacles.push(node.collider);
+    }
+
+    for (const [x, z, scale] of GOLD_SPOTS) {
+      const y = this.getFloorY(x, z);
+      const mesh = this.assets?.clone('goldRock') || createRock(x, z, scale).mesh;
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(scale);
+      mesh.rotation.y = z * 0.6;
+      this.scene.add(mesh);
+      this._registerObstacleMeshes(mesh);
+
+      const node = new ResourceNode('gold', x, y, z, mesh, 0.9 * scale);
+      this.resourceNodes.push(node);
+      this.obstacles.push(node.collider);
+    }
+
+    this._populateCoastalNature();
+  }
+
+  _populateCoastalNature() {
+    const rockAngles = [0.22, 0.72, 1.35, 1.85, 2.55, 3.65, 4.15, 4.82, 5.45, 5.95];
+    for (let i = 0; i < rockAngles.length; i += 1) {
+      const a = rockAngles[i];
+      const rad = getCoastRadius(a, this.islandRadius) + (i % 2 === 0 ? 0.4 : 1.1);
+      const x = Math.cos(a) * rad;
+      const z = Math.sin(a) * rad;
+      const y = this.getFloorY(x, z);
+      const scale = 0.65 + (i % 3) * 0.28;
+      const model = this.assets?.clone('rock');
+      if (model) {
+        model.position.set(x, y - 0.08, z);
+        model.scale.setScalar(scale);
+        model.rotation.y = a * 2.1;
+        this.scene.add(model);
+        this._registerObstacleMeshes(model);
+        this.obstacles.push({ x, z, radius: 0.75 * scale });
+      }
+    }
+
+    const tuftGeo = new THREE.ConeGeometry(0.18, 0.42, 5);
+    const tuftMat = new THREE.MeshStandardMaterial({ color: 0x437c32, roughness: 0.9 });
+    for (let i = 0; i < 36; i += 1) {
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const rad = 4.5 + ((i * 3.7) % (this.islandRadius - 7.5));
+      const x = Math.cos(a) * rad;
+      const z = Math.sin(a) * rad;
+      if (Math.hypot(x - -19.2, z) < 7.5) continue;
+      const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.8);
+      const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.8);
+      if (nx * nx + nz * nz <= 1.0) continue;
+
+      const y = this.getFloorY(x, z);
+      const cluster = new THREE.Group();
+      for (let b = 0; b < 3; b += 1) {
+        const blade = new THREE.Mesh(tuftGeo, tuftMat);
+        blade.position.set((b - 1) * 0.14, 0.18, (b % 2) * 0.1);
+        blade.rotation.set(0.15 * (b - 1), b * 1.1, 0.12 * (1 - b));
+        cluster.add(blade);
+      }
+      cluster.position.set(x, y, z);
+      this.scene.add(cluster);
+    }
+  }
+
+  _registerObstacleMeshes(root) {
+    root.traverse((child) => {
+      if (child.isMesh) {
+        this.obstacleMeshes.push(child);
+      }
+    });
+  }
+
+  _populateStoreAndParking() {
+    const storeModel = this.assets?.clone('storeHouse');
+    if (storeModel) {
+      storeModel.position.set(STORE_SPOT.x, 0, STORE_SPOT.z);
+      storeModel.rotation.y = STORE_SPOT.yaw;
+      this.scene.add(storeModel);
+      this._registerObstacleMeshes(storeModel);
+    } else {
+      const fallback = new THREE.Mesh(
+        new THREE.BoxGeometry(4.2, 2.6, 3.4),
+        new THREE.MeshStandardMaterial({ color: 0xd9c7a3, roughness: 0.85 })
+      );
+      fallback.position.set(STORE_SPOT.x, 1.3, STORE_SPOT.z);
+      fallback.castShadow = true;
+      this.scene.add(fallback);
+      this.obstacleMeshes.push(fallback);
+    }
+    this.obstacles.push({ x: STORE_SPOT.x, z: STORE_SPOT.z, radius: 2.55 });
+
+    const padGeo = new THREE.RingGeometry(0.9, 1.35, 24);
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x22c55e,
+      emissiveIntensity: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const shopPad = new THREE.Mesh(padGeo, padMat);
+    shopPad.rotation.x = -Math.PI / 2;
+    shopPad.position.set(STORE_SPOT.counterX, 0.03, STORE_SPOT.counterZ);
+    this.scene.add(shopPad);
+
+    this._createParkingBay(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw, 3.8, 5.2, 0xfacc15);
+    this._createParkingBay(
+      TANK_PARKING_SPOT.x,
+      TANK_PARKING_SPOT.z,
+      TANK_PARKING_SPOT.yaw,
+      4.6,
+      6.0,
+      0xf97316
+    );
+  }
+
+  _createParkingBay(x, z, yaw, width, length, stripeColor) {
+    const parkGroup = new THREE.Group();
+    parkGroup.position.set(x, 0.02, z);
+    parkGroup.rotation.y = yaw;
+
+    const asphalt = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, length),
+      new THREE.MeshStandardMaterial({ color: 0x2b313a, roughness: 0.92 })
+    );
+    asphalt.rotation.x = -Math.PI / 2;
+    asphalt.receiveShadow = true;
+    parkGroup.add(asphalt);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: stripeColor });
+    const halfW = width / 2 - 0.14;
+    const halfL = length / 2 - 0.14;
+
+    const leftLine = new THREE.Mesh(new THREE.PlaneGeometry(0.14, length - 0.3), lineMat);
+    leftLine.rotation.x = -Math.PI / 2;
+    leftLine.position.set(-halfW, 0.01, 0);
+    const rightLine = leftLine.clone();
+    rightLine.position.set(halfW, 0.01, 0);
+    const backLine = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.16, 0.14), lineMat);
+    backLine.rotation.x = -Math.PI / 2;
+    backLine.position.set(0, 0.01, halfL);
+
+    const pVert = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.2), lineMat);
+    pVert.rotation.x = -Math.PI / 2;
+    pVert.position.set(-0.32, 0.01, 0);
+    const pTop = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.2), lineMat);
+    pTop.rotation.x = -Math.PI / 2;
+    pTop.position.set(-0.08, 0.01, -0.5);
+    const pMid = pTop.clone();
+    pMid.position.set(-0.08, 0.01, 0.02);
+    const pSide = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.65), lineMat);
+    pSide.rotation.x = -Math.PI / 2;
+    pSide.position.set(0.22, 0.01, -0.24);
+
+    parkGroup.add(leftLine, rightLine, backLine, pVert, pTop, pMid, pSide);
+    this.scene.add(parkGroup);
+  }
+
+  isNearStore(pos) {
+    const dx = pos.x - STORE_SPOT.counterX;
+    const dz = pos.z - STORE_SPOT.counterZ;
+    return dx * dx + dz * dz <= STORE_SPOT.interactRadius * STORE_SPOT.interactRadius;
+  }
+
+  _populateWaterPool() {
+    const poolModel = this.assets?.clone('waterPool');
+    if (poolModel) {
+      poolModel.position.set(WATER_POOL_SPOT.x, 0, WATER_POOL_SPOT.z);
+      this.scene.add(poolModel);
+
+      const surface = poolModel.getObjectByName('WaterSurface');
+      if (surface && surface.isMesh && surface.geometry?.attributes?.position) {
+        this.waterMesh = surface;
+        const posAttr = surface.geometry.attributes.position;
+        this.waterBaseY = new Float32Array(posAttr.count);
+        for (let i = 0; i < posAttr.count; i += 1) {
+          this.waterBaseY[i] = posAttr.getY(i);
+        }
+      }
+    }
+  }
+
+  isInWater(pos) {
+    if (pos.y > 0.35) return false;
+    const nx = (pos.x - WATER_POOL_SPOT.x) / WATER_POOL_SPOT.radiusX;
+    const nz = (pos.z - WATER_POOL_SPOT.z) / WATER_POOL_SPOT.radiusZ;
+    return nx * nx + nz * nz <= 1.0;
+  }
+
+  getFloorY(x, z) {
+    return getTerrainHeight(
+      x,
+      z,
+      this.islandRadius,
+      GAME_SETTINGS.world.beachWidth,
+      WATER_POOL_SPOT
+    );
+  }
+
+  getWalkBoundaryAt(x, z, margin = 0) {
+    const angle = Math.atan2(z, x);
+    return getCoastRadius(angle, this.islandRadius) + 2.0 - margin;
+  }
+
+  getSwimBoundary() {
+    return GAME_SETTINGS.world.swimBoundary;
+  }
+
+  findHarvestableNear(pos, toolId, maxDist = 3.2) {
+    let best = null;
+    let bestDistSq = maxDist * maxDist;
+    for (const node of this.resourceNodes) {
+      if (!node.canHarvestWith(toolId)) continue;
+      const dx = pos.x - node.x;
+      const dz = pos.z - node.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = node;
+      }
+    }
+    return best;
+  }
+
+  spawnDrop(itemId, count, x, z) {
+    const y = this.getFloorY(x, z);
+    const drop = new ResourceDrop(itemId, count, x, y, z);
+    this.scene.add(drop.mesh);
+    this.drops.push(drop);
+  }
+
+  update(dt, elapsed, playerPos, reducedMotion) {
+    if (!reducedMotion) {
+      if (this.waterMesh && this.waterBaseY) {
+        const posAttr = this.waterMesh.geometry.attributes.position;
+        for (let i = 0; i < posAttr.count; i += 1) {
+          const x = posAttr.getX(i);
+          const z = posAttr.getZ(i);
+          const wave =
+            Math.sin(x * 1.3 + elapsed * 2.2) * 0.025 +
+            Math.cos(z * 1.6 - elapsed * 1.8) * 0.02;
+          posAttr.setY(i, this.waterBaseY[i] + wave);
+        }
+        posAttr.needsUpdate = true;
+        this.waterMesh.geometry.computeVertexNormals();
+      }
+      if (this.oceanMesh && this.oceanBaseY) {
+        const posAttr = this.oceanMesh.geometry.attributes.position;
+        for (let i = 0; i < posAttr.count; i += 1) {
+          const x = posAttr.getX(i);
+          const z = posAttr.getZ(i);
+          const dist = Math.hypot(x, z);
+          if (dist < 110) {
+            const swell =
+              Math.sin(dist * 0.25 - elapsed * 1.6) * 0.06 +
+              Math.cos(x * 0.14 + z * 0.14 + elapsed * 1.1) * 0.04;
+            posAttr.setY(i, this.oceanBaseY[i] + swell);
+          }
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
+
+    for (const node of this.resourceNodes) {
+      node.update(dt, elapsed);
+    }
+
+    const collected = [];
+    for (let i = this.drops.length - 1; i >= 0; i -= 1) {
+      const drop = this.drops[i];
+      if (drop.update(dt, elapsed, playerPos, reducedMotion)) {
+        collected.push({ id: drop.itemId, count: drop.count });
+        this.scene.remove(drop.mesh);
+        this.drops.splice(i, 1);
+      }
+    }
+    return collected;
+  }
+
+  reset() {
+    for (const node of this.resourceNodes) {
+      node.reset();
+    }
+    for (const drop of this.drops) {
+      this.scene.remove(drop.mesh);
+    }
+    this.drops = [];
+  }
+}
