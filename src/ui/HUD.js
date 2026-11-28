@@ -1382,7 +1382,8 @@ export class HUD {
         summary.mode === 'host' ? '👑 Host (You)' : 'You'
       );
       for (const p of summary.peers || []) {
-        addRow(p.name, p.color, p.isHost ? '👑 Host' : p.transport === 'rtc' ? '🌐 Online' : '⚡ Tab');
+        const badge = p.isHost ? '👑 Host' : p.transport === 'rtc' ? '🌐 Online' : p.transport === 'lan' ? '📶 Wi-Fi' : '⚡ Tab';
+        addRow(p.name, p.color, badge);
       }
     }
   }

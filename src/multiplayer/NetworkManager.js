@@ -5,6 +5,16 @@ const Peer = PeerPkg?.Peer || PeerPkg;
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_PREFIX = 'wildland-room-';
 
+const RTC_ICE_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+  iceCandidatePoolSize: 4,
+};
+
 function sanitizeCode(raw) {
   return String(raw || '')
     .toUpperCase()
@@ -31,9 +41,10 @@ const PLAYER_COLORS = [
 ];
 
 /**
- * Dual-transport P2P multiplayer session manager:
- * - WebRTC (PeerJS) for cross-device / online Room Code & invite links (static hosting ready)
- * - BroadcastChannel for instant same-browser multi-tab sync without external network dependency
+ * Multi-transport P2P multiplayer session manager:
+ * - WebRTC (PeerJS + multi-STUN + JSON + send-queue) for cross-device / internet Play
+ * - Same-origin LAN HTTP/SSE relay (`/__wildland_mp`) when running under Vite Dev/Preview on local Wi-Fi
+ * - BroadcastChannel for instant zero-latency sync between tabs on the same browser
  */
 export class NetworkManager {
   constructor({
@@ -58,14 +69,15 @@ export class NetworkManager {
 
     this.peer = null;
     this.bc = null;
+    this.lanEs = null;
+    this.lanAvailable = false;
     this.status = 'offline'; // 'offline' | 'connecting' | 'connected' | 'error'
     this.statusText = 'Offline (Solo)';
 
-    // peerId -> { peerId, name, color, transport: 'bc' | 'rtc', conn?, isHost? }
+    // peerId -> { peerId, name, color, transport: 'bc' | 'lan' | 'rtc', conn?, queue?, isHost? }
     this.peers = new Map();
     this._joinTimer = null;
     this._heartbeatTimer = null;
-    this._peerDeadTimer = null;
     this._lastSeen = new Map();
   }
 
@@ -115,19 +127,33 @@ export class NetworkManager {
     this.mode = 'host';
     this.roomCode = roomCode;
     this.hostPeerId = this.localPeerId;
-    this._setStatus('connecting', `Starting Room ${roomCode}...`);
+    this._setStatus('connecting', `Registering Room ${roomCode} online...`);
 
     this._openBroadcastChannel(roomCode);
+    this._tryOpenLanRelay(roomCode);
     this._startHeartbeat();
 
-    // Try opening PeerJS for cross-device WebRTC; tab-sync remains live even if PeerJS server is offline
+    // Open PeerJS WebRTC host for cross-device / internet play
     try {
-      const peer = new Peer(`${ROOM_PREFIX}${roomCode}`, { debug: 0 });
+      const peer = new Peer(`${ROOM_PREFIX}${roomCode}`, {
+        debug: 0,
+        config: RTC_ICE_CONFIG,
+      });
       this.peer = peer;
 
       peer.on('open', () => {
         if (this.mode !== 'host' || this.roomCode !== roomCode) return;
-        this._setStatus('connected', `Hosting Online Room ${roomCode}`);
+        this._setStatus('connected', `🌐 Online Room Ready: ${roomCode}`);
+      });
+
+      peer.on('disconnected', () => {
+        if (this.mode === 'host' && this.peer === peer && !peer.destroyed) {
+          try {
+            peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
       });
 
       peer.on('connection', (conn) => {
@@ -140,21 +166,24 @@ export class NetworkManager {
 
       peer.on('error', (err) => {
         if (this.mode !== 'host') return;
-        const msg = err?.type === 'unavailable-id'
-          ? `Room code ${roomCode} busy online — tab-sync active`
-          : `Local Tab-Sync Ready (${roomCode})`;
-        this._setStatus('connected', msg);
+        const localHint = this.lanAvailable ? 'LAN/Wi-Fi + Tab Sync Ready' : 'Tab Sync Ready';
+        if (err?.type === 'unavailable-id') {
+          this._setStatus('connected', `⚠️ Code ${roomCode} busy online (${localHint})`);
+        } else {
+          this._setStatus('connected', `⚠️ ${localHint} (Online signal unavailable)`);
+        }
       });
     } catch {
-      this._setStatus('connected', `Local Tab-Sync Ready (${roomCode})`);
+      this._setStatus('connected', `Local Room Ready (${roomCode})`);
     }
 
-    // BroadcastChannel host is immediately ready for same-browser tabs
+    // Immediate local readiness fallback if BroadcastChannel / LAN is used without external net
     setTimeout(() => {
       if (this.mode === 'host' && this.status === 'connecting') {
-        this._setStatus('connected', `Hosting Room ${roomCode}`);
+        const hint = this.lanAvailable ? `LAN Wi-Fi Ready: ${roomCode}` : `Hosting Room ${roomCode} (connecting online...)`;
+        this._setStatus('connected', hint);
       }
-    }, 180);
+    }, 350);
 
     return roomCode;
   }
@@ -175,6 +204,16 @@ export class NetworkManager {
     this._setStatus('connecting', `Connecting to Room ${cleanCode}...`);
 
     this._openBroadcastChannel(cleanCode);
+    this._tryOpenLanRelay(cleanCode).then((lanUp) => {
+      if (lanUp && this.mode === 'client' && this.status !== 'connected') {
+        this._sendLan({
+          kind: 'hello',
+          from: this.localPeerId,
+          name: this.localName,
+          color: this.localColor,
+        });
+      }
+    });
     this._startHeartbeat();
 
     // 1) Probe same-browser BroadcastChannel immediately
@@ -185,37 +224,102 @@ export class NetworkManager {
       color: this.localColor,
     });
 
-    // 2) Dial PeerJS WebRTC host shortly after so same-browser tabs connect instantaneously via BroadcastChannel
+    // 2) Give BroadcastChannel + LAN relay ~320ms to answer cleanly before dialing PeerJS WebRTC
     this._joinTimer = setTimeout(() => {
       this._joinTimer = null;
       if (this.mode !== 'client' || this.status === 'connected') return;
       this._connectViaPeerJs(cleanCode);
-    }, 220);
+    }, 320);
 
     return true;
+  }
+
+  async _tryOpenLanRelay(roomCode) {
+    if (typeof EventSource === 'undefined' || typeof fetch !== 'function' || typeof window === 'undefined') {
+      this.lanAvailable = false;
+      return false;
+    }
+    try {
+      const probe = await fetch('/__wildland_mp?ping=1', { cache: 'no-store' });
+      const contentType = probe.headers?.get('content-type') || '';
+      if (!probe.ok || !contentType.includes('application/json')) {
+        this.lanAvailable = false;
+        return false;
+      }
+      const data = await probe.json().catch(() => null);
+      if (!data?.ok || this.roomCode !== roomCode) {
+        this.lanAvailable = false;
+        return false;
+      }
+
+      this.lanAvailable = true;
+      const es = new EventSource(
+        `/__wildland_mp?room=${encodeURIComponent(roomCode)}&peerId=${encodeURIComponent(this.localPeerId)}`
+      );
+      this.lanEs = es;
+      es.onmessage = (event) => {
+        if (!event.data) return;
+        try {
+          const msg = JSON.parse(event.data);
+          this._handleRelayMessage(msg, 'lan');
+        } catch {
+          // ignore malformed event
+        }
+      };
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        es.onopen = done;
+        es.onerror = done;
+        setTimeout(done, 800);
+      });
+      return this.roomCode === roomCode && es.readyState === 1;
+    } catch {
+      this.lanAvailable = false;
+      return false;
+    }
+  }
+
+  _sendLan(packet) {
+    if (!this.lanAvailable || typeof fetch !== 'function') return;
+    fetch('/__wildland_mp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: this.roomCode, packet }),
+    }).catch(() => {});
   }
 
   _connectViaPeerJs(roomCode) {
     if (this.mode !== 'client') return;
     try {
-      const peer = new Peer(this.localPeerId, { debug: 0 });
+      const peer = new Peer(this.localPeerId, {
+        debug: 0,
+        config: RTC_ICE_CONFIG,
+      });
       this.peer = peer;
 
       const failTimeout = setTimeout(() => {
         if (this.mode === 'client' && this.status !== 'connected') {
-          this._setStatus('error', `Could not find Room ${roomCode}. Check code & Host.`);
+          this._setStatus(
+            'error',
+            `Could not reach Room ${roomCode}. Check Host is online & code matches.`
+          );
         }
-      }, 9500);
+      }, 16000);
 
       peer.on('open', () => {
         if (this.mode !== 'client' || this.status === 'connected') {
           clearTimeout(failTimeout);
           return;
         }
-        const conn = peer.connect(`${ROOM_PREFIX}${roomCode}`, { reliable: true });
+        this._setStatus('connecting', `Handshaking with Room ${roomCode}...`);
+        const conn = peer.connect(`${ROOM_PREFIX}${roomCode}`, {
+          reliable: true,
+          serialization: 'json',
+        });
+
         conn.on('open', () => {
-          clearTimeout(failTimeout);
           if (this.mode !== 'client' || this.status === 'connected') {
+            clearTimeout(failTimeout);
             conn.close();
             return;
           }
@@ -230,6 +334,7 @@ export class NetworkManager {
         conn.on('data', (msg) => {
           if (!msg || typeof msg !== 'object') return;
           if (msg.kind === 'welcome') {
+            clearTimeout(failTimeout);
             this.hostPeerId = msg.from;
             this.peers.set(msg.from, {
               peerId: msg.from,
@@ -237,6 +342,7 @@ export class NetworkManager {
               color: msg.hostColor || '#38bdf8',
               transport: 'rtc',
               conn,
+              queue: [],
               isHost: true,
             });
             this._lastSeen.set(msg.from, performance.now());
@@ -259,15 +365,19 @@ export class NetworkManager {
         conn.on('error', () => {
           clearTimeout(failTimeout);
           if (this.mode === 'client' && this.status !== 'connected') {
-            this._setStatus('error', `Could not connect to Room ${roomCode}.`);
+            this._setStatus('error', `WebRTC blocked or failed for Room ${roomCode}.`);
           }
         });
       });
 
-      peer.on('error', () => {
+      peer.on('error', (err) => {
         clearTimeout(failTimeout);
         if (this.mode === 'client' && this.status !== 'connected') {
-          this._setStatus('error', `Room ${roomCode} not found or signaling offline.`);
+          const reason =
+            err?.type === 'peer-unavailable'
+              ? `Room ${roomCode} not found — make sure Host sees "Online Room Ready".`
+              : `Room ${roomCode} unreachable (${err?.type || 'network error'}).`;
+          this._setStatus('error', reason);
         }
       });
     } catch {
@@ -279,6 +389,22 @@ export class NetworkManager {
 
   _bindRtcHostConnection(conn) {
     let peerId = null;
+    const queue = [];
+
+    const flush = () => {
+      if (!conn.open) return;
+      while (queue.length > 0) {
+        const pkt = queue.shift();
+        try {
+          conn.send(pkt);
+        } catch {
+          break;
+        }
+      }
+    };
+
+    conn.on('open', flush);
+
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.kind === 'hello' && msg.from) {
@@ -289,6 +415,7 @@ export class NetworkManager {
           color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
           transport: 'rtc',
           conn,
+          queue,
           isHost: false,
         });
         this._lastSeen.set(peerId, performance.now());
@@ -296,7 +423,7 @@ export class NetworkManager {
         this.onPeerJoined?.(this.peers.get(peerId));
       } else if (msg.from) {
         this._lastSeen.set(msg.from, performance.now());
-        this._relayFromHost(msg);
+        this._relayFromHost(msg, { excludePeerId: msg.from });
         this.onPacket?.(msg);
       }
     });
@@ -316,57 +443,65 @@ export class NetworkManager {
     if (typeof BroadcastChannel === 'undefined') return;
     this.bc = new BroadcastChannel(`wildland-mp-${roomCode}`);
     this.bc.onmessage = (event) => {
-      const msg = event.data;
-      if (!msg || typeof msg !== 'object' || msg.from === this.localPeerId) return;
-      if (msg.to && msg.to !== this.localPeerId) return;
+      this._handleRelayMessage(event.data, 'bc');
+    };
+  }
 
-      if (this.mode === 'host') {
-        if (msg.kind === 'hello' && msg.from) {
+  _handleRelayMessage(msg, transport) {
+    if (!msg || typeof msg !== 'object' || msg.from === this.localPeerId) return;
+    if (msg.to && msg.to !== this.localPeerId) return;
+
+    if (this.mode === 'host') {
+      if (msg.kind === 'hello' && msg.from) {
+        if (!this.peers.has(msg.from)) {
           this.peers.set(msg.from, {
             peerId: msg.from,
             name: msg.name || 'Player',
             color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
-            transport: 'bc',
+            transport,
             isHost: false,
           });
           this._lastSeen.set(msg.from, performance.now());
           this.onStatusChange?.(this.getSummary());
           this.onPeerJoined?.(this.peers.get(msg.from));
-        } else if (msg.kind === 'bye' && msg.from) {
-          this._handlePeerBye(msg.from);
-        } else if (msg.kind === 'ping' && msg.from) {
-          this._lastSeen.set(msg.from, performance.now());
-        } else if (msg.from) {
-          this._lastSeen.set(msg.from, performance.now());
-          // Relay client messages to any RTC peers too!
-          this._relayFromHost(msg, { excludePeerId: msg.from, excludeBc: true });
-          this.onPacket?.(msg);
         }
-      } else if (this.mode === 'client') {
-        if (msg.kind === 'welcome' && msg.from) {
-          if (this.status === 'connected' && this.hostPeerId === msg.from) return;
-          this.hostPeerId = msg.from;
-          this.peers.set(msg.from, {
-            peerId: msg.from,
-            name: msg.hostName || 'Host',
-            color: msg.hostColor || '#38bdf8',
-            transport: 'bc',
-            isHost: true,
-          });
-          this._lastSeen.set(msg.from, performance.now());
-          this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${this.roomCode})`);
-          this.onWelcome?.(msg);
-        } else if (msg.kind === 'bye' && msg.from === this.hostPeerId) {
-          this._setStatus('error', 'Host closed the multiplayer room.');
-          this.onPeerLeft?.(msg.from, 'Host disconnected');
-        } else if (msg.kind === 'ping' && msg.from) {
-          this._lastSeen.set(msg.from, performance.now());
-        } else {
-          if (msg.from) this._lastSeen.set(msg.from, performance.now());
-          this.onPacket?.(msg);
-        }
+      } else if (msg.kind === 'bye' && msg.from) {
+        this._handlePeerBye(msg.from);
+      } else if (msg.kind === 'ping' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+      } else if (msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+        this._relayFromHost(msg, {
+          excludePeerId: msg.from,
+          excludeBc: transport === 'bc',
+          excludeLan: transport === 'lan',
+        });
+        this.onPacket?.(msg);
       }
-    };
+    } else if (this.mode === 'client') {
+      if (msg.kind === 'welcome' && msg.from) {
+        if (this.status === 'connected' && this.hostPeerId === msg.from) return;
+        this.hostPeerId = msg.from;
+        this.peers.set(msg.from, {
+          peerId: msg.from,
+          name: msg.hostName || 'Host',
+          color: msg.hostColor || '#38bdf8',
+          transport,
+          isHost: true,
+        });
+        this._lastSeen.set(msg.from, performance.now());
+        this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${this.roomCode})`);
+        this.onWelcome?.(msg);
+      } else if (msg.kind === 'bye' && msg.from === this.hostPeerId) {
+        this._setStatus('error', 'Host closed the multiplayer room.');
+        this.onPeerLeft?.(msg.from, 'Host disconnected');
+      } else if (msg.kind === 'ping' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+      } else {
+        if (msg.from) this._lastSeen.set(msg.from, performance.now());
+        this.onPacket?.(msg);
+      }
+    }
   }
 
   _handlePeerBye(peerId) {
@@ -386,15 +521,23 @@ export class NetworkManager {
     }
   }
 
-  _relayFromHost(msg, { excludePeerId = null, excludeBc = false } = {}) {
+  _relayFromHost(msg, { excludePeerId = null, excludeBc = false, excludeLan = false } = {}) {
     let sentBc = false;
+    let sentLan = false;
     for (const p of this.peers.values()) {
       if (p.peerId === excludePeerId) continue;
-      if (p.transport === 'rtc' && p.conn?.open) {
-        p.conn.send(msg);
+      if (p.transport === 'rtc') {
+        if (p.conn?.open) {
+          p.conn.send(msg);
+        } else if (p.queue) {
+          p.queue.push(msg);
+        }
       } else if (p.transport === 'bc' && !excludeBc && !sentBc) {
         sentBc = true;
         this._sendBc(msg);
+      } else if (p.transport === 'lan' && !excludeLan && !sentLan) {
+        sentLan = true;
+        this._sendLan(msg);
       }
     }
   }
@@ -403,10 +546,17 @@ export class NetworkManager {
     const peer = this.peers.get(targetPeerId);
     if (!peer) return;
     const packet = { ...payload, from: this.localPeerId };
-    if (peer.transport === 'rtc' && peer.conn?.open) {
-      peer.conn.send(packet);
+    if (peer.transport === 'rtc') {
+      if (peer.conn?.open) {
+        peer.conn.send(packet);
+      } else if (peer.queue) {
+        // Queue critical packets like 'welcome' until DataChannel finishes opening!
+        peer.queue.push(packet);
+      }
     } else if (peer.transport === 'bc') {
       this._sendBc({ ...packet, to: targetPeerId });
+    } else if (peer.transport === 'lan') {
+      this._sendLan({ ...packet, to: targetPeerId });
     }
   }
 
@@ -432,9 +582,9 @@ export class NetworkManager {
       this.broadcast({ kind: 'ping' });
       const now = performance.now();
       for (const [peerId, p] of this.peers.entries()) {
-        if (p.transport === 'bc') {
+        if (p.transport === 'bc' || p.transport === 'lan') {
           const last = this._lastSeen.get(peerId) || now;
-          if (now - last > 8000) {
+          if (now - last > 12000) {
             if (this.mode === 'client' && peerId === this.hostPeerId) {
               this._setStatus('error', 'Host connection timed out.');
               this.onPeerLeft?.(peerId, 'Host timed out');
@@ -444,7 +594,7 @@ export class NetworkManager {
           }
         }
       }
-    }, 2000);
+    }, 2500);
   }
 
   _stopHeartbeat() {
@@ -462,7 +612,9 @@ export class NetworkManager {
     this._stopHeartbeat();
 
     if (this.mode !== 'solo') {
-      this._sendBc({ kind: 'bye', from: this.localPeerId });
+      const bye = { kind: 'bye', from: this.localPeerId };
+      this._sendBc(bye);
+      if (this.lanAvailable) this._sendLan(bye);
     }
 
     for (const p of this.peers.values()) {
@@ -485,6 +637,16 @@ export class NetworkManager {
       }
       this.bc = null;
     }
+
+    if (this.lanEs) {
+      try {
+        this.lanEs.close();
+      } catch {
+        // ignore
+      }
+      this.lanEs = null;
+    }
+    this.lanAvailable = false;
 
     if (this.peer) {
       try {
