@@ -700,6 +700,28 @@ export class ZombieManager {
     this.spawnTimer = 1.5;
   }
 
+  exportState() {
+    return {
+      kills: this.kills,
+      waveNumber: this.waveNumber,
+      wavePhase: this.wavePhase,
+      phaseTimer: this.phaseTimer,
+    };
+  }
+
+  importState(state = {}) {
+    this.reset();
+    this.kills = Math.max(0, Number(state.kills) || 0);
+    this.waveNumber = Math.max(0, Number(state.waveNumber) || 0);
+    this.wavePhase = state.wavePhase === 'active' ? 'active' : 'waiting';
+    if (this.wavePhase === 'active') {
+      this.phaseTimer = Math.max(15, Number(state.phaseTimer) || this.waveDurationSeconds);
+      this.spawnTimer = 5.0; // Brief 5-second grace before wave zombies spawn on load
+    } else {
+      this.phaseTimer = Math.max(5, Number(state.phaseTimer) || this._pickNextDelaySeconds());
+    }
+  }
+
   _spawnBlastEffect(ev) {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xf97316,

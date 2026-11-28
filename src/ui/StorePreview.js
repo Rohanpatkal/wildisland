@@ -61,6 +61,7 @@ export class StorePreview {
   }
 
   _bindCanvasEvents(canvas) {
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('mousedown', (e) => {
       this.dragging = true;
       this.lastX = e.clientX;
@@ -78,9 +79,45 @@ export class StorePreview {
       this.yaw += dx * 0.012;
       this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.008, -0.35, 0.85);
     });
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-    }, { passive: false });
+    canvas.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.cancelable) e.preventDefault();
+        if (e.changedTouches.length > 0) {
+          this.dragging = true;
+          this.lastX = e.changedTouches[0].clientX;
+          this.lastY = e.changedTouches[0].clientY;
+        }
+      },
+      { passive: false }
+    );
+    canvas.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!this.dragging || e.changedTouches.length === 0) return;
+        if (e.cancelable) e.preventDefault();
+        const t = e.changedTouches[0];
+        const dx = t.clientX - this.lastX;
+        const dy = t.clientY - this.lastY;
+        this.lastX = t.clientX;
+        this.lastY = t.clientY;
+        this.yaw += dx * 0.014;
+        this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.01, -0.35, 0.85);
+      },
+      { passive: false }
+    );
+    const stopTouch = () => {
+      this.dragging = false;
+    };
+    canvas.addEventListener('touchend', stopTouch);
+    canvas.addEventListener('touchcancel', stopTouch);
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
   }
 
   setAssets(assets) {

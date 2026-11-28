@@ -24,6 +24,14 @@ export class Tank {
     this.turretWorldYaw = 0;
     this.radius = 2.15;
     this.maxForwardSpeed = GAME_SETTINGS.tuning.tankSpeed;
+    this.fuel = 100;
+    this.maxFuel = 100;
+  }
+
+  refuel(amount = 100) {
+    if (this.fuel >= this.maxFuel) return false;
+    this.fuel = Math.min(this.maxFuel, this.fuel + amount);
+    return true;
   }
 
   setMaxSpeed(speed) {
@@ -66,6 +74,7 @@ export class Tank {
     this.speed = 0;
     this.yaw = yaw;
     this.turretWorldYaw = yaw;
+    this.fuel = this.maxFuel;
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
     if (this.turret) {
@@ -113,11 +122,17 @@ export class Tank {
     if (!this.owned) return;
 
     const { forward, right } = input.getMoveAxes();
-    const maxForward = this.maxForwardSpeed;
+    const limpFactor = this.fuel <= 0 ? 0.35 : 1.0;
+    const maxForward = this.maxForwardSpeed * limpFactor;
     const maxReverse = -Math.max(3, maxForward * 0.54);
     const accel = maxForward * 1.38;
     const brake = 32;
     const drag = 14;
+
+    if (Math.abs(this.speed) > 0.25) {
+      const moveRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxForwardSpeed));
+      this.fuel = Math.max(0, this.fuel - 0.58 * (0.4 + 0.6 * moveRatio) * dt);
+    }
 
     if (input.isDown('Space')) {
       if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);

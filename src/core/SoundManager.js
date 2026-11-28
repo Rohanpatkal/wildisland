@@ -11,6 +11,9 @@ export class SoundManager {
 
   _getCtx() {
     if (this.muted) return null;
+    if (typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      return null;
+    }
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});

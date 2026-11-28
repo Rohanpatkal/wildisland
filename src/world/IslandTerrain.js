@@ -29,6 +29,35 @@ export function getCoastRadius(angle, baseRadius = 27, expansions = []) {
   return total;
 }
 
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq <= 0.0001) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / lenSq));
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+}
+
+const FARM_ROAD_SEGMENTS = [
+  [-16.5, -5.8, -14.2, 2.5],  // Store entrance down alongside Unified Parking
+  [-14.2, 2.5, -5.2, 2.8],    // Parking apron to Island Center Yard
+  [-5.2, 2.8, -10.5, 11.2],   // Center Yard to Grain Silo / Red Barn courtyard
+  [-5.2, 2.8, 4.0, 3.8],      // Center Yard to North edge of South Farm Field
+  [-5.2, 2.8, 13.8, 6.2],     // Center Yard to East Oasis Water Pool
+];
+
+/**
+ * Computes dirt/gravel farm lane weight [0..1] for realistic countryside paths.
+ */
+export function getFarmRoadWeight(x, z) {
+  let minDist = Infinity;
+  for (const [ax, az, bx, bz] of FARM_ROAD_SEGMENTS) {
+    const d = distToSegment(x, z, ax, az, bx, bz);
+    if (d < minDist) minDist = d;
+  }
+  return 1 - smoothstep(0.85, 1.85, minDist);
+}
+
 /**
  * Returns a flattening weight [0..1] near man-made structures (Store, Parking, Pool, Spawn)
  * so buildings and pads rest cleanly without clipping.
@@ -37,6 +66,9 @@ function getFlatPadFactor(x, z, poolSpot) {
   const distStore = Math.hypot(x - -19.2, z - 0.0);
   const storeFlat = 1 - smoothstep(6.2, 10.2, distStore);
 
+  const distSiloBarn = Math.hypot(x - -13.5, z - 11.8);
+  const barnFlat = 1 - smoothstep(3.5, 6.8, distSiloBarn);
+
   const distSpawn = Math.hypot(x, z);
   const spawnFlat = 1 - smoothstep(3.5, 7.0, distSpawn);
 
@@ -44,7 +76,7 @@ function getFlatPadFactor(x, z, poolSpot) {
   const nzPool = (z - poolSpot.z) / (poolSpot.radiusZ + 2.8);
   const poolFlat = 1 - smoothstep(0.85, 1.35, Math.hypot(nxPool, nzPool));
 
-  return Math.max(storeFlat, spawnFlat, poolFlat);
+  return Math.max(storeFlat, barnFlat, spawnFlat, poolFlat);
 }
 
 /**
@@ -107,6 +139,8 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expans
   const grassRich = new THREE.Color(0x4b8f36);
   const grassWarm = new THREE.Color(0x6da843);
   const grassDry = new THREE.Color(0x9cb158);
+  const gravelRoad = new THREE.Color(0x9d825b);
+  const gravelTrack = new THREE.Color(0x7c6241);
   const sandDry = new THREE.Color(0xe3d2a4);
   const sandWet = new THREE.Color(0xb69c6d);
   const tempColor = new THREE.Color();
@@ -130,6 +164,14 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expans
         0.3 * Math.sin(x * 0.22 + z * 0.17) +
         0.2 * Math.cos(x * 0.45 - z * 0.39);
       tempColor.copy(grassRich).lerp(grassWarm, Math.max(0, Math.min(1, patchNoise)));
+
+      // Paint packed countryside dirt & gravel lane corridors inside the grassy island
+      const roadW = getFarmRoadWeight(x, z) * (1 - smoothstep(coastR - 4.0, coastR - 1.5, rad));
+      if (roadW > 0.01) {
+        const trackNoise = 0.5 + 0.5 * Math.sin(x * 0.9 - z * 0.7);
+        const roadTone = gravelRoad.clone().lerp(gravelTrack, trackNoise * 0.42);
+        tempColor.lerp(roadTone, roadW * 0.88);
+      }
 
       const grassToDry = smoothstep(coastR - 4.8, coastR - 1.6, rad);
       tempColor.lerp(grassDry, grassToDry * 0.75);

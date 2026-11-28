@@ -13,6 +13,14 @@ export class Vehicle {
     this.yaw = 0;
     this.radius = 1.4;
     this.maxForwardSpeed = GAME_SETTINGS.tuning.buggySpeed;
+    this.fuel = 100;
+    this.maxFuel = 100;
+  }
+
+  refuel(amount = 100) {
+    if (this.fuel >= this.maxFuel) return false;
+    this.fuel = Math.min(this.maxFuel, this.fuel + amount);
+    return true;
   }
 
   setMaxSpeed(speed) {
@@ -35,6 +43,7 @@ export class Vehicle {
     this.owned = true;
     this.speed = 0;
     this.yaw = yaw;
+    this.fuel = this.maxFuel;
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
     this.mesh.visible = true;
@@ -44,6 +53,7 @@ export class Vehicle {
     this.owned = false;
     this.speed = 0;
     this.yaw = 0;
+    this.fuel = this.maxFuel;
     this.mesh.visible = false;
   }
 
@@ -68,11 +78,17 @@ export class Vehicle {
     if (!this.owned) return;
 
     const { forward, right } = input.getMoveAxes();
-    const maxForward = this.maxForwardSpeed;
+    const limpFactor = this.fuel <= 0 ? 0.35 : 1.0;
+    const maxForward = this.maxForwardSpeed * limpFactor;
     const maxReverse = -Math.max(4, maxForward * 0.45);
     const accel = maxForward * 1.3;
     const brake = 34;
     const drag = 10;
+
+    if (Math.abs(this.speed) > 0.35) {
+      const moveRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxForwardSpeed));
+      this.fuel = Math.max(0, this.fuel - 0.62 * (0.35 + 0.65 * moveRatio) * dt);
+    }
 
     if (input.isDown('Space')) {
       if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);

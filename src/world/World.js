@@ -7,6 +7,7 @@ import {
   createIslandTerrainMesh,
   createOceanVisuals,
   getCoastRadius,
+  getFarmRoadWeight,
   getTerrainHeight,
 } from './IslandTerrain.js';
 
@@ -71,6 +72,18 @@ export const WATER_POOL_SPOT = {
   radiusZ: 3.6,
 };
 
+export const BARN_SPOT = {
+  x: -16.0,
+  z: 12.6,
+  yaw: 0.72,
+};
+
+export const FUEL_SPOT = {
+  x: -15.0,
+  z: -2.0,
+  interactRadius: 4.5,
+};
+
 /**
  * Owns terrain, ocean, store house, parking bays, water pool, harvestable resources, and pickups.
  */
@@ -105,21 +118,35 @@ export class World {
   }
 
   _addLights() {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.85);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.92);
+    this.scene.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfffbeb, 1.4);
-    sun.position.set(18, 28, 14);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 80;
-    const extent = 35;
-    sun.shadow.camera.left = -extent;
-    sun.shadow.camera.right = extent;
-    sun.shadow.camera.top = extent;
-    sun.shadow.camera.bottom = -extent;
-    this.scene.add(sun);
+    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.48);
+    this.sunLight.position.set(18, 28, 14);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 90;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.02;
+    const extent = 36;
+    this.sunLight.shadow.camera.left = -extent;
+    this.sunLight.shadow.camera.right = extent;
+    this.sunLight.shadow.camera.top = extent;
+    this.sunLight.shadow.camera.bottom = -extent;
+    this.scene.add(this.sunLight);
+  }
+
+  setSunAtmosphere(sunDir, stormMix = 0) {
+    if (this.sunLight && sunDir) {
+      this.sunLight.position.copy(sunDir).multiplyScalar(36);
+      this.sunLight.intensity = 1.48 - stormMix * 0.45;
+      this.sunLight.color.setHex(0xfffbeb).lerp(new THREE.Color(0xcbd5e1), stormMix * 0.65);
+    }
+    if (this.hemiLight) {
+      this.hemiLight.intensity = 0.92 - stormMix * 0.18;
+      this.hemiLight.color.setHex(0xdbeafe).lerp(new THREE.Color(0x94a3b8), stormMix * 0.55);
+    }
   }
 
   _rebuildTerrainMeshes() {
@@ -224,25 +251,41 @@ export class World {
       }
     }
 
-    const tuftGeo = new THREE.ConeGeometry(0.18, 0.42, 5);
-    const tuftMat = new THREE.MeshStandardMaterial({ color: 0x437c32, roughness: 0.9 });
-    for (let i = 0; i < 36; i += 1) {
+    const tuftGeo = new THREE.ConeGeometry(0.14, 0.44, 5);
+    const tuftMats = [
+      new THREE.MeshStandardMaterial({ color: 0x417c2f, roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ color: 0x579438, roughness: 0.88 }),
+    ];
+    const flowerGeo = new THREE.DodecahedronGeometry(0.085, 0);
+    const flowerMats = [
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 }),
+    ];
+    for (let i = 0; i < 64; i += 1) {
       const a = (i * 2.39996) % (Math.PI * 2);
-      const rad = 4.5 + ((i * 3.7) % (this.islandRadius - 7.5));
+      const rad = 4.2 + ((i * 3.7) % (this.islandRadius - 6.8));
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
       if (Math.hypot(x - -19.2, z) < 7.5) continue;
+      if (Math.hypot(x - BARN_SPOT.x, z - BARN_SPOT.z) < 4.5) continue;
       const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.8);
       const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.8);
       if (nx * nx + nz * nz <= 1.0) continue;
+      if (getFarmRoadWeight(x, z) > 0.25) continue;
 
       const y = this.getFloorY(x, z);
       const cluster = new THREE.Group();
-      for (let b = 0; b < 3; b += 1) {
-        const blade = new THREE.Mesh(tuftGeo, tuftMat);
-        blade.position.set((b - 1) * 0.14, 0.18, (b % 2) * 0.1);
-        blade.rotation.set(0.15 * (b - 1), b * 1.1, 0.12 * (1 - b));
+      const tMat = tuftMats[i % tuftMats.length];
+      for (let b = 0; b < 4; b += 1) {
+        const blade = new THREE.Mesh(tuftGeo, tMat);
+        blade.position.set((b - 1.5) * 0.11, 0.2, ((b % 2) - 0.5) * 0.14);
+        blade.rotation.set(0.18 * (b - 1.5), b * 0.9, 0.14 * (1 - b));
         cluster.add(blade);
+      }
+      if (i % 3 === 0) {
+        const blossom = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
+        blossom.position.set(0.12, 0.36, -0.06);
+        cluster.add(blossom);
       }
       cluster.position.set(x, y, z);
       this.scene.add(cluster);
@@ -329,20 +372,130 @@ export class World {
     siloRing.position.set(STORAGE_SPOT.x + 2.2, siloY + 0.03, STORAGE_SPOT.z);
     this.scene.add(siloRing);
 
-    // Wooden corner stakes framing the realistic South Farm Meadow
+    // Wooden corner rails framing the realistic South Farm Meadow
     const stakeGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6);
+    const railGeo = new THREE.BoxGeometry(1.15, 0.07, 0.06);
     const stakeMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
-    for (const [sx, sz] of [
-      [-1.0, 4.5],
-      [9.5, 4.5],
-      [-1.0, 14.5],
-      [9.5, 14.5],
+    for (const [sx, sz, rx, rz] of [
+      [-1.0, 4.5, 0.55, 0],
+      [9.5, 4.5, -0.55, 0],
+      [-1.0, 14.5, 0.55, 0],
+      [9.5, 14.5, -0.55, 0],
     ]) {
+      const sy = this.getFloorY(sx, sz);
       const stake = new THREE.Mesh(stakeGeo, stakeMat);
-      stake.position.set(sx, this.getFloorY(sx, sz) + 0.42, sz);
+      stake.position.set(sx, sy + 0.42, sz);
       stake.castShadow = true;
       this.scene.add(stake);
+
+      const rail = new THREE.Mesh(railGeo, stakeMat);
+      rail.position.set(sx + rx, sy + 0.56, sz + rz);
+      rail.castShadow = true;
+      this.scene.add(rail);
     }
+
+    // Countryside Red Barn & Hay Bales in the Farmstead Courtyard beside Grain Silo
+    this._createCountrysideFarmstead();
+  }
+
+  _createCountrysideFarmstead() {
+    const barnY = this.getFloorY(BARN_SPOT.x, BARN_SPOT.z);
+    const barn = new THREE.Group();
+    barn.position.set(BARN_SPOT.x, barnY, BARN_SPOT.z);
+    barn.rotation.y = BARN_SPOT.yaw;
+
+    const redPlankMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.82 });
+    const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.32 });
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+    });
+
+    // Main Barn hall
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.7, 3.6), redPlankMat);
+    body.position.y = 1.35;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    barn.add(body);
+
+    // Pitched roof halves
+    for (const side of [-1, 1]) {
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.16, 4.0), roofMat);
+      slope.position.set(side * 1.15, 3.22, 0);
+      slope.rotation.z = side * -0.52;
+      slope.castShadow = true;
+      slope.receiveShadow = true;
+      barn.add(slope);
+    }
+
+    // White sliding barn doors & hayloft window
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.85, 0.12), whiteTrimMat);
+    doorFrame.position.set(0, 0.94, 1.82);
+    barn.add(doorFrame);
+    const loftWin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.12), windowMat);
+    loftWin.position.set(0, 2.42, 1.82);
+    barn.add(loftWin);
+
+    // Side Farmhouselean-to shed
+    const shed = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.75, 2.4), whiteTrimMat);
+    shed.position.set(3.2, 0.88, -0.2);
+    shed.castShadow = true;
+    shed.receiveShadow = true;
+    barn.add(shed);
+    const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.14, 2.7), roofMat);
+    shedRoof.position.set(3.2, 1.9, -0.2);
+    shedRoof.rotation.z = -0.22;
+    shedRoof.castShadow = true;
+    barn.add(shedRoof);
+
+    this.scene.add(barn);
+    this._registerObstacleMeshes(barn);
+    this.obstacles.push({ x: BARN_SPOT.x, z: BARN_SPOT.z, radius: 2.65 });
+
+    // Golden round & rectangular Hay Bales near Barn & Farm corner
+    const strawMat = new THREE.MeshStandardMaterial({ color: 0xd9a738, roughness: 0.92 });
+    const baleGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.85, 10);
+    for (const [bx, bz, rot] of [
+      [-13.0, 14.5, 0.4],
+      [-12.1, 14.9, 0.15],
+      [10.8, 5.2, 1.1],
+    ]) {
+      const by = this.getFloorY(bx, bz);
+      const bale = new THREE.Mesh(baleGeo, strawMat);
+      bale.rotation.set(Math.PI * 0.5, rot, 0);
+      bale.position.set(bx, by + 0.46, bz);
+      bale.castShadow = true;
+      bale.receiveShadow = true;
+      this.scene.add(bale);
+      this.obstacles.push({ x: bx, z: bz, radius: 0.62 });
+    }
+
+    // Diesel Fuel Pump station between Store & Unified Parking
+    const fy = this.getFloorY(FUEL_SPOT.x, FUEL_SPOT.z);
+    const fuelStation = new THREE.Group();
+    fuelStation.position.set(FUEL_SPOT.x, fy, FUEL_SPOT.z);
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.16, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
+    );
+    plinth.position.y = 0.08;
+    const dispenser = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 1.35, 0.45),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.25 })
+    );
+    dispenser.position.y = 0.78;
+    dispenser.castShadow = true;
+    const screen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.28, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0xa3e635, emissive: 0x65a30d, emissiveIntensity: 0.55 })
+    );
+    screen.position.y = 1.05;
+    fuelStation.add(plinth, dispenser, screen);
+    this.scene.add(fuelStation);
+    this.obstacles.push({ x: FUEL_SPOT.x, z: FUEL_SPOT.z, radius: 0.85 });
   }
 
   _createParkingBay(x, z, yaw, width, length, stripeColor) {
@@ -436,6 +589,10 @@ export class World {
 
   getCoastRadiusAt(angle) {
     return getCoastRadius(angle, this.islandRadius, this.expansions);
+  }
+
+  getRoadWeightAt(x, z) {
+    return getFarmRoadWeight(x, z);
   }
 
   getWalkBoundaryAt(x, z, margin = 0) {
@@ -817,5 +974,126 @@ export class World {
       this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
     }
     this.decoStones = [];
+  }
+
+  exportState() {
+    const starterNodes = [];
+    const plantedTrees = [];
+    for (const node of this.resourceNodes) {
+      const entry = {
+        x: node.x,
+        z: node.z,
+        health: node.health,
+        depleted: Boolean(node.depleted),
+      };
+      if (node.planted) plantedTrees.push(entry);
+      else starterNodes.push(entry);
+    }
+    return {
+      expansions: this.expansions.map((e) => ({
+        angle: Number(e.angle),
+        boost: Number(e.boost),
+        width: Number(e.width || 0.48),
+        level: Number(e.level || 1),
+      })),
+      starterNodes,
+      plantedTrees,
+      saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age })),
+      fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health })),
+      decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
+      drops: this.drops
+        .filter((d) => !d.collected)
+        .map((d) => ({
+          itemId: d.itemId,
+          count: d.count,
+          x: d.mesh.position.x,
+          z: d.mesh.position.z,
+        })),
+    };
+  }
+
+  importState(state = {}) {
+    this.reset();
+
+    if (Array.isArray(state.expansions) && state.expansions.length > 0) {
+      this.expansions = state.expansions.map((e) => ({
+        angle: Number(e.angle) || 0,
+        boost: Number(e.boost) || 6.0,
+        width: Number(e.width) || 0.48,
+        level: Number(e.level) || 1,
+      }));
+      this._rebuildTerrainMeshes();
+    }
+
+    if (Array.isArray(state.starterNodes)) {
+      const starterList = this.resourceNodes.filter((n) => !n.planted);
+      for (let i = 0; i < Math.min(starterList.length, state.starterNodes.length); i += 1) {
+        const node = starterList[i];
+        const saved = state.starterNodes[i];
+        if (!saved) continue;
+        if (saved.depleted) {
+          node.health = 0;
+          node.depleted = true;
+          node.mesh.visible = false;
+          node.collider.radius = 0;
+        } else {
+          node.health = Math.min(node.spec.maxHealth, Math.max(1, Number(saved.health) || node.spec.maxHealth));
+          node.depleted = false;
+          node.mesh.visible = true;
+          node.collider.radius = node.radius;
+        }
+      }
+    }
+
+    if (Array.isArray(state.plantedTrees)) {
+      for (const t of state.plantedTrees) {
+        if (t?.depleted) continue;
+        const y = this.getFloorY(t.x, t.z);
+        const mesh = this.assets?.clone('pineTree') || createTree(t.x, t.z, 1.0).mesh;
+        mesh.position.set(t.x, y, t.z);
+        this.scene.add(mesh);
+        this._registerObstacleMeshes(mesh);
+        const node = new ResourceNode('tree', t.x, y, t.z, mesh, 0.55);
+        node.planted = true;
+        node.collider.planted = true;
+        node.health = Math.min(node.spec.maxHealth, Math.max(1, Number(t.health) || node.spec.maxHealth));
+        this.resourceNodes.push(node);
+        this.obstacles.push(node.collider);
+      }
+    }
+
+    if (Array.isArray(state.saplings)) {
+      for (const s of state.saplings) {
+        const sap = this.plantSapling(Number(s.x), Number(s.z));
+        if (sap) {
+          sap.age = Math.max(0, Number(s.age) || 0);
+          const ratio = Math.min(1, sap.age / sap.duration);
+          sap.mesh.scale.setScalar(0.25 + ratio * 0.75);
+        }
+      }
+    }
+
+    if (Array.isArray(state.fences)) {
+      for (const f of state.fences) {
+        const placed = this.placeFence(Number(f.x), Number(f.z), Number(f.yaw) || 0);
+        if (placed && f.health !== undefined && f.health < placed.maxHealth) {
+          this.damageFence(placed.id, placed.maxHealth - Math.max(1, Number(f.health)));
+        }
+      }
+    }
+
+    if (Array.isArray(state.decoStones)) {
+      for (const d of state.decoStones) {
+        this.placeDecoStone(Number(d.x), Number(d.z));
+      }
+    }
+
+    if (Array.isArray(state.drops)) {
+      for (const dr of state.drops) {
+        if (dr?.itemId && dr.count > 0) {
+          this.spawnDrop(dr.itemId, Number(dr.count), Number(dr.x), Number(dr.z));
+        }
+      }
+    }
   }
 }

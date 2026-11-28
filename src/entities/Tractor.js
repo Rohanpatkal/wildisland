@@ -1,19 +1,43 @@
 import * as THREE from 'three';
 import { clampToIsland, GAME_SETTINGS } from '../config/settings.js';
 
+function enhanceMachineryMaterials(root) {
+  root?.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    const mat = child.material;
+    const n = (child.name || '').toLowerCase();
+    if (n.includes('tire')) {
+      mat.roughness = 0.92;
+      mat.metalness = 0.04;
+    } else if (n.includes('rim') || n.includes('exhaust') || n.includes('hitch') || n.includes('blade') || n.includes('share') || n.includes('nozzle')) {
+      mat.roughness = 0.34;
+      mat.metalness = 0.65;
+    } else if (n.includes('headlight') || n.includes('lamp')) {
+      mat.emissive = new THREE.Color(0xfef08a);
+      mat.emissiveIntensity = 0.55;
+    } else if (mat.isMeshStandardMaterial) {
+      mat.roughness = Math.min(mat.roughness ?? 0.5, 0.44);
+      mat.metalness = Math.max(mat.metalness ?? 0.15, 0.22);
+    }
+  });
+}
+
 /**
  * Vintage drivable farm tractor with realistic slow diesel torque,
- * Ackermann front-wheel steering, spinning tires, and hitchable farming implements.
+ * Ackermann front-wheel steering, spinning tires, suspension dynamics, and hitchable implements.
  */
 export class Tractor {
   constructor(model = null) {
     this.mesh = model || this._createFallbackMesh();
+    enhanceMachineryMaterials(this.mesh);
     this.hitchNode = this.mesh.getObjectByName('TractorHitch') || null;
     this.speed = 0;
     this.yaw = 0;
     this.steerAngle = 0;
     this.implementSway = 0;
     this.accelPitch = 0;
+    this.steerRoll = 0;
+    this.suspensionBob = 0;
     this.chugTime = 0;
     this.radius = 1.45;
     this.owned = true;
@@ -27,9 +51,17 @@ export class Tractor {
     this.steeringWheelPivot = null;
     this.engineHood = this.mesh.getObjectByName('EngineHood') || null;
     this.engineHoodBaseY = this.engineHood ? this.engineHood.position.y : 0;
+    this.fuel = 100;
+    this.maxFuel = 100;
 
     this._setupVisualRig();
     this.spawnAt(-7.5, 8.5, Math.PI * 0.5);
+  }
+
+  refuel(amount = 100) {
+    if (this.fuel >= this.maxFuel) return false;
+    this.fuel = Math.min(this.maxFuel, this.fuel + amount);
+    return true;
   }
 
   _createFallbackMesh() {
@@ -125,6 +157,9 @@ export class Tractor {
     this.steerAngle = 0;
     this.implementSway = 0;
     this.accelPitch = 0;
+    this.steerRoll = 0;
+    this.suspensionBob = 0;
+    this.fuel = this.maxFuel;
     this.toolActive = false;
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
@@ -247,18 +282,25 @@ export class Tractor {
   update(dt, input, obstacles, getFloorY = null, getMaxRadius = null) {
     const { forward, right } = input.getMoveAxes();
     const creep = Boolean(input.isSprinting?.());
-    const maxForward = creep
-      ? this.maxRoadSpeed * 0.40
-      : this.attachedEquipment
-        ? this.maxRoadSpeed * 0.62
-        : this.maxRoadSpeed;
-    const maxReverse = creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46;
+    const limpFactor = this.fuel <= 0 ? 0.35 : 1.0;
+    const maxForward =
+      (creep
+        ? this.maxRoadSpeed * 0.40
+        : this.attachedEquipment
+          ? this.maxRoadSpeed * 0.62
+          : this.maxRoadSpeed) * limpFactor;
+    const maxReverse = (creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46) * limpFactor;
     const accel = Math.max(2.5, this.maxRoadSpeed);
     const reverseAccel = Math.max(2.0, this.maxRoadSpeed * 0.78);
     const brake = 12.0;
     const drag = 3.8;
 
     const prevSpeed = this.speed;
+    if (Math.abs(this.speed) > 0.25) {
+      const workLoad = this.toolActive ? 1.25 : 1.0;
+      const moveRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxRoadSpeed));
+      this.fuel = Math.max(0, this.fuel - 0.55 * workLoad * (0.4 + 0.6 * moveRatio) * dt);
+    }
 
     if (input.isDown('Space')) {
       if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);
@@ -297,7 +339,7 @@ export class Tractor {
       this.yaw += yawDelta;
     }
 
-    // Slight implement lag when turning so hitched tools track realistically
+    // Slight implement lag, ground slope compensation & subtle working lower animation
     if (this.attachedEquipment) {
       this.implementSway = THREE.MathUtils.clamp(
         this.implementSway - yawDelta * 0.85,
@@ -307,9 +349,17 @@ export class Tractor {
       const straighten = Math.abs(this.speed) * 1.6 + 0.4;
       this.implementSway *= Math.exp(-straighten * dt);
       this.attachedEquipment.mesh.rotation.y = this.implementSway;
-      const workingDrop = this.toolActive && Math.abs(this.speed) > 0.2 ? -0.05 : 0;
+      const workingDrop = this.toolActive ? -0.055 : 0;
       const baseY = this.hitchNode ? -0.42 : 0;
-      this.attachedEquipment.mesh.position.y = baseY + workingDrop;
+      const workBuzz = this.toolActive && Math.abs(this.speed) > 0.2 ? Math.sin(this.chugTime * 1.4) * 0.008 : 0;
+      let terrainOffset = 0;
+      if (getFloorY) {
+        const wPos = this.getWorkWorldPosition();
+        const groundWork = getFloorY(wPos.x, wPos.z);
+        const groundTractor = getFloorY(this.mesh.position.x, this.mesh.position.z);
+        terrainOffset = THREE.MathUtils.clamp(groundWork - groundTractor, -0.22, 0.22);
+      }
+      this.attachedEquipment.mesh.position.y = baseY + workingDrop + workBuzz + terrainOffset;
     }
 
     const vx = -Math.sin(this.yaw) * this.speed * dt;
@@ -339,16 +389,20 @@ export class Tractor {
     const clamped = clampToIsland(this.mesh.position.x, this.mesh.position.z, maxR);
     this.mesh.position.x = clamped.x;
     this.mesh.position.z = clamped.z;
-    if (getFloorY) {
-      this.mesh.position.y = Math.max(-0.2, getFloorY(this.mesh.position.x, this.mesh.position.z));
-    }
 
     const accelRate = dt > 0 ? (this.speed - prevSpeed) / dt : 0;
-    const targetPitch = collided ? 0 : THREE.MathUtils.clamp(-accelRate * 0.005, -0.032, 0.032);
+    const speedRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxRoadSpeed));
+    const targetPitch = collided ? 0 : THREE.MathUtils.clamp(-accelRate * 0.0055, -0.036, 0.036);
+    const targetRoll = collided ? 0 : THREE.MathUtils.clamp(-this.steerAngle * speedRatio * 0.055, -0.03, 0.03);
     this.accelPitch = THREE.MathUtils.lerp(this.accelPitch, targetPitch, 1 - Math.exp(-9 * dt));
+    this.steerRoll = THREE.MathUtils.lerp(this.steerRoll, targetRoll, 1 - Math.exp(-10 * dt));
     this.chugTime += dt * (18 + Math.abs(this.speed) * 7.5);
+    const bumpBounce = Math.sin(this.chugTime * 0.7) * (0.004 + speedRatio * 0.015);
+    this.suspensionBob = THREE.MathUtils.lerp(this.suspensionBob, bumpBounce, 1 - Math.exp(-14 * dt));
 
-    this.mesh.rotation.set(this.accelPitch, this.yaw, 0);
+    const floorY = getFloorY ? Math.max(-0.2, getFloorY(this.mesh.position.x, this.mesh.position.z)) : 0;
+    this.mesh.position.y = floorY + this.suspensionBob;
+    this.mesh.rotation.set(this.accelPitch, this.yaw, this.steerRoll);
     this._applyRigAnimations(this.speed * dt);
   }
 
@@ -406,6 +460,7 @@ export class FarmEquipment {
     this.wheelRadius = type === 'plow' ? 0.15 : type === 'trailer' ? 0.24 : 0.22;
 
     this.mesh = model || this._createFallbackMesh(type);
+    enhanceMachineryMaterials(this.mesh);
     this.cropHeap = this.mesh.getObjectByName('TrailerCropHeap') || null;
     this._setupWheelSpins();
     this._syncCargoVisual();

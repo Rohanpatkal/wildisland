@@ -6,21 +6,28 @@ import * as THREE from 'three';
 export function createTree(x, z, scale = 1) {
   const tree = new THREE.Group();
 
-  const trunkGeo = new THREE.CylinderGeometry(0.25 * scale, 0.35 * scale, 1.8 * scale, 8);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.9 });
+  const trunkGeo = new THREE.CylinderGeometry(0.22 * scale, 0.36 * scale, 1.9 * scale, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b3e24, roughness: 0.92 });
   const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-  trunk.position.y = 0.9 * scale;
+  trunk.position.y = 0.95 * scale;
   trunk.castShadow = true;
   trunk.receiveShadow = true;
+  tree.add(trunk);
 
-  const foliageGeo = new THREE.ConeGeometry(1.3 * scale, 2.8 * scale, 8);
-  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 });
-  const foliage = new THREE.Mesh(foliageGeo, foliageMat);
-  foliage.position.y = 2.8 * scale;
-  foliage.castShadow = true;
-  foliage.receiveShadow = true;
+  const foliageColors = [0x23642a, 0x2c7832, 0x368c3a];
+  for (let tier = 0; tier < 3; tier += 1) {
+    const r = (1.35 - tier * 0.28) * scale;
+    const h = (1.95 - tier * 0.25) * scale;
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(r, h, 8),
+      new THREE.MeshStandardMaterial({ color: foliageColors[tier], roughness: 0.84 })
+    );
+    cone.position.y = (2.15 + tier * 1.05) * scale;
+    cone.castShadow = true;
+    cone.receiveShadow = true;
+    tree.add(cone);
+  }
 
-  tree.add(trunk, foliage);
   tree.position.set(x, 0, z);
 
   return {

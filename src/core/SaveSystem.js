@@ -1,0 +1,485 @@
+export const SAVE_VERSION = 1;
+export const AUTOSAVE_SLOT_ID = 'auto';
+export const MANUAL_SLOT_IDS = ['1', '2', '3'];
+const AUTOSAVE_KEY = 'wildland_autosave_v1';
+const SLOT_KEY_PREFIX = 'wildland_slot_v1_';
+const WORLDS_INDEX_KEY = 'wildland_worlds_v1';
+const WORLD_DATA_PREFIX = 'wildland_world_v1_';
+
+function cloneSlotEntry(entry) {
+  if (!entry || typeof entry !== 'object' || !entry.id) return null;
+  const count = Number(entry.count);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return { id: String(entry.id), count: Math.floor(count) };
+}
+
+/**
+ * Handles versioned serialization, schema validation, Minecraft-style per-world
+ * storage with continuous auto-save, plus downloadable/importable JSON save files.
+ */
+export class SaveSystem {
+  constructor(storageBackend = null) {
+    if (storageBackend !== null) {
+      this.storage = storageBackend;
+    } else if (typeof window !== 'undefined' && window.localStorage) {
+      this.storage = window.localStorage;
+    } else {
+      this.storage = null;
+    }
+  }
+
+  _getStorageKey(slotId) {
+    return slotId === AUTOSAVE_SLOT_ID ? AUTOSAVE_KEY : `${SLOT_KEY_PREFIX}${slotId}`;
+  }
+
+  _getWorldDataKey(worldId) {
+    return `${WORLD_DATA_PREFIX}${worldId}`;
+  }
+
+  createWorldId(name = 'world') {
+    const slug = String(name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 18) || 'world';
+    const rand = Math.random().toString(36).slice(2, 6);
+    return `${slug}-${Date.now().toString(36)}-${rand}`;
+  }
+
+  listWorlds() {
+    if (!this.storage) return [];
+    try {
+      const raw = this.storage.getItem(WORLDS_INDEX_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((w) => w && w.id)
+        .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+    } catch {
+      return [];
+    }
+  }
+
+  _writeWorldsIndex(list) {
+    if (!this.storage) return false;
+    try {
+      this.storage.setItem(WORLDS_INDEX_KEY, JSON.stringify(list));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  saveWorld(worldId, payload) {
+    if (!this.storage || !worldId || !payload) return false;
+    try {
+      const entryData = { ...payload, worldId };
+      this.storage.setItem(this._getWorldDataKey(worldId), JSON.stringify(entryData));
+
+      const index = this.listWorlds().filter((w) => w.id !== worldId);
+      index.unshift({
+        id: worldId,
+        name: payload.label || 'WildLand Island',
+        savedAt: payload.savedAt || new Date().toISOString(),
+        summary: payload.summary || {},
+      });
+      this._writeWorldsIndex(index);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  loadWorld(worldId) {
+    if (!this.storage || !worldId) return null;
+    try {
+      const raw = this.storage.getItem(this._getWorldDataKey(worldId));
+      if (!raw) return null;
+      const res = this.validateSaveData(raw);
+      return res.ok ? res.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  renameWorld(worldId, newName) {
+    const cleanName = String(newName || '').trim();
+    if (!this.storage || !worldId || !cleanName) return false;
+    const payload = this.loadWorld(worldId);
+    if (!payload) return false;
+    payload.label = cleanName;
+    payload.savedAt = new Date().toISOString();
+    return this.saveWorld(worldId, payload);
+  }
+
+  deleteWorld(worldId) {
+    if (!this.storage || !worldId) return false;
+    try {
+      this.storage.removeItem(this._getWorldDataKey(worldId));
+      const index = this.listWorlds().filter((w) => w.id !== worldId);
+      this._writeWorldsIndex(index);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  migrateLegacySave() {
+    if (!this.storage || this.listWorlds().length > 0) return null;
+    const legacy = this.loadSlot(AUTOSAVE_SLOT_ID);
+    if (!legacy) return null;
+    const id = this.createWorldId(legacy.label || 'Saved Island');
+    this.saveWorld(id, legacy);
+    return id;
+  }
+
+  buildPayload(game, label = '') {
+    const totalMins = Math.floor(game.worldClockMinutes || 480);
+    const day = Math.floor(totalMins / 1440) + 1;
+    const minsOfDay = totalMins % 1440;
+    const hh = String(Math.floor(minsOfDay / 60)).padStart(2, '0');
+    const mm = String(Math.floor(minsOfDay % 60)).padStart(2, '0');
+    const fStats = game.farm.getStats();
+    const zStatus = game.zombies ? game.zombies.getSessionStatus() : { waveNumber: 0 };
+    const cleanLabel = String(label || '').trim() || `Day ${day} · ${hh}:${mm}`;
+
+    const attachedEq = game.tractor?.attachedEquipment || null;
+    const trPos = game.tractor?.mesh?.position;
+    const bgPos = game.vehicle?.mesh?.position;
+    const tkPos = game.tank?.mesh?.position;
+    const pPos = game.player?.mesh?.position;
+
+    return {
+      version: SAVE_VERSION,
+      savedAt: new Date().toISOString(),
+      label: cleanLabel,
+      summary: {
+        day,
+        clockStr: `${hh}:${mm}`,
+        coins: Math.floor(game.coins || 0),
+        kills: game.zombies?.kills || 0,
+        waveNumber: zStatus.waveNumber || 0,
+        plotsTotal: fStats.total,
+        ripePlots: fStats.ripe,
+        expansions: game.world?.expansions?.length || 0,
+      },
+      economy: {
+        coins: Math.floor(game.coins || 0),
+        worldClockMinutes: Number(game.worldClockMinutes || 480),
+        driveSeconds: Number(game.driveSeconds || 0),
+        elapsed: Number(game.elapsed || 0),
+      },
+      tuning: { ...(game.tuning || {}) },
+      player: {
+        x: Number(pPos?.x || 0),
+        y: Number(pPos?.y || 0),
+        z: Number(pPos?.z || 0),
+        moveYaw: Number(game.moveYaw || 0),
+        health: Number(game.player?.health ?? 100),
+        energy: Number(game.player?.energy ?? 25),
+        oxygen: Number(game.player?.oxygen ?? 100),
+        dead: Boolean(game.player?.dead),
+      },
+      inventory: {
+        selectedSlot: Number(game.inventory?.selectedSlot || 0),
+        slots: (game.inventory?.slots || []).map(cloneSlotEntry),
+      },
+      weapons: JSON.parse(JSON.stringify(game.weapons?.weaponStates || {})),
+      storage: { ...(game.storage?.stored || { crop: 0, wood: 0, stone: 0, gold: 0 }) },
+      market: {
+        shiftTimer: Number(game.market?.shiftTimer ?? 50),
+        shiftCount: Number(game.market?.shiftCount ?? 0),
+        multipliers: { ...(game.market?.multipliers || { crop: 1, wood: 1, stone: 1, gold: 1 }) },
+      },
+      vehicles: {
+        drivingMode: game.drivingMode || null,
+        tractor: {
+          owned: Boolean(game.tractor?.owned),
+          x: Number(trPos?.x ?? -7.5),
+          z: Number(trPos?.z ?? 8.5),
+          yaw: Number(game.tractor?.yaw ?? Math.PI * 0.5),
+          fuel: Number(game.tractor?.fuel ?? 100),
+          toolActive: Boolean(game.tractor?.toolActive),
+          attachedType: attachedEq?.type || null,
+        },
+        buggy: {
+          owned: Boolean(game.vehicle?.owned),
+          x: Number(bgPos?.x ?? -19.5),
+          z: Number(bgPos?.z ?? 0.4),
+          yaw: Number(game.vehicle?.yaw ?? -Math.PI * 0.5),
+          fuel: Number(game.vehicle?.fuel ?? 100),
+        },
+        tank: {
+          owned: Boolean(game.tank?.owned),
+          x: Number(tkPos?.x ?? -19.5),
+          z: Number(tkPos?.z ?? 5.6),
+          yaw: Number(game.tank?.yaw ?? -Math.PI * 0.5),
+          turretWorldYaw: Number(game.tank?.turretWorldYaw ?? -Math.PI * 0.5),
+          fuel: Number(game.tank?.fuel ?? 100),
+        },
+      },
+      equipments: (game.equipments || []).map((eq) => ({
+        type: eq.type,
+        owned: Boolean(eq.owned),
+        attached: Boolean(eq.attached),
+        x: Number(eq.x || 0),
+        z: Number(eq.z || 0),
+        yaw: Number(eq.yaw || 0),
+        supply: Number(eq.supply || 0),
+      })),
+      sandCollectors: (game.sandCollectors || []).map((sc) => ({
+        angle: Number(sc.angle || 0),
+        fuel: Number(sc.fuel || 0),
+        sandProgress: Number(sc.sandProgress || 0),
+        completed: Boolean(sc.completed),
+      })),
+      farm: game.farm?.exportPlots ? game.farm.exportPlots() : [],
+      world: game.world?.exportState ? game.world.exportState() : { expansions: [] },
+      zombies: game.zombies?.exportState ? game.zombies.exportState() : { kills: 0 },
+    };
+  }
+
+  validateSaveData(raw) {
+    let data = raw;
+    if (typeof raw === 'string') {
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        return { ok: false, error: 'Invalid JSON file format.' };
+      }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, error: 'Save data must be a JSON object.' };
+    }
+    if (data.version !== SAVE_VERSION) {
+      return { ok: false, error: `Unsupported save version: ${data.version ?? 'unknown'}.` };
+    }
+    if (!data.player || !Array.isArray(data.inventory?.slots) || !data.world) {
+      return { ok: false, error: 'Save file is missing required WildLand data sections.' };
+    }
+    return { ok: true, data };
+  }
+
+  saveSlot(slotId, payload) {
+    if (!this.storage) return false;
+    try {
+      this.storage.setItem(this._getStorageKey(slotId), JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  loadSlot(slotId) {
+    if (!this.storage) return null;
+    try {
+      const raw = this.storage.getItem(this._getStorageKey(slotId));
+      if (!raw) return null;
+      const res = this.validateSaveData(raw);
+      return res.ok ? res.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  deleteSlot(slotId) {
+    if (!this.storage) return false;
+    try {
+      this.storage.removeItem(this._getStorageKey(slotId));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  listSlots() {
+    const ids = [AUTOSAVE_SLOT_ID, ...MANUAL_SLOT_IDS];
+    return ids.map((slotId) => {
+      const data = this.loadSlot(slotId);
+      if (!data) {
+        return { slotId, empty: true };
+      }
+      return {
+        slotId,
+        empty: false,
+        label: data.label || (slotId === AUTOSAVE_SLOT_ID ? 'Auto-Save' : `Slot ${slotId}`),
+        savedAt: data.savedAt || null,
+        summary: data.summary || {},
+      };
+    });
+  }
+
+  makeExportFilename(payload) {
+    const slug = String(payload?.label || 'wildland')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 24) || 'wildland';
+    const day = payload?.summary?.day || 1;
+    const stamp = new Date().toISOString().slice(0, 10);
+    return `${slug}-day${day}-${stamp}.json`;
+  }
+
+  /**
+   * Restores a validated save payload onto live game entities & systems.
+   */
+  applyPayload(target, raw, { createSandCollector = null } = {}) {
+    const check = this.validateSaveData(raw);
+    if (!check.ok) return check;
+    const data = check.data;
+
+    if (data.tuning && typeof target._applyTuning === 'function') {
+      target._applyTuning({ ...target.tuning, ...data.tuning });
+    }
+
+    // 1. World terrain expansions, resource nodes, trees, saplings, fences & drops
+    if (target.world?.importState) {
+      target.world.importState(data.world);
+    }
+
+    // 2. Farming soil stages & crop growth
+    if (target.farm?.importPlots) {
+      target.farm.importPlots(data.farm, target.world);
+    }
+
+    // 3. Economy, Clock, Market & Farm Grain Silo
+    if (data.economy) {
+      target.coins = Math.max(0, Math.floor(Number(data.economy.coins) || 0));
+      target.worldClockMinutes = Math.max(0, Number(data.economy.worldClockMinutes) || 480);
+      target.driveSeconds = Math.max(0, Number(data.economy.driveSeconds) || 0);
+      if (data.economy.elapsed !== undefined) {
+        target.elapsed = Math.max(0, Number(data.economy.elapsed) || 0);
+      }
+    }
+    if (target.market && data.market) {
+      target.market.shiftTimer = Number(data.market.shiftTimer ?? 50);
+      target.market.shiftCount = Number(data.market.shiftCount ?? 0);
+      if (data.market.multipliers) {
+        target.market.multipliers = { ...target.market.multipliers, ...data.market.multipliers };
+      }
+    }
+    if (target.storage && data.storage) {
+      for (const k of ['crop', 'wood', 'stone', 'gold']) {
+        target.storage.stored[k] = Math.max(0, Math.floor(Number(data.storage[k]) || 0));
+      }
+    }
+
+    // 4. Inventory & Weapons
+    if (target.inventory && data.inventory) {
+      for (let i = 0; i < target.inventory.totalSize; i += 1) {
+        target.inventory.slots[i] = cloneSlotEntry(data.inventory.slots[i]);
+      }
+      const sel = Math.floor(Number(data.inventory.selectedSlot) || 0);
+      target.inventory.selectedSlot = Math.max(0, Math.min(target.inventory.hotbarSize - 1, sel));
+    }
+    if (target.weapons && data.weapons) {
+      for (const wid of ['rifle', 'pistol', 'tank']) {
+        const ws = data.weapons[wid];
+        if (ws && target.weapons.weaponStates[wid]) {
+          target.weapons.weaponStates[wid].mag = Math.max(0, Number(ws.mag) || 0);
+          if (ws.mode) target.weapons.weaponStates[wid].mode = ws.mode;
+        }
+      }
+    }
+
+    // 5. Sand Collectors
+    if (Array.isArray(target.sandCollectors)) {
+      for (const sc of target.sandCollectors) {
+        target.engine?.scene?.remove(sc.mesh);
+      }
+      target.sandCollectors = [];
+      if (Array.isArray(data.sandCollectors) && createSandCollector) {
+        for (const savedSc of data.sandCollectors) {
+          const sc = createSandCollector(Number(savedSc.angle) || 0, savedSc);
+          if (sc) target.sandCollectors.push(sc);
+        }
+      }
+    }
+
+    // 6. Vehicles & Farm Equipments
+    const vData = data.vehicles || {};
+    if (target.tractor) {
+      target.tractor.detach?.(target.engine?.scene, (x, z) => target.world?.getFloorY(x, z) ?? 0);
+      const t = vData.tractor || {};
+      target.tractor.spawnAt(
+        Number(t.x ?? -7.5),
+        Number(t.z ?? 8.5),
+        Number(t.yaw ?? Math.PI * 0.5)
+      );
+      target.tractor.fuel = Math.max(0, Math.min(target.tractor.maxFuel, Number(t.fuel ?? 100)));
+      target.tractor.setOwned(Boolean(t.owned));
+    }
+
+    if (target.equipments && Array.isArray(data.equipments)) {
+      for (const eq of target.equipments) {
+        eq.reset?.(target.engine?.scene, (x, z) => target.world?.getFloorY(x, z) ?? 0);
+        const savedEq = data.equipments.find((e) => e.type === eq.type);
+        if (savedEq) {
+          eq.setOwned(Boolean(savedEq.owned));
+          eq.x = Number(savedEq.x ?? eq.startX);
+          eq.z = Number(savedEq.z ?? eq.startZ);
+          eq.yaw = Number(savedEq.yaw ?? eq.startYaw);
+          const y = target.world ? target.world.getFloorY(eq.x, eq.z) : 0;
+          eq.mesh.position.set(eq.x, y, eq.z);
+          eq.mesh.rotation.set(0, eq.yaw, 0);
+          eq.supply = Math.max(0, Math.min(eq.maxSupply || 0, Number(savedEq.supply ?? 0)));
+          eq._syncCargoVisual?.();
+        } else {
+          eq.setOwned(false);
+        }
+      }
+      const attachedType = vData.tractor?.attachedType;
+      if (attachedType && target.tractor) {
+        const hitched = target.equipments.find((e) => e.type === attachedType && e.owned);
+        if (hitched) {
+          target.tractor.attach(hitched);
+          target.tractor.toolActive = Boolean(vData.tractor?.toolActive);
+        }
+      }
+    }
+
+    if (target.vehicle) {
+      const b = vData.buggy || {};
+      target.vehicle.reset();
+      if (b.owned) {
+        target.vehicle.spawnInParking(Number(b.x ?? -19.5), Number(b.z ?? 0.4), Number(b.yaw ?? -Math.PI * 0.5));
+        target.vehicle.fuel = Math.max(0, Math.min(target.vehicle.maxFuel, Number(b.fuel ?? 100)));
+      }
+    }
+
+    if (target.tank) {
+      const tk = vData.tank || {};
+      target.tank.reset();
+      if (tk.owned) {
+        target.tank.spawnInParking(Number(tk.x ?? -19.5), Number(tk.z ?? 5.6), Number(tk.yaw ?? -Math.PI * 0.5));
+        target.tank.turretWorldYaw = Number(tk.turretWorldYaw ?? target.tank.yaw);
+        target.tank.fuel = Math.max(0, Math.min(target.tank.maxFuel, Number(tk.fuel ?? 100)));
+      }
+    }
+
+    // 7. Player position, vitals & driving state
+    if (target.player && data.player) {
+      target.player.health = Math.max(1, Math.min(target.player.maxHealth, Number(data.player.health ?? 100)));
+      target.player.energy = Math.max(0, Math.min(target.player.maxEnergy, Number(data.player.energy ?? 25)));
+      target.player.oxygen = Math.max(0, Math.min(target.player.maxOxygen, Number(data.player.oxygen ?? 100)));
+      target.player.dead = Boolean(data.player.dead);
+      const px = Number(data.player.x || 0);
+      const pz = Number(data.player.z || 0);
+      const py = Number(data.player.y ?? (target.world ? target.world.getFloorY(px, pz) : 0));
+      target.player.mesh.position.set(px, py, pz);
+      target.moveYaw = Number(data.player.moveYaw || 0);
+      target.player.mesh.rotation.y = target.moveYaw;
+      target.player.mesh.visible = !vData.drivingMode;
+    }
+
+    target.drivingMode = vData.drivingMode || null;
+
+    // 8. Zombies wave state & kill count
+    if (target.zombies?.importState && data.zombies) {
+      target.zombies.importState(data.zombies);
+    }
+
+    return { ok: true, data };
+  }
+}

@@ -12,6 +12,16 @@ export class HUD {
     onToggleInventory,
     onToggleShop,
     onToggleAdmin,
+    onToggleControls,
+    onBackToMenuFromControls,
+    onToggleSave,
+    onBackToMenuFromSave,
+    onCreateWorld,
+    onPlayWorld,
+    onRenameWorld,
+    onDeleteWorld,
+    onExportSaveFile,
+    onImportSaveFile,
     onToggleStorage,
     onPurchaseItem,
     onSellResource,
@@ -52,6 +62,7 @@ export class HUD {
     this.vehControlsCollapsed = false;
     this.vehControlsListEl = document.getElementById('veh-controls-list');
     this.vehWeatherIconEl = document.getElementById('veh-weather-icon');
+    this.vehWeatherTextEl = document.getElementById('veh-weather-text');
     this.vehClockEl = document.getElementById('veh-clock');
     this.vehDateEl = document.getElementById('veh-date');
     this.vehCoinsEl = document.getElementById('veh-coins');
@@ -79,6 +90,8 @@ export class HUD {
     this.vehGearDEl = document.getElementById('veh-gear-d');
     this.vehGearNEl = document.getElementById('veh-gear-n');
     this.vehGearREl = document.getElementById('veh-gear-r');
+    this.vehFuelFillEl = document.getElementById('veh-fuel-fill');
+    this.vehFuelPctEl = document.getElementById('veh-fuel-pct');
     this.vehGearLabelEl = document.getElementById('veh-gear-label');
     this.lastVehControlKey = null;
     this.coinsValueEl = document.getElementById('coins-value');
@@ -102,6 +115,26 @@ export class HUD {
     this.storageWithdrawAllBtn = document.getElementById('storage-withdraw-all');
     this.storageCloseBtn = document.getElementById('storage-close');
     this.soundToggleBtn = document.getElementById('sound-toggle');
+    this.controlsToggleBtn = document.getElementById('controls-toggle');
+    this.controlsMenuEl = document.getElementById('controls-menu');
+    this.controlsCloseBtn = document.getElementById('controls-close');
+    this.controlsBackBtn = document.getElementById('controls-back');
+    this.saveToggleBtn = document.getElementById('save-toggle');
+    this.menuExportBtn = document.getElementById('menu-export-btn');
+    this.menuWorldSubtitleEl = document.getElementById('menu-world-subtitle');
+    this.saveMenuEl = document.getElementById('save-menu');
+    this.saveCloseBtn = document.getElementById('save-close');
+    this.saveBackBtn = document.getElementById('save-back');
+    this.worldNameInput = document.getElementById('world-name-input');
+    this.worldCreateBtn = document.getElementById('world-create-btn');
+    this.saveImportBtn = document.getElementById('save-import-btn');
+    this.saveFileInput = document.getElementById('save-file-input');
+    this.saveSlotsGridEl = document.getElementById('save-slots-grid');
+    this.worldPlayBtn = document.getElementById('world-play-btn');
+    this.worldRenameBtn = document.getElementById('world-rename-btn');
+    this.worldExportBtn = document.getElementById('world-export-btn');
+    this.worldDeleteBtn = document.getElementById('world-delete-btn');
+    this.selectedWorldId = null;
     this.adminToggleBtn = document.getElementById('admin-toggle');
     this.interactPromptEl = document.getElementById('interact-prompt');
     this.shopMenuEl = document.getElementById('shop-menu');
@@ -147,9 +180,44 @@ export class HUD {
     this.pauseMenuEl = document.getElementById('pause-menu');
     this.resumeBtn = document.getElementById('resume-button');
     this.resetBtn = document.getElementById('reset-button');
+    this.touchControlsToggle = document.getElementById('touch-controls-toggle');
+    this.portraitLandscapeBtn = document.getElementById('portrait-landscape-btn');
+    this.portraitDismissBtn = document.getElementById('portrait-dismiss-btn');
     this.reducedMotionToggle = document.getElementById('reduced-motion-toggle');
     this.highContrastToggle = document.getElementById('high-contrast-toggle');
     this.bannerEl = document.getElementById('status-banner');
+
+    // Android / Touch Screen Controls elements
+    this.touchControlsEl = document.getElementById('touch-controls');
+    this.touchFootLeftEl = document.getElementById('touch-foot-left');
+    this.touchFootRightEl = document.getElementById('touch-foot-right');
+    this.touchVehLeftEl = document.getElementById('touch-veh-left');
+    this.touchVehRightEl = document.getElementById('touch-veh-right');
+    this.touchJoyBaseEl = document.getElementById('touch-joy-base');
+    this.touchJoyKnobEl = document.getElementById('touch-joy-knob');
+    this.touchFireBtn = document.getElementById('touch-fire-btn');
+    this.touchFireLabelEl = document.getElementById('touch-fire-label');
+    this.touchFireLeftBtn = document.getElementById('touch-fire-left');
+    this.touchAimBtn = document.getElementById('touch-aim-btn');
+    this.touchJumpBtn = document.getElementById('touch-jump-btn');
+    this.touchReloadBtn = document.getElementById('touch-reload-btn');
+    this.touchUseBtn = document.getElementById('touch-use-btn');
+    this.touchInteractBtn = document.getElementById('touch-interact-btn');
+    this.touchDriveBtn = document.getElementById('touch-drive-btn');
+    this.touchSteerLeftBtn = document.getElementById('touch-steer-left');
+    this.touchSteerRightBtn = document.getElementById('touch-steer-right');
+    this.touchExitBtn = document.getElementById('touch-exit-btn');
+    this.touchTractorRowEl = document.getElementById('touch-tractor-row');
+    this.touchTankRowEl = document.getElementById('touch-tank-row');
+    this.touchHitchBtn = document.getElementById('touch-hitch-btn');
+    this.touchToolBtn = document.getElementById('touch-tool-btn');
+    this.touchRefillBtn = document.getElementById('touch-refill-btn');
+    this.touchVehInteractBtn = document.getElementById('touch-veh-interact-btn');
+    this.touchTankFireBtn = document.getElementById('touch-tank-fire-btn');
+    this.touchBrakeBtn = document.getElementById('touch-brake-btn');
+    this.touchRevBtn = document.getElementById('touch-rev-btn');
+    this.touchGasBtn = document.getElementById('touch-gas-btn');
+    this.touchEnabled = this._detectTouchPreference();
 
     this.healthTextEl = document.getElementById('health-text');
     this.healthFillEl = document.getElementById('health-fill');
@@ -189,6 +257,13 @@ export class HUD {
     this.onDepositStorage = onDepositStorage;
     this.onWithdrawStorage = onWithdrawStorage;
     this.onAdminChange = onAdminChange;
+    this.onControlsBack = onBackToMenuFromControls;
+    this.onCreateWorld = onCreateWorld;
+    this.onPlayWorld = onPlayWorld;
+    this.onRenameWorld = onRenameWorld;
+    this.onDeleteWorld = onDeleteWorld;
+    this.onExportSaveFile = onExportSaveFile;
+    this.onImportSaveFile = onImportSaveFile;
     this.market = null;
 
     this.storePreview = new StorePreview();
@@ -209,13 +284,55 @@ export class HUD {
     this.storageCloseBtn?.addEventListener('click', () => onToggleStorage?.());
     this.storageDepositAllBtn?.addEventListener('click', () => onDepositStorage?.('all'));
     this.storageWithdrawAllBtn?.addEventListener('click', () => onWithdrawStorage?.('crop'));
+    this.controlsToggleBtn?.addEventListener('click', () => onToggleControls?.());
+    this.controlsCloseBtn?.addEventListener('click', () => onToggleControls?.());
+    this.controlsBackBtn?.addEventListener('click', () => onBackToMenuFromControls?.());
+    this.saveToggleBtn?.addEventListener('click', () => onToggleSave?.());
+    this.menuExportBtn?.addEventListener('click', () => this.onExportSaveFile?.(null));
+    this.saveCloseBtn?.addEventListener('click', () => onToggleSave?.());
+    this.saveBackBtn?.addEventListener('click', () => onBackToMenuFromSave?.());
+    this.worldCreateBtn?.addEventListener('click', () => {
+      if (this.touchEnabled) this.requestLandscapeFullscreen();
+      const name = this.worldNameInput?.value?.trim() || 'WildLand Farm';
+      this.onCreateWorld?.(name);
+    });
+    this.worldPlayBtn?.addEventListener('click', () => {
+      if (this.touchEnabled) this.requestLandscapeFullscreen();
+      if (this.selectedWorldId) this.onPlayWorld?.(this.selectedWorldId);
+    });
+    this.worldRenameBtn?.addEventListener('click', () => {
+      if (!this.selectedWorldId) return;
+      const name = this.worldNameInput?.value?.trim() || '';
+      this.onRenameWorld?.(this.selectedWorldId, name);
+    });
+    this.worldExportBtn?.addEventListener('click', () => {
+      if (this.selectedWorldId) this.onExportSaveFile?.(this.selectedWorldId);
+    });
+    this.worldDeleteBtn?.addEventListener('click', () => {
+      if (this.selectedWorldId) this.onDeleteWorld?.(this.selectedWorldId);
+    });
+    this.saveImportBtn?.addEventListener('click', () => {
+      this.saveFileInput?.click();
+    });
+    this.saveFileInput?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        this.onImportSaveFile?.(text);
+      } finally {
+        e.target.value = '';
+      }
+    });
     this.adminToggleBtn?.addEventListener('click', () => onToggleAdmin?.());
     this.adminCloseBtn?.addEventListener('click', () => onToggleAdmin?.());
     this.useItemBtn.addEventListener('click', onUseSelectedItem);
     this.respawnBtn?.addEventListener('click', onRespawn);
     this.soundToggleBtn?.addEventListener('click', () => {
       const muted = onToggleMute?.();
-      this.soundToggleBtn.textContent = muted ? '🔇 Sound Effects: OFF' : '🔊 Sound Effects: ON';
+      const labelEl = this.soundToggleBtn.querySelector('span');
+      if (labelEl) labelEl.textContent = muted ? '🔇 Sound Effects: OFF' : '🔊 Sound Effects: ON';
+      else this.soundToggleBtn.textContent = muted ? '🔇 Sound Effects: OFF' : '🔊 Sound Effects: ON';
       this.soundToggleBtn.setAttribute('aria-pressed', String(Boolean(muted)));
     });
 
@@ -252,7 +369,341 @@ export class HUD {
       onToggleHighContrast(e.target.checked);
     });
 
+    if (this.touchControlsToggle) {
+      this.touchControlsToggle.checked = this.touchEnabled;
+      document.body.classList.toggle('has-touch-ui', this.touchEnabled);
+      this.touchControlsToggle.addEventListener('change', (e) => {
+        this.setTouchEnabled(e.target.checked);
+      });
+    }
+
+    this.portraitLandscapeBtn?.addEventListener('click', () => {
+      this.requestLandscapeFullscreen();
+    });
+    this.portraitDismissBtn?.addEventListener('click', () => {
+      document.body.classList.add('allow-portrait');
+    });
+
     this._bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning });
+  }
+
+  async requestLandscapeFullscreen() {
+    if (typeof document === 'undefined') return;
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el?.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      }
+      if (typeof screen !== 'undefined' && screen.orientation?.lock) {
+        await screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {
+      // Orientation lock or fullscreen may be unsupported on desktop or restricted WebViews
+    }
+  }
+
+  _detectTouchPreference() {
+    if (typeof window === 'undefined') return false;
+    try {
+      const saved = window.localStorage?.getItem('wildland_touch_ui');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // Ignore storage access restrictions
+    }
+    return Boolean(
+      'ontouchstart' in window ||
+        (navigator && navigator.maxTouchPoints > 0) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches
+    );
+  }
+
+  setTouchEnabled(enabled) {
+    this.touchEnabled = Boolean(enabled);
+    document.body.classList.toggle('has-touch-ui', this.touchEnabled);
+    if (this.touchControlsToggle) this.touchControlsToggle.checked = this.touchEnabled;
+    try {
+      window.localStorage?.setItem('wildland_touch_ui', this.touchEnabled ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    if (!this.touchEnabled && this.touchControlsEl) {
+      this.touchControlsEl.hidden = true;
+    }
+  }
+
+  bindTouchInput(input) {
+    if (!input) return;
+    let joyTouchId = null;
+    const maxRadius = 44;
+
+    const resetJoy = () => {
+      joyTouchId = null;
+      input.setTouchMove(0, 0);
+      if (this.touchJoyKnobEl) {
+        this.touchJoyKnobEl.style.transform = 'translate(0px, 0px)';
+      }
+    };
+
+    const updateJoyPoint = (clientX, clientY) => {
+      if (!this.touchJoyBaseEl) return;
+      const rect = this.touchJoyBaseEl.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        const s = maxRadius / dist;
+        dx *= s;
+        dy *= s;
+      }
+      if (this.touchJoyKnobEl) {
+        this.touchJoyKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      }
+      input.setTouchMove(-dy / maxRadius, dx / maxRadius);
+    };
+
+    if (this.touchJoyBaseEl) {
+      this.touchJoyBaseEl.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.cancelable) e.preventDefault();
+          if (joyTouchId === null && e.changedTouches.length > 0) {
+            const t = e.changedTouches[0];
+            joyTouchId = t.identifier;
+            updateJoyPoint(t.clientX, t.clientY);
+          }
+        },
+        { passive: false }
+      );
+      this.touchJoyBaseEl.addEventListener(
+        'touchmove',
+        (e) => {
+          for (const t of e.changedTouches) {
+            if (t.identifier === joyTouchId) {
+              if (e.cancelable) e.preventDefault();
+              updateJoyPoint(t.clientX, t.clientY);
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+      const endJoy = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyTouchId) {
+            if (e.cancelable) e.preventDefault();
+            resetJoy();
+            break;
+          }
+        }
+      };
+      this.touchJoyBaseEl.addEventListener('touchend', endJoy, { passive: false });
+      this.touchJoyBaseEl.addEventListener('touchcancel', endJoy, { passive: false });
+    }
+
+    const bindHold = (btn, holdName) => {
+      if (!btn) return;
+      const onStart = (e) => {
+        if (e.cancelable) e.preventDefault();
+        btn.classList.add('is-active');
+        input.setTouchHold(holdName, true);
+      };
+      const onEnd = (e) => {
+        if (e.cancelable) e.preventDefault();
+        btn.classList.remove('is-active');
+        input.setTouchHold(holdName, false);
+      };
+      btn.addEventListener('touchstart', onStart, { passive: false });
+      btn.addEventListener('touchend', onEnd, { passive: false });
+      btn.addEventListener('touchcancel', onEnd, { passive: false });
+      btn.addEventListener('mousedown', onStart);
+      btn.addEventListener('mouseup', onEnd);
+      btn.addEventListener('mouseleave', onEnd);
+    };
+
+    const bindTap = (btn, keyCode) => {
+      if (!btn) return;
+      const fireTap = (e) => {
+        if (e.cancelable) e.preventDefault();
+        input.triggerTouchKey(keyCode);
+      };
+      btn.addEventListener('touchstart', fireTap, { passive: false });
+      btn.addEventListener('click', (e) => {
+        // Touchstart already pulses key on touch devices; allow mouse clicks when previewing on desktop
+        if (e.detail > 0) input.triggerTouchKey(keyCode);
+      });
+    };
+
+    bindHold(this.touchFireLeftBtn, 'fire');
+    bindHold(this.touchTankFireBtn, 'fire');
+    bindHold(this.touchGasBtn, 'gas');
+    bindHold(this.touchRevBtn, 'rev');
+    bindHold(this.touchBrakeBtn, 'brake');
+    bindHold(this.touchSteerLeftBtn, 'steerLeft');
+    bindHold(this.touchSteerRightBtn, 'steerRight');
+
+    // PUBG-style Right Fire Trigger supports Drag-to-Aim while holding Fire!
+    if (this.touchFireBtn) {
+      let fireTouchId = null;
+      let fireLastX = 0;
+      let fireLastY = 0;
+
+      this.touchFireBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.cancelable) e.preventDefault();
+          if (fireTouchId === null && e.changedTouches.length > 0) {
+            const t = e.changedTouches[0];
+            fireTouchId = t.identifier;
+            fireLastX = t.clientX;
+            fireLastY = t.clientY;
+            this.touchFireBtn.classList.add('is-active');
+            input.setTouchHold('fire', true);
+          }
+        },
+        { passive: false }
+      );
+      this.touchFireBtn.addEventListener(
+        'touchmove',
+        (e) => {
+          for (const t of e.changedTouches) {
+            if (t.identifier === fireTouchId) {
+              if (e.cancelable) e.preventDefault();
+              input.addTouchLookDelta(t.clientX - fireLastX, t.clientY - fireLastY);
+              fireLastX = t.clientX;
+              fireLastY = t.clientY;
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+      const endFire = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === fireTouchId) {
+            if (e.cancelable) e.preventDefault();
+            fireTouchId = null;
+            this.touchFireBtn.classList.remove('is-active');
+            input.setTouchHold('fire', false);
+            break;
+          }
+        }
+      };
+      this.touchFireBtn.addEventListener('touchend', endFire, { passive: false });
+      this.touchFireBtn.addEventListener('touchcancel', endFire, { passive: false });
+      this.touchFireBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        this.touchFireBtn.classList.add('is-active');
+        input.setTouchHold('fire', true);
+      });
+      const stopMouseFire = () => {
+        this.touchFireBtn.classList.remove('is-active');
+        input.setTouchHold('fire', false);
+      };
+      this.touchFireBtn.addEventListener('mouseup', stopMouseFire);
+      this.touchFireBtn.addEventListener('mouseleave', stopMouseFire);
+    }
+
+    if (this.touchAimBtn) {
+      const onAimToggle = (e) => {
+        if (e.cancelable) e.preventDefault();
+        const active = input.toggleTouchAim();
+        this.touchAimBtn.classList.toggle('is-active', active);
+      };
+      this.touchAimBtn.addEventListener('touchstart', onAimToggle, { passive: false });
+      this.touchAimBtn.addEventListener('click', (e) => {
+        if (e.detail > 0) onAimToggle(e);
+      });
+    }
+
+    if (this.weaponModeEl) {
+      this.weaponModeEl.addEventListener('touchstart', (e) => {
+        if (e.cancelable) e.preventDefault();
+        input.triggerTouchKey('KeyB');
+      }, { passive: false });
+      this.weaponModeEl.addEventListener('click', (e) => {
+        if (e.detail > 0) input.triggerTouchKey('KeyB');
+      });
+    }
+
+    bindTap(this.touchJumpBtn, 'Space');
+    bindTap(this.touchReloadBtn, 'KeyR');
+    bindTap(this.touchUseBtn, 'KeyF');
+    bindTap(this.touchInteractBtn, 'KeyG');
+    bindTap(this.touchDriveBtn, 'KeyV');
+    bindTap(this.touchExitBtn, 'KeyV');
+    bindTap(this.touchHitchBtn, 'KeyT');
+    bindTap(this.touchToolBtn, 'KeyN');
+    bindTap(this.touchRefillBtn, 'KeyR');
+    bindTap(this.touchVehInteractBtn, 'KeyG');
+  }
+
+  setTouchHUDState(state) {
+    if (!this.touchControlsEl) return;
+    if (!this.touchEnabled || !state) {
+      this.touchControlsEl.hidden = true;
+      return;
+    }
+
+    this.touchControlsEl.hidden = false;
+    const driving = Boolean(state.drivingMode);
+    if (this.touchFootLeftEl) this.touchFootLeftEl.hidden = driving;
+    if (this.touchFootRightEl) this.touchFootRightEl.hidden = driving;
+    if (this.touchVehLeftEl) this.touchVehLeftEl.hidden = !driving;
+    if (this.touchVehRightEl) this.touchVehRightEl.hidden = !driving;
+
+    if (!driving) {
+      if (this.touchFireBtn) {
+        this.touchFireBtn.hidden = !state.hasPrimaryAction;
+      }
+      if (this.touchFireLabelEl) {
+        this.touchFireLabelEl.textContent = state.fireShortLabel || 'FIRE';
+      }
+      if (this.touchFireLeftBtn) {
+        this.touchFireLeftBtn.hidden = !state.hasPrimaryAction;
+      }
+      if (this.touchAimBtn) {
+        this.touchAimBtn.hidden = !state.hasAimAction;
+        this.touchAimBtn.textContent = state.aimIcon || '🎯';
+        this.touchAimBtn.classList.toggle('is-active', Boolean(state.aimActive));
+      }
+      if (this.touchReloadBtn) this.touchReloadBtn.hidden = !state.hasGun;
+      if (this.touchUseBtn) this.touchUseBtn.hidden = !state.hasConsumable;
+      if (this.touchInteractBtn) {
+        this.touchInteractBtn.hidden = !state.interactLabel;
+        if (state.interactLabel) this.touchInteractBtn.textContent = state.interactLabel;
+      }
+      if (this.touchDriveBtn) {
+        this.touchDriveBtn.hidden = !state.driveLabel;
+        if (state.driveLabel) this.touchDriveBtn.textContent = state.driveLabel;
+      }
+    } else {
+      const isTractor = state.drivingMode === 'tractor';
+      const isTank = state.drivingMode === 'tank';
+      if (this.touchTractorRowEl) this.touchTractorRowEl.hidden = !isTractor;
+      if (this.touchTankRowEl) this.touchTankRowEl.hidden = !isTank;
+      if (isTractor) {
+        if (this.touchHitchBtn) {
+          this.touchHitchBtn.hidden = !state.canHitch;
+          this.touchHitchBtn.textContent = state.hasAttached ? '🔓 Detach' : '🔗 Hitch';
+        }
+        if (this.touchToolBtn) {
+          this.touchToolBtn.hidden = !state.hasAttached;
+          this.touchToolBtn.textContent = state.toolActive ? '⏸️ Stop' : '▶️ Start';
+          this.touchToolBtn.classList.toggle('is-active', Boolean(state.toolActive));
+        }
+        if (this.touchRefillBtn) {
+          this.touchRefillBtn.hidden = !state.refillLabel;
+          if (state.refillLabel) this.touchRefillBtn.textContent = state.refillLabel;
+        }
+        if (this.touchVehInteractBtn) {
+          this.touchVehInteractBtn.hidden = !state.vehInteractLabel;
+          if (state.vehInteractLabel) this.touchVehInteractBtn.textContent = state.vehInteractLabel;
+        }
+      }
+    }
   }
 
   setStoreAssets(assets) {
@@ -409,6 +860,112 @@ export class HUD {
     }
   }
 
+  setControlsOpen(open) {
+    if (!this.controlsMenuEl) return;
+    this.controlsMenuEl.hidden = !open;
+    this.controlsToggleBtn?.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.controlsCloseBtn?.focus();
+    }
+  }
+
+  setActiveWorldName(name, day = 1) {
+    if (this.menuWorldSubtitleEl) {
+      this.menuWorldSubtitleEl.textContent = name ? `World: ${name} · Day ${day}` : 'Game Paused';
+    }
+  }
+
+  setSaveOpen(open, worlds = null, activeWorldId = null) {
+    if (!this.saveMenuEl) return;
+    this.saveMenuEl.hidden = !open;
+    this.saveToggleBtn?.setAttribute('aria-expanded', String(open));
+    if (this.saveCloseBtn) this.saveCloseBtn.hidden = !activeWorldId;
+    if (this.saveBackBtn) this.saveBackBtn.hidden = !activeWorldId;
+    if (open) {
+      if (worlds) this.renderWorlds(worlds, activeWorldId);
+      if (this.selectedWorldId && this.worldPlayBtn) {
+        this.worldPlayBtn.focus();
+      } else {
+        this.worldCreateBtn?.focus();
+      }
+    }
+  }
+
+  renderWorlds(worlds = [], activeWorldId = null) {
+    if (!this.saveSlotsGridEl) return;
+    this.saveSlotsGridEl.innerHTML = '';
+
+    if (worlds.length > 0 && !worlds.some((w) => w.id === this.selectedWorldId)) {
+      this.selectedWorldId = activeWorldId && worlds.some((w) => w.id === activeWorldId)
+        ? activeWorldId
+        : worlds[0].id;
+    } else if (worlds.length === 0) {
+      this.selectedWorldId = null;
+    }
+
+    const syncButtons = () => {
+      const hasSel = Boolean(this.selectedWorldId);
+      if (this.worldPlayBtn) this.worldPlayBtn.disabled = !hasSel;
+      if (this.worldRenameBtn) this.worldRenameBtn.disabled = !hasSel;
+      if (this.worldExportBtn) this.worldExportBtn.disabled = !hasSel;
+      if (this.worldDeleteBtn) this.worldDeleteBtn.disabled = !hasSel;
+    };
+
+    if (worlds.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'mc-worlds-empty';
+      empty.textContent = 'No saved worlds yet! Enter a world name above and click "+ Create New World", or import a .json save file.';
+      this.saveSlotsGridEl.appendChild(empty);
+      syncButtons();
+      return;
+    }
+
+    for (const w of worlds) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.role = 'option';
+      row.className = `mc-world-row ${w.id === this.selectedWorldId ? 'is-selected' : ''}`.trim();
+      row.setAttribute('aria-selected', String(w.id === this.selectedWorldId));
+
+      const s = w.summary || {};
+      const dateStr = w.savedAt ? new Date(w.savedAt).toLocaleString() : 'Just created';
+      const activeBadge = w.id === activeWorldId ? '<span class="mc-active-pill">PLAYING</span>' : '';
+
+      row.innerHTML = `
+        <div class="mc-world-icon">🌾</div>
+        <div class="mc-world-info">
+          <div class="mc-world-title-row">
+            <span class="mc-world-name">${w.name}</span>
+            ${activeBadge}
+          </div>
+          <div class="mc-world-sub">Day ${s.day || 1} (${s.clockStr || '08:00'}) · 🪙 ${s.coins ?? 150} · 🌱 ${s.plotsTotal ?? 0} plots · 💀 ${s.kills ?? 0}</div>
+          <div class="mc-world-date">Last Saved: ${dateStr}</div>
+        </div>
+      `;
+
+      row.addEventListener('click', () => {
+        this.selectedWorldId = w.id;
+        if (this.worldNameInput) this.worldNameInput.value = w.name;
+        this.saveSlotsGridEl.querySelectorAll('.mc-world-row').forEach((el) => {
+          el.classList.remove('is-selected');
+          el.setAttribute('aria-selected', 'false');
+        });
+        row.classList.add('is-selected');
+        row.setAttribute('aria-selected', 'true');
+        syncButtons();
+      });
+
+      row.addEventListener('dblclick', () => {
+        this.selectedWorldId = w.id;
+        this.onPlayWorld?.(w.id);
+      });
+
+      this.saveSlotsGridEl.appendChild(row);
+    }
+
+    syncButtons();
+  }
+
   toggleStatsDrawer() {
     this.statsVisible = !this.statsVisible;
     if (this.statsDrawerEl) {
@@ -510,10 +1067,12 @@ export class HUD {
       }
     }
 
-    // 2. Game status bar: weather/wave, time, date
-    if (this.vehWeatherIconEl) this.vehWeatherIconEl.textContent = data.waveActive ? '🧟' : '☀️';
+    // 2. Game status bar: weather, temperature, time, date & money
+    if (this.vehWeatherIconEl) this.vehWeatherIconEl.textContent = data.weatherIcon || '☀️';
+    if (this.vehWeatherTextEl) this.vehWeatherTextEl.textContent = data.weatherLabel || 'Clear · 24°C';
     if (this.vehClockEl) this.vehClockEl.textContent = data.clockStr;
     if (this.vehDateEl) this.vehDateEl.textContent = data.dateStr;
+    if (this.vehCoinsEl) this.vehCoinsEl.textContent = Number(data.coins ?? 0).toLocaleString();
 
     // 3. Equipment & Seeding Info Card
     if (this.vehEquipIconEl) this.vehEquipIconEl.textContent = data.equipIcon;
@@ -558,7 +1117,19 @@ export class HUD {
     this.vehGearNEl?.classList.toggle('is-active', gear === 'N');
     this.vehGearREl?.classList.toggle('is-active', gear === 'R');
     if (this.vehGearLabelEl) {
-      this.vehGearLabelEl.textContent = data.handbrake ? 'HAND BRAKE' : data.gearLabel;
+      this.vehGearLabelEl.textContent = data.handbrake
+        ? 'HAND BRAKE'
+        : (data.fuelPct ?? 100) <= 0
+          ? 'LOW FUEL LIMP'
+          : data.gearLabel;
+    }
+    const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
+    if (this.vehFuelFillEl) {
+      this.vehFuelFillEl.style.height = `${fuelPct}%`;
+      this.vehFuelFillEl.classList.toggle('is-low', fuelPct <= 20);
+    }
+    if (this.vehFuelPctEl) {
+      this.vehFuelPctEl.textContent = `${fuelPct}%`;
     }
 
     // 5. Action-only Bottom Alerts Strip (avoid repeating top-right panel info)
@@ -622,6 +1193,25 @@ export class HUD {
     ctx.strokeStyle = '#d6c38d';
     ctx.stroke();
 
+    // Packed countryside dirt lanes
+    ctx.strokeStyle = 'rgba(180, 148, 102, 0.65)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [ax, az, bx, bz] of [
+      [-16.5, -5.8, -14.2, 2.5],
+      [-14.2, 2.5, -5.2, 2.8],
+      [-5.2, 2.8, -10.5, 11.2],
+      [-5.2, 2.8, 4.0, 3.8],
+      [-5.2, 2.8, 13.8, 6.2],
+    ]) {
+      const [x1, y1] = worldToMap(ax, az);
+      const [x2, y2] = worldToMap(bx, bz);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+
     // Oasis Water Pool (east)
     const [poolX, poolY] = worldToMap(19, 7);
     ctx.fillStyle = '#0284c7';
@@ -629,10 +1219,28 @@ export class HUD {
     ctx.ellipse(poolX, poolY, 4.6 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Supply Store marker (west)
+    // Supply Store, Unified Parking, Grain Silo, Red Barn & Diesel Pump
+    const [parkX, parkY] = worldToMap(-19.5, 3.0);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(parkX - 6, parkY - 8, 12, 16);
+
     const [storeX, storeY] = worldToMap(-20, -6);
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(storeX - 4, storeY - 4, 8, 8);
+
+    const [fuelX, fuelY] = worldToMap(-15.0, -2.0);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(fuelX - 2.5, fuelY - 2.5, 5, 5);
+
+    const [barnX, barnY] = worldToMap(-16.0, 12.6);
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(barnX - 4.5, barnY - 4, 9, 8);
+
+    const [siloX, siloY] = worldToMap(-11.5, 11.2);
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.arc(siloX, siloY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
 
     // Farm plots
     if (data.farm?.plots) {

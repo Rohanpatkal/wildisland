@@ -4,6 +4,8 @@ import path from 'node:path';
 import * as THREE from 'three';
 
 import { GAME_SETTINGS } from '../src/config/settings.js';
+import { InputManager } from '../src/core/InputManager.js';
+import { AUTOSAVE_SLOT_ID, SaveSystem } from '../src/core/SaveSystem.js';
 import { FarmStorage } from '../src/entities/FarmStorage.js';
 import { Inventory } from '../src/entities/Inventory.js';
 import { MarketSystem } from '../src/entities/MarketSystem.js';
@@ -11,11 +13,13 @@ import { Player } from '../src/entities/Player.js';
 import { ResourceNode } from '../src/entities/ResourceNode.js';
 import { SandCollector } from '../src/entities/SandCollector.js';
 import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../src/entities/ShopCatalog.js';
+import { Tank } from '../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../src/entities/Tractor.js';
+import { Vehicle } from '../src/entities/Vehicle.js';
 import { Zombie, ZombieManager } from '../src/entities/Zombie.js';
 import { FarmSystem } from '../src/world/FarmSystem.js';
-import { createIslandTerrainMesh, createOceanVisuals, getCoastRadius } from '../src/world/IslandTerrain.js';
-import { UNIFIED_PARKING, World } from '../src/world/World.js';
+import { createIslandTerrainMesh, createOceanVisuals, getCoastRadius, getFarmRoadWeight } from '../src/world/IslandTerrain.js';
+import { BARN_SPOT, FUEL_SPOT, UNIFIED_PARKING, World } from '../src/world/World.js';
 
 // 1. Clean start: empty inventory & expected catalog
 const inv = new Inventory();
@@ -335,9 +339,227 @@ farm.applyEquipment('pump', 4, 4, mockWorld, 0);
 farm.update(8.5, null, true);
 assert.equal(farm.harvestRipeAt(4, 4), 1, 'Trolley auto-harvest should harvest ripe plot');
 
-console.log('ALL 8 TASK VERIFICATIONS PASSED:', {
+// 9. Countryside roads, barn/fuel pump, tractor fuel/suspension & falling seed drill stream
+assert.ok(getFarmRoadWeight(-10, 2.7) > 0.4, 'Dirt farm road lane weight should be painted toward center');
+assert.ok(fenceWorld.getRoadWeightAt(-10, 2.7) > 0.4, 'World road query helper should report lane weight');
+assert.ok(
+  fenceWorld.obstacles.some((o) => Math.hypot(o.x - BARN_SPOT.x, o.z - BARN_SPOT.z) < 0.5),
+  'Countryside Red Barn should register obstacle collider'
+);
+assert.ok(
+  fenceWorld.obstacles.some((o) => Math.hypot(o.x - FUEL_SPOT.x, o.z - FUEL_SPOT.z) < 0.5),
+  'Diesel Fuel Pump station should register collider'
+);
+
+const fuelTractor = new Tractor();
+assert.equal(fuelTractor.fuel, 100);
+for (let i = 0; i < 60; i += 1) {
+  fuelTractor.update(0.25, driveForwardRight, []);
+}
+assert.ok(fuelTractor.fuel < 100, 'Tractor fuel should drain gradually while driving');
+assert.equal(fuelTractor.refuel(100), true, 'Refuel should restore diesel tank');
+assert.equal(fuelTractor.fuel, 100);
+
+const buggy = new Vehicle();
+const battleTank = new Tank();
+assert.equal(buggy.fuel, 100);
+assert.equal(battleTank.fuel, 100);
+
+const pCountBeforeSeeds = farm.particles.length;
+farm.spawnSeederStream(4, 0, 4, 0);
+assert.ok(farm.particles.length >= pCountBeforeSeeds + 3, 'Seed drill should emit falling golden seeds');
+
+// 10. SaveSystem: 3 browser slots, auto-save, JSON validation & full world/farm/vehicle export-import round-trip
+const memStore = new Map();
+const mockStorage = {
+  getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+  setItem: (k, v) => memStore.set(k, String(v)),
+  removeItem: (k) => memStore.delete(k),
+};
+const saveSys = new SaveSystem(mockStorage);
+const badJsonRes = saveSys.validateSaveData('{corrupt-json');
+assert.equal(badJsonRes.ok, false, 'Invalid JSON save file must be rejected safely');
+const badVerRes = saveSys.validateSaveData({ version: 99, player: {}, inventory: { slots: [] }, world: {} });
+assert.equal(badVerRes.ok, false, 'Unsupported save version must be rejected cleanly');
+
+const srcScene = new THREE.Scene();
+const srcWorld = new World(srcScene, null);
+srcWorld.expandIsland({ angle: 1.05, boost: 6.0, width: 0.48, level: 1 });
+srcWorld.resourceNodes[0].hit(999); // Chop first starter tree cleanly
+const srcFence = srcWorld.placeFence(2, 6, 0.5);
+srcWorld.damageFence(srcFence.id, 45);
+
+const srcFarm = new FarmSystem(srcScene);
+srcFarm.setGrowthDuration(12);
+srcFarm.applyEquipment('plow', 2, 2, { canFarmAt: () => true, getFloorY: () => 0 }, 0);
+srcFarm.applyEquipment('seeder', 2, 2, { canFarmAt: () => true, getFloorY: () => 0 }, 0);
+srcFarm.applyEquipment('pump', 2, 2, { canFarmAt: () => true, getFloorY: () => 0 }, 0);
+
+const srcInv = new Inventory();
+srcInv.addItem('crop', 9);
+srcInv.selectSlot(2);
+const srcStorage = new FarmStorage(200);
+srcStorage.stored.crop = 25;
+const srcMarket = new MarketSystem();
+srcMarket.advanceMarket();
+const srcTractor = new Tractor();
+srcTractor.setOwned(true);
+srcTractor.fuel = 68;
+const srcPlow = new FarmEquipment('plow', 'Tractor Plow', -3.5, 7.5, 0);
+srcPlow.setOwned(true);
+srcTractor.attach(srcPlow);
+srcTractor.toolActive = true;
+
+const srcZombies = new ZombieManager(srcScene, { createInstance: () => ({ model: null, animations: [] }) });
+srcZombies.kills = 14;
+srcZombies.triggerWaveNow();
+
+const srcPlayer = new Player();
+srcPlayer.mesh.position.set(5, 0, 7);
+srcPlayer.health = 74;
+
+const savePayload = saveSys.buildPayload(
+  {
+    coins: 925,
+    worldClockMinutes: 1920, // Day 2 08:00
+    driveSeconds: 180,
+    elapsed: 42,
+    drivingMode: 'tractor',
+    moveYaw: 1.25,
+    player: srcPlayer,
+    inventory: srcInv,
+    weapons: { weaponStates: { rifle: { mag: 18, mode: 'SINGLE' }, pistol: { mag: 12, mode: 'SINGLE' }, tank: { mag: 1, mode: 'HE' } } },
+    storage: srcStorage,
+    market: srcMarket,
+    tractor: srcTractor,
+    vehicle: new Vehicle(),
+    tank: new Tank(),
+    equipments: [srcPlow],
+    sandCollectors: [],
+    farm: srcFarm,
+    world: srcWorld,
+    zombies: srcZombies,
+  },
+  'Wheat Boom Slot'
+);
+
+assert.equal(saveSys.saveSlot('1', savePayload), true);
+assert.equal(saveSys.saveSlot(AUTOSAVE_SLOT_ID, savePayload), true);
+const listedSlots = saveSys.listSlots();
+assert.equal(listedSlots.length, 4, 'Should list Auto-Save + 3 manual save slots');
+assert.equal(listedSlots.find((s) => s.slotId === '1')?.label, 'Wheat Boom Slot');
+
+// Verify Minecraft-style multi-world registry (migrate, list, rename, load, delete)
+const migratedId = saveSys.migrateLegacySave();
+assert.ok(migratedId, 'Legacy auto-save should migrate cleanly into a named World');
+const wId2 = saveSys.createWorldId('Highlands Farm');
+assert.equal(saveSys.saveWorld(wId2, { ...savePayload, label: 'Highlands Farm' }), true);
+assert.equal(saveSys.listWorlds().length, 2, 'Worlds list should contain both saved worlds');
+assert.equal(saveSys.renameWorld(wId2, 'Golden Wheat Valley'), true);
+assert.equal(saveSys.loadWorld(wId2)?.label, 'Golden Wheat Valley');
+assert.equal(saveSys.deleteWorld(migratedId), true);
+assert.equal(saveSys.listWorlds().length, 1);
+
+// Simulate saving to a portable JSON file and importing into a brand-new session
+const exportedJson = JSON.stringify(savePayload);
+const dstScene = new THREE.Scene();
+const dstWorld = new World(dstScene, null);
+const dstFarm = new FarmSystem(dstScene);
+const dstInv = new Inventory();
+const dstStorage = new FarmStorage(200);
+const dstMarket = new MarketSystem();
+const dstTractor = new Tractor();
+const dstPlow = new FarmEquipment('plow', 'Tractor Plow', -3.5, 7.5, 0);
+dstPlow.setOwned(false);
+const dstZombies = new ZombieManager(dstScene, { createInstance: () => ({ model: null, animations: [] }) });
+const dstPlayer = new Player();
+const dstTarget = {
+  coins: 0,
+  worldClockMinutes: 480,
+  driveSeconds: 0,
+  elapsed: 0,
+  drivingMode: null,
+  moveYaw: 0,
+  engine: { scene: dstScene },
+  player: dstPlayer,
+  inventory: dstInv,
+  weapons: { weaponStates: { rifle: { mag: 30, mode: 'AUTO' }, pistol: { mag: 15, mode: 'SINGLE' }, tank: { mag: 1, mode: 'HE' } } },
+  storage: dstStorage,
+  market: dstMarket,
+  tractor: dstTractor,
+  vehicle: new Vehicle(),
+  tank: new Tank(),
+  equipments: [dstPlow],
+  sandCollectors: [],
+  farm: dstFarm,
+  world: dstWorld,
+  zombies: dstZombies,
+};
+
+const applyRes = saveSys.applyPayload(dstTarget, exportedJson);
+assert.equal(applyRes.ok, true, 'Importing valid exported JSON save file should succeed');
+assert.equal(dstTarget.coins, 925);
+assert.equal(dstTarget.drivingMode, 'tractor');
+assert.equal(dstPlayer.health, 74);
+assert.equal(dstInv.getItemCount('crop'), 9);
+assert.equal(dstInv.selectedSlot, 2);
+assert.equal(dstStorage.getCount('crop'), 25);
+assert.equal(dstTractor.owned, true);
+assert.equal(Math.round(dstTractor.fuel), 68);
+assert.equal(dstTractor.attachedEquipment?.type, 'plow');
+assert.equal(dstTractor.toolActive, true);
+assert.equal(dstWorld.expansions.length, 1, 'Island expansions should restore cleanly');
+assert.equal(dstWorld.resourceNodes[0].depleted, true, 'Chopped starter trees should stay depleted cleanly');
+assert.equal(dstWorld.fences.length, 1);
+assert.equal(dstWorld.fences[0].health, 105, 'Placed fence health should restore cleanly');
+assert.equal(dstFarm.plots.size, 1, 'Farm plots should restore cleanly');
+assert.equal(dstZombies.kills, 14);
+assert.equal(dstZombies.wavePhase, 'active');
+assert.equal(dstZombies.spawnTimer, 5.0, 'Active wave load should grant a 5s grace spawn timer');
+
+// 11. Android / Touch screen virtual joystick, pedals, camera & contextual pulse input
+const prevWindow = globalThis.window;
+globalThis.window = {
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+try {
+  const touchInput = new InputManager(null);
+  touchInput.setTouchMove(0.92, -0.4);
+  const joyAxes = touchInput.getMoveAxes();
+  assert.ok(joyAxes.forward > 0.9 && joyAxes.right < -0.35, 'Virtual joystick should feed move axes');
+  assert.equal(touchInput.isSprinting(), true, 'Full joystick deflection should engage sprint/creep');
+
+  touchInput.setTouchHold('fire', true);
+  assert.equal(touchInput.isFiring(), true, 'Touch fire hold should trigger firing');
+  assert.equal(touchInput.toggleTouchAim(), true, 'Touch aim button should toggle ADS');
+  assert.equal(touchInput.isAiming(), true);
+
+  touchInput.setTouchMove(0, 0);
+  touchInput.setTouchHold('gas', true);
+  touchInput.setTouchHold('steerLeft', true);
+  touchInput.setTouchHold('brake', true);
+  const pedalAxes = touchInput.getMoveAxes();
+  assert.equal(pedalAxes.forward, 1, 'Touch gas pedal should drive forward');
+  assert.equal(pedalAxes.right, -1, 'Touch steerLeft pedal should steer left');
+  assert.equal(touchInput.isDown('Space'), true, 'Touch brake pedal should activate handbrake');
+
+  touchInput.triggerTouchKey('KeyV');
+  touchInput.triggerTouchKey('KeyT');
+  assert.equal(touchInput.wasPressed('KeyV'), true);
+  assert.equal(touchInput.wasPressed('KeyT'), true);
+  touchInput.endFrame();
+  assert.equal(touchInput.wasPressed('KeyV'), false, 'Touch key pulse must clear at frame end');
+  touchInput.dispose();
+} finally {
+  if (prevWindow === undefined) delete globalThis.window;
+  else globalThis.window = prevWindow;
+}
+
+console.log('ALL 11 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,
   islandExpandedDelta: +(rAfter - rBefore).toFixed(2),
   farmStatsAfterHarvest: farm.getStats(),
   marketBoomCropPrice: market.getPrice('crop'),
+  importedCoins: dstTarget.coins,
 });

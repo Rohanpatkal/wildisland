@@ -3,6 +3,7 @@ import { GAME_SETTINGS } from '../config/settings.js';
 import { AssetLoader } from './AssetLoader.js';
 import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
+import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
 import { SoundManager } from './SoundManager.js';
 import { WeaponSystem } from './WeaponSystem.js';
 import { FarmStorage } from '../entities/FarmStorage.js';
@@ -16,7 +17,7 @@ import { FarmEquipment, Tractor } from '../entities/Tractor.js';
 import { Vehicle } from '../entities/Vehicle.js';
 import { ZombieManager } from '../entities/Zombie.js';
 import { FarmSystem } from '../world/FarmSystem.js';
-import { PARKING_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
+import { FUEL_SPOT, PARKING_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
 
 /**
@@ -30,13 +31,19 @@ export class Game {
     this.inventoryOpen = false;
     this.shopOpen = false;
     this.adminOpen = false;
+    this.controlsOpen = false;
+    this.saveOpen = false;
     this.storageOpen = false;
     this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor'
     this.input = new InputManager(canvas, {
       canLockPointer: () =>
-        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.player?.dead,
+        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead,
     });
     this.assets = new AssetLoader();
+    this.saves = new SaveSystem();
+    this.activeWorldId = null;
+    this.activeWorldName = 'My WildLand Farm';
+    this.autoSaveTimer = 12;
     this.sound = new SoundManager();
     this.inventory = new Inventory();
     this.market = new MarketSystem();
@@ -84,6 +91,31 @@ export class Game {
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
       onToggleAdmin: () => this.toggleAdmin(),
+      onToggleControls: () => this.toggleControls(),
+      onBackToMenuFromControls: () => {
+        if (this.controlsOpen) {
+          this.controlsOpen = false;
+          this.hud.setControlsOpen(false);
+        }
+        this.paused = true;
+        this.hud.setPaused(true);
+      },
+      onToggleSave: () => this.openWorldsScreen(),
+      onBackToMenuFromSave: () => {
+        if (!this.activeWorldId) return;
+        if (this.saveOpen) {
+          this.saveOpen = false;
+          this.hud.setSaveOpen(false, null, this.activeWorldId);
+        }
+        this.paused = true;
+        this.hud.setPaused(true);
+      },
+      onCreateWorld: (name) => this.createAndStartWorld(name),
+      onPlayWorld: (worldId) => this.playWorld(worldId),
+      onRenameWorld: (worldId, nextName) => this.renameWorld(worldId, nextName),
+      onDeleteWorld: (worldId) => this.deleteWorld(worldId),
+      onExportSaveFile: (worldId) => this.exportSaveFile(worldId),
+      onImportSaveFile: (text) => this.importSaveFile(text),
       onToggleStorage: () => this.toggleStorage(),
       onPurchaseItem: (item) => this.purchaseShopItem(item),
       onSellResource: (id) => this.sellResource(id),
@@ -138,10 +170,12 @@ export class Game {
         this.hud.showBanner('Tuning values reset to defaults.', 1500);
       },
     });
+    this.hud.bindTouchInput(this.input);
 
     this._onResize = () => this.engine.resize();
     this._loop = this._loop.bind(this);
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('beforeunload', () => this.saveActiveWorld({ silent: true }));
   }
 
   async start() {
@@ -197,9 +231,16 @@ export class Game {
     this._syncVitals();
     this._syncEquippedItem();
     this.hud.renderInventory(this.inventory);
+
+    this.saves.migrateLegacySave();
+    const worlds = this.saves.listWorlds();
+    this.saveOpen = true;
+    this.hud.setSaveOpen(true, worlds, null);
     this.hud.showBanner(
-      'Start with 🪙 150! Visit Store (W) for Tools, Tractor, Fences & Sand Collector! Calm island before Zombie waves.',
-      5000
+      worlds.length > 0
+        ? '🌍 Select a World or Create a New World to begin!'
+        : '🌍 Create a New World or Import a .json Save File to start playing!',
+      4500
     );
 
     this.lastTime = performance.now();
@@ -224,6 +265,15 @@ export class Game {
       this.toggleStorage();
       return;
     }
+    if (this.saveOpen) {
+      if (!this.activeWorldId) return; // Require a world before entering play
+      this.toggleSave();
+      return;
+    }
+    if (this.controlsOpen) {
+      this.toggleControls();
+      return;
+    }
     if (this.adminOpen) {
       this.toggleAdmin();
       return;
@@ -238,6 +288,9 @@ export class Game {
     }
     this.paused = !this.paused;
     if (this.paused) {
+      this.saveActiveWorld({ silent: true });
+      const day = Math.floor((this.worldClockMinutes || 480) / 1440) + 1;
+      this.hud.setActiveWorldName(this.activeWorldName, day);
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
@@ -246,7 +299,7 @@ export class Game {
   }
 
   toggleStorage() {
-    if (this.paused || this.inventoryOpen || this.shopOpen || this.adminOpen) return;
+    if (this.paused || this.inventoryOpen || this.shopOpen || this.adminOpen || this.controlsOpen || this.saveOpen) return;
     this.storageOpen = !this.storageOpen;
     if (this.storageOpen) {
       this.input.exitPointerLock();
@@ -288,7 +341,7 @@ export class Game {
   }
 
   toggleAdmin() {
-    if (this.inventoryOpen || this.shopOpen || this.storageOpen) return;
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.controlsOpen || this.saveOpen) return;
     if (this.paused) {
       this.paused = false;
       this.hud.setPaused(false);
@@ -302,8 +355,290 @@ export class Game {
     this.hud.setAdminOpen(this.adminOpen, this.tuning);
   }
 
+  toggleControls() {
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.saveOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.controlsOpen = !this.controlsOpen;
+    if (this.controlsOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+    }
+    this.hud.setControlsOpen(this.controlsOpen);
+  }
+
+  toggleSave() {
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.controlsOpen) return;
+    if (this.saveOpen && !this.activeWorldId) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.saveOpen = !this.saveOpen;
+    if (this.saveOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+    }
+    this.hud.setSaveOpen(this.saveOpen, this.saves.listWorlds(), this.activeWorldId);
+  }
+
+  openWorldsScreen() {
+    this.saveActiveWorld({ silent: true });
+    this.saveOpen = false;
+    this.toggleSave();
+  }
+
+  saveActiveWorld({ silent = false } = {}) {
+    if (!this.world || !this.player || !this.activeWorldId) return false;
+    const payload = this.saves.buildPayload(this, this.activeWorldName);
+    const ok = this.saves.saveWorld(this.activeWorldId, payload);
+    if (ok && !silent) {
+      this.sound.playClick(760, 0.05);
+      this.hud.showBanner(`💾 Saved World "${this.activeWorldName}"!`, 1800);
+    } else if (!ok && !silent) {
+      this.hud.showBanner('⚠️ Browser storage full — click Export World (.json)!', 2400);
+    }
+    return ok;
+  }
+
+  createAndStartWorld(name = 'My WildLand Farm') {
+    const cleanName = String(name || '').trim() || 'My WildLand Farm';
+    if (this.activeWorldId) {
+      this.saveActiveWorld({ silent: true });
+    }
+    this.reset({ clearActiveWorld: true });
+    const worldId = this.saves.createWorldId(cleanName);
+    this.activeWorldId = worldId;
+    this.activeWorldName = cleanName;
+    this.autoSaveTimer = 12;
+    this.saveActiveWorld({ silent: true });
+
+    this.saveOpen = false;
+    this.paused = false;
+    this.hud.setSaveOpen(false, null, this.activeWorldId);
+    this.hud.setPaused(false);
+    this.hud.setActiveWorldName(cleanName, 1);
+    this.sound.playShopBuy();
+    this.hud.showBanner(
+      `🌍 Created "${cleanName}"! Progress auto-saves automatically like Minecraft.`,
+      3800
+    );
+  }
+
+  playWorld(worldId) {
+    if (this.activeWorldId && this.activeWorldId !== worldId) {
+      this.saveActiveWorld({ silent: true });
+    }
+    const data = this.saves.loadWorld(worldId);
+    if (!data) {
+      this.hud.showBanner('⚠️ Could not load selected world.', 2000);
+      return false;
+    }
+    this.activeWorldId = worldId;
+    this.activeWorldName = data.label || 'WildLand Island';
+    this.autoSaveTimer = 12;
+    this.applySavePayload(data);
+
+    this.saveOpen = false;
+    this.paused = false;
+    this.hud.setSaveOpen(false, null, this.activeWorldId);
+    this.hud.setPaused(false);
+    this.hud.setActiveWorldName(this.activeWorldName, data.summary?.day || 1);
+    this.sound.playShopBuy();
+    this.hud.showBanner(
+      `▶ Loaded "${this.activeWorldName}" (Day ${data.summary?.day || 1} · 🪙 ${this.coins})!`,
+      2600
+    );
+    return true;
+  }
+
+  renameWorld(worldId, nextName) {
+    const clean = String(nextName || '').trim();
+    if (!clean) {
+      this.hud.showBanner('Type the new world name in the box above first, then click Rename.', 2400);
+      return;
+    }
+    if (this.saves.renameWorld(worldId, clean)) {
+      if (this.activeWorldId === worldId) {
+        this.activeWorldName = clean;
+        const day = Math.floor((this.worldClockMinutes || 480) / 1440) + 1;
+        this.hud.setActiveWorldName(clean, day);
+      }
+      this.sound.playClick(700, 0.04);
+      this.hud.renderWorlds(this.saves.listWorlds(), this.activeWorldId);
+      this.hud.showBanner(`✏️ Renamed world to "${clean}"!`, 1800);
+    }
+  }
+
+  deleteWorld(worldId) {
+    if (!worldId) return;
+    this.saves.deleteWorld(worldId);
+    if (this.activeWorldId === worldId) {
+      this.activeWorldId = null;
+      this.hud.setActiveWorldName('', 1);
+    }
+    this.sound.playClick(420, 0.05);
+    this.hud.renderWorlds(this.saves.listWorlds(), this.activeWorldId);
+    this.hud.showBanner('🗑️ World deleted.', 1600);
+  }
+
+  exportSaveFile(worldId = null) {
+    const payload = worldId
+      ? worldId === this.activeWorldId
+        ? this.saves.buildPayload(this, this.activeWorldName)
+        : this.saves.loadWorld(worldId)
+      : this.saves.buildPayload(this, this.activeWorldName);
+    if (!payload) {
+      this.hud.showBanner('Select a saved world first to export.', 1500);
+      return;
+    }
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = this.saves.makeExportFilename(payload);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    this.sound.playPickup(false);
+    this.hud.showBanner(`⬇️ Exported world file: ${a.download}`, 2400);
+  }
+
+  importSaveFile(jsonText) {
+    const res = this.saves.validateSaveData(jsonText);
+    if (!res.ok) {
+      this.sound.playClick(240, 0.08);
+      this.hud.showBanner(`⚠️ Import failed: ${res.error}`, 3000);
+      return false;
+    }
+    const importedLabel = res.data.label || 'Imported World';
+    const worldId = this.saves.createWorldId(importedLabel);
+    this.saves.saveWorld(worldId, { ...res.data, label: importedLabel });
+    this.playWorld(worldId);
+    return true;
+  }
+
+  applySavePayload(raw) {
+    const res = this.saves.applyPayload(this, raw, {
+      createSandCollector: (angle, savedSc) => {
+        const sc = new SandCollector(angle, this.assets.clone('sandCollector'));
+        sc.fuel = Math.max(0, Number(savedSc.fuel) || 0);
+        sc.sandProgress = Math.max(0, Math.min(100, Number(savedSc.sandProgress) || 0));
+        sc.completed = Boolean(savedSc.completed);
+        sc.placeOnShore(this.world);
+        this.engine.scene.add(sc.mesh);
+        return sc;
+      },
+    });
+    if (!res.ok) return false;
+
+    this.cameraPivot.copy(this.player.mesh.position);
+    this.hud.syncAdminLabels(this.tuning);
+    this.hud.setKills(this.zombies?.kills || 0);
+    this.hud.setWaveStatus(this.zombies.getSessionStatus());
+    this.hud.setCoins(this.coins);
+    this.hud.setResources(this.inventory);
+    this.hud.renderInventory(this.inventory);
+    this._syncVitals();
+    this._syncEquippedItem();
+    this.hud.setDead(Boolean(this.player.dead));
+    this.hud.setFarmHUD(null);
+    if (!this.drivingMode) {
+      this.hud.setVehicleHUD(null);
+    }
+    return true;
+  }
+
+  _syncTouchHUD(weaponId, toolId, placeableId, nearCollector, adsActive) {
+    if (!this.hud.touchEnabled) return;
+    if (this.drivingMode) {
+      const eq = this.tractor?.attachedEquipment || null;
+      const nearEq = !eq ? this._findNearEquipment() : null;
+      const nearStore = this.tractor ? this.world.isNearStore(this.tractor.mesh.position, 3.2) : false;
+      const nearSilo = this.tractor ? this.storage.isNear(this.tractor.mesh.position, 5.5) : false;
+      let refillLabel = '';
+      if (eq?.type === 'seeder') refillLabel = '🌰 Seeds';
+      else if (eq?.type === 'pump') refillLabel = '💧 Water';
+      else if (eq?.type === 'trailer' && nearSilo) refillLabel = '📥 Load';
+      else if (
+        this.tractor &&
+        this.tractor.fuel < this.tractor.maxFuel &&
+        Math.hypot(this.tractor.mesh.position.x - FUEL_SPOT.x, this.tractor.mesh.position.z - FUEL_SPOT.z) <=
+          FUEL_SPOT.interactRadius
+      ) {
+        refillLabel = '⛽ Fuel';
+      }
+
+      this.hud.setTouchHUDState({
+        drivingMode: this.drivingMode,
+        hasAttached: Boolean(eq),
+        canHitch: Boolean(eq || nearEq),
+        toolActive: Boolean(this.tractor?.toolActive),
+        refillLabel,
+        vehInteractLabel: eq?.type === 'trailer' && nearStore && eq.supply > 0 ? '💲 Sell' : '',
+      });
+      return;
+    }
+
+    const pos = this.player.mesh.position;
+    const sel = this.inventory.getSelectedItem();
+    const isConsumable = Boolean(sel?.meta?.heal || sel?.meta?.energy);
+    const hasGun = weaponId === 'rifle' || weaponId === 'pistol';
+    const hasPlace = Boolean(placeableId);
+    const hasPrimaryAction = hasGun || Boolean(toolId) || hasPlace;
+    const fireShortLabel = hasGun
+      ? 'FIRE'
+      : toolId === 'axe'
+        ? 'CHOP'
+        : toolId === 'pickaxe'
+          ? 'MINE'
+          : placeableId === 'fence'
+            ? 'PLACE'
+            : placeableId === 'sapling'
+              ? 'PLANT'
+              : placeableId === 'decostone'
+                ? 'STONE'
+                : placeableId === 'sandcollector'
+                  ? 'DEPLOY'
+                  : 'FIRE';
+
+    let interactLabel = '';
+    if (nearCollector) {
+      interactLabel = nearCollector.completed ? '🏗️ Pick Up' : '🪵 Fuel Pump';
+    } else if (this.storage.isNear(pos)) {
+      interactLabel = '🏛️ Silo';
+    } else if (this.world.isNearStore(pos)) {
+      interactLabel = '🏪 Store';
+    }
+
+    let driveLabel = '';
+    if (this.tractor?.isNear(pos)) driveLabel = '🚜 Tractor';
+    else if (this.tank?.isNear(pos)) driveLabel = '🛡️ Tank';
+    else if (this.vehicle?.isNear(pos)) driveLabel = '🚙 Buggy';
+
+    this.hud.setTouchHUDState({
+      drivingMode: null,
+      hasPrimaryAction,
+      fireShortLabel,
+      hasAimAction: hasGun || placeableId === 'fence' || placeableId === 'decostone',
+      aimIcon: hasGun ? '🎯' : '♻️',
+      aimActive: adsActive,
+      hasGun,
+      canToggleMode: weaponId === 'rifle',
+      hasConsumable: isConsumable,
+      interactLabel,
+      driveLabel,
+    });
+  }
+
   toggleInventory() {
-    if (this.paused || this.shopOpen || this.adminOpen || this.storageOpen) return;
+    if (this.paused || this.shopOpen || this.adminOpen || this.controlsOpen || this.saveOpen || this.storageOpen) return;
     this.inventoryOpen = !this.inventoryOpen;
     if (this.inventoryOpen) {
       this.input.exitPointerLock();
@@ -315,7 +650,7 @@ export class Game {
   }
 
   toggleShop() {
-    if (this.paused || this.inventoryOpen || this.adminOpen || this.storageOpen) return;
+    if (this.paused || this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen) return;
     if (!this.shopOpen && (!this.world || !this.world.isNearStore(this.player.mesh.position))) {
       this.hud.showBanner('Walk up to the Supply Store counter (West) to shop!', 1800);
       return;
@@ -749,7 +1084,7 @@ export class Game {
     this.hud.showBanner('Respawned on the island!', 2000);
   }
 
-  reset() {
+  reset({ clearActiveWorld = false } = {}) {
     if (!this.world || !this.player) return;
     this.coins = 150;
     this.drivingMode = null;
@@ -803,10 +1138,18 @@ export class Game {
     this.hud.setUnderwater(false);
     this.hud.hideBanner();
     if (this.storageOpen) this.toggleStorage();
+    if (this.saveOpen && !clearActiveWorld) {
+      this.saveOpen = false;
+      this.hud.setSaveOpen(false, null, this.activeWorldId);
+    }
+    if (this.controlsOpen) this.toggleControls();
     if (this.adminOpen) this.toggleAdmin();
     if (this.shopOpen) this.toggleShop();
     if (this.inventoryOpen) this.toggleInventory();
     if (this.paused) this.togglePause();
+    if (!clearActiveWorld && this.activeWorldId) {
+      this.saveActiveWorld({ silent: true });
+    }
   }
 
   _loop(now) {
@@ -815,34 +1158,44 @@ export class Game {
 
     if (this.input.isPausePressed()) {
       this.togglePause();
-    } else if (this.input.isAdminPressed()) {
+    } else if (this.input.isQuickSavePressed() && !this.player?.dead && this.activeWorldId) {
+      this.saveActiveWorld();
+    } else if (this.input.isAdminPressed() && this.activeWorldId) {
       this.toggleAdmin();
-    } else if (this.input.isResourcesTogglePressed() && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen) {
+    } else if (this.input.isResourcesTogglePressed() && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen) {
       this.hud.toggleStatsDrawer();
-    } else if (this.input.isShopPressed() && !this.player?.dead) {
+    } else if (this.input.isShopPressed() && !this.player?.dead && this.activeWorldId) {
       this._handleInteractG();
-    } else if (this.input.isInventoryPressed()) {
+    } else if (this.input.isInventoryPressed() && this.activeWorldId) {
       this.toggleInventory();
     }
 
     const digit = this.input.getHotbarDigitPressed();
-    if (digit !== null && !this.drivingMode) {
+    if (digit !== null && !this.drivingMode && this.activeWorldId) {
       this.inventory.selectSlot(digit);
       this.hud.renderInventory(this.inventory);
       this._syncEquippedItem();
     }
 
-    if (this.input.isUseItemPressed() && !this.paused && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.drivingMode) {
+    if (this.input.isUseItemPressed() && !this.paused && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.drivingMode) {
       this.useSelectedItem();
     }
 
-    if (!this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.player?.dead) {
+    if (this.activeWorldId && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead) {
       this.elapsed += dt;
       this._update(dt);
     } else {
+      if (!this.activeWorldId) {
+        this.elapsed += dt;
+        this.moveYaw += dt * 0.14;
+        this.world?.update(dt, this.elapsed, null, true, this.engine.camera.position);
+        this.engine.setAtmosphere(this.elapsed, 560, 0);
+        this._updateCamera(dt, false);
+      }
       this.input.consumeLookDelta();
       this.input.consumeZoomDelta();
       this.hud.setCrosshair({ visible: false });
+      this.hud.setTouchHUDState(null);
       this.sound.updateEngineSound(false);
     }
 
@@ -908,8 +1261,24 @@ export class Game {
     if (this.drivingMode && this.input.isControlsTogglePressed()) {
       this.hud.toggleVehicleControls();
     }
-    if (this.drivingMode === 'tractor' && this.input.isReloadPressed()) {
-      this._refillTractorTool();
+    if (this.drivingMode && this.input.isReloadPressed()) {
+      const activeVeh =
+        this.drivingMode === 'tractor'
+          ? this.tractor
+          : this.drivingMode === 'tank'
+            ? this.tank
+            : this.vehicle;
+      const nearFuel =
+        activeVeh &&
+        Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
+          FUEL_SPOT.interactRadius;
+      if (nearFuel && activeVeh.fuel < activeVeh.maxFuel) {
+        activeVeh.refuel(100);
+        this.sound.playPickup(false);
+        this.hud.showBanner('⛽ Diesel Fuel Tank filled to 100%!', 1800);
+      } else if (this.drivingMode === 'tractor') {
+        this._refillTractorTool();
+      }
     }
 
     const weaponId = this._getEquippedWeaponId();
@@ -929,6 +1298,23 @@ export class Game {
 
     const { forward, right } = this.input.getMoveAxes();
     const isMoving = forward !== 0 || right !== 0;
+
+    if (this.drivingMode) {
+      const activeVeh =
+        this.drivingMode === 'tractor'
+          ? this.tractor
+          : this.drivingMode === 'tank'
+            ? this.tank
+            : this.vehicle;
+      if (
+        activeVeh &&
+        activeVeh.fuel < activeVeh.maxFuel &&
+        Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
+          FUEL_SPOT.interactRadius
+      ) {
+        activeVeh.refuel(38 * dt);
+      }
+    }
 
     if (this.drivingMode === 'vehicle') {
       this.vehicle.update(
@@ -984,8 +1370,14 @@ export class Game {
       const eq = this.tractor.attachedEquipment;
       if (eq && this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25) {
         const workPos = this.tractor.getWorkWorldPosition();
-        if (!this.reducedMotion && Math.random() < 0.45) {
-          this.farm.spawnWorkDust(eq.type, workPos.x, this.world.getFloorY(workPos.x, workPos.z), workPos.z);
+        if (!this.reducedMotion && Math.random() < 0.68) {
+          this.farm.spawnWorkDust(
+            eq.type,
+            workPos.x,
+            this.world.getFloorY(workPos.x, workPos.z),
+            workPos.z,
+            this.tractor.yaw
+          );
         }
 
         if (eq.type === 'trailer') {
@@ -1225,10 +1617,19 @@ export class Game {
     });
     this._syncEquippedItem();
 
-    // Advance world clock (1 in-game min/sec), market shift, & track vehicle hours
+    // Advance world clock (1 in-game min/sec), atmosphere, market shift, & track vehicle hours
     this.worldClockMinutes += dt;
+    const waveNow = this.zombies.getSessionStatus().phase === 'active' ? 1 : 0;
+    this.stormBlend = THREE.MathUtils.lerp(this.stormBlend || 0, waveNow, Math.min(1, dt * 1.5));
+    const sunDir = this.engine.setAtmosphere(this.elapsed, this.worldClockMinutes, this.stormBlend);
+    this.world.setSunAtmosphere(sunDir, this.stormBlend);
     if (this.drivingMode) {
       this.driveSeconds += dt;
+    }
+    this.autoSaveTimer -= dt;
+    if (this.autoSaveTimer <= 0) {
+      this.autoSaveTimer = 12;
+      this.saveActiveWorld({ silent: true });
     }
     const mRes = this.market.update(dt);
     if (mRes.changed) {
@@ -1241,6 +1642,7 @@ export class Game {
 
     // Dynamic In-Vehicle FS25 HUD + Foot Sand-Collector Card
     const nearCollector = this._findNearSandCollector(this.player.mesh.position);
+    this._syncTouchHUD(weaponId, toolId, placeableId, nearCollector, adsActive);
     if (this.drivingMode) {
       this.hud.setFarmHUD(null);
       this.hud.setInteractPrompt('');
@@ -1477,7 +1879,7 @@ export class Game {
     const hh = String(Math.floor(minsOfDay / 60)).padStart(2, '0');
     const mm = String(minsOfDay % 60).padStart(2, '0');
     const clockStr = `${hh}:${mm}`;
-    const dateStr = `Day ${day}`;
+    const dateStr = `Aug ${day}`;
 
     const { forward } = this.input.getMoveAxes();
     const handbrake = this.input.isDown('Space');
@@ -1485,10 +1887,23 @@ export class Game {
     const waveStatus = this.zombies.getSessionStatus();
     const waveActive = waveStatus.phase === 'active';
 
+    const hour = minsOfDay / 60;
+    const solarTemp = Math.round(18 + Math.max(0, Math.sin(((hour - 6) / 14) * Math.PI)) * 9);
+    const weatherIcon = waveActive ? '⛈️' : hour >= 18 || hour < 6 ? '🌤️' : '☀️';
+    const weatherLabel = waveActive
+      ? `Horde Storm · ${solarTemp - 3}°C`
+      : hour >= 17.5
+        ? `Evening · ${solarTemp}°C`
+        : `Clear · ${solarTemp}°C`;
+    const fieldProgressPct =
+      fStats.total > 0 ? Math.round(((fStats.ripe + fStats.growing * 0.5) / fStats.total) * 100) : 0;
+
     const base = {
       mode: this.drivingMode,
       clockStr,
       dateStr,
+      weatherIcon,
+      weatherLabel,
       coins: this.coins,
       waveActive,
       throttle: forward !== 0,
@@ -1502,6 +1917,7 @@ export class Game {
     if (this.drivingMode === 'tractor') {
       const eq = this.tractor.attachedEquipment;
       const nearEq = !eq ? this._findNearEquipment() : null;
+      const fuelPct = this.tractor.fuel;
       let equipIcon = '🚜';
       let equipName = 'Vintage Tractor';
       let equipState = 'No Implement Attached';
@@ -1509,8 +1925,8 @@ export class Game {
       let equipBarPct = 100;
       let equipRows = [
         ['Hitch Status', 'Empty (Press T near tool)'],
-        ['Road / Work Spd', `${Math.round(this.tractor.maxRoadSpeed * 3.6)} / ${Math.round(this.tractor.maxRoadSpeed * 0.62 * 3.6)} km/h`],
-        ['Farm Plots', `${fStats.total} total · ${fStats.ripe} ripe`, true],
+        ['Field 1 Progress', `${fieldProgressPct}% (${fStats.ripe}/${fStats.total} ripe)`, fStats.ripe > 0],
+        ['Diesel Fuel', `${Math.round(fuelPct)}%`, fuelPct > 25],
       ];
 
       let alert2Title = 'No Tool';
@@ -1536,10 +1952,10 @@ export class Game {
           equipBarPct = pct;
           equipRows = [
             ['Seed Level', `${pct}%`, pct > 20],
-            ['Remaining Seeds', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
+            ['Remaining Seed', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
             ['Working Width', '1.15 m'],
-            ['Seed Rate', '1 unit / tile'],
-            ['Farm Plots', `${fStats.tilled} tilled · ${fStats.growing} growing`],
+            ['Seed Rate', '180 kg/ha · 1/tile'],
+            ['Field 1 Progress', `${fieldProgressPct}% (${fStats.tilled} tilled · ${fStats.growing} grow)`],
           ];
           alert2Title = eq.name;
           alert2Sub = workingNow ? 'Seeding...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Paused (N)';
@@ -1625,11 +2041,17 @@ export class Game {
         }
       }
 
+      if (!alert3Title && fuelPct <= 20) {
+        alert3Title = 'Fuel Low';
+        alert3Sub = 'Drive to Red Fuel Pump near Parking';
+      }
+
       return {
         ...base,
         attachedType: eq?.type || null,
         speedMs: this.tractor.speed,
         maxSpeedMs: this.tractor.maxRoadSpeed,
+        fuelPct,
         gearLabel: this.tractor.getGearLabel(this.input),
         pos: this.tractor.mesh.position,
         yaw: this.tractor.yaw,
@@ -1651,6 +2073,7 @@ export class Game {
         ...base,
         speedMs: this.tank.speed,
         maxSpeedMs: this.tank.maxForwardSpeed,
+        fuelPct: this.tank.fuel,
         gearLabel: 'Armored Treads',
         pos: this.tank.mesh.position,
         yaw: this.tank.yaw,
@@ -1662,12 +2085,12 @@ export class Game {
         equipRows: [
           ['Main Gun', '120mm HE (120 DMG)', true],
           ['Ammunition', 'Unlimited HE'],
-          ['Top Speed', `${Math.round(this.tank.maxForwardSpeed * 3.6)} km/h`],
+          ['Diesel Fuel', `${Math.round(this.tank.fuel)}%`, this.tank.fuel > 25],
         ],
         alert1Title: '',
         alert1Sub: '',
-        alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : '',
-        alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : '',
+        alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : this.tank.fuel <= 20 ? 'Fuel Low' : '',
+        alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : 'Drive to Fuel Pump near Store',
       };
     }
 
@@ -1675,6 +2098,7 @@ export class Game {
       ...base,
       speedMs: this.vehicle.speed,
       maxSpeedMs: this.vehicle.maxForwardSpeed,
+      fuelPct: this.vehicle.fuel,
       gearLabel: 'Off-Road 4x4',
       pos: this.vehicle.mesh.position,
       yaw: this.vehicle.yaw,
@@ -1686,12 +2110,12 @@ export class Game {
       equipRows: [
         ['Drivetrain', '4x4 Off-Road'],
         ['Top Speed', `${Math.round(this.vehicle.maxForwardSpeed * 3.6)} km/h`, true],
-        ['Farm Status', `${fStats.ripe} ripe crops`],
+        ['Diesel Fuel', `${Math.round(this.vehicle.fuel)}%`, this.vehicle.fuel > 25],
       ],
       alert1Title: '',
       alert1Sub: '',
-      alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : '',
-      alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : '',
+      alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : this.vehicle.fuel <= 20 ? 'Fuel Low' : '',
+      alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : 'Drive to Fuel Pump near Store',
     };
   }
 

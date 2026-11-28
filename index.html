@@ -2,8 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="screen-orientation" content="landscape" />
     <title>WildLand — 3D Game Starter</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e293b'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'%3E%F0%9F%8C%BE%3C/text%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
@@ -124,13 +135,17 @@
           <ul class="veh-controls-list" id="veh-controls-list"></ul>
         </aside>
 
-        <!-- Top-right Clock / Date / Coins + Equipment & Seeding Card -->
+        <!-- Top-right Weather / Temp / Clock / Date / Money + Equipment & Seeding Card -->
         <div class="veh-topright-stack">
           <div class="veh-status-bar" id="veh-status-bar">
             <span id="veh-weather-icon">☀️</span>
+            <strong id="veh-weather-text">Clear · 24°C</strong>
+            <span class="veh-sep">|</span>
             <strong id="veh-clock">08:00</strong>
             <span class="veh-sep">|</span>
-            <span>📅 <strong id="veh-date">Day 1</strong></span>
+            <span>📅 <strong id="veh-date">Aug 1</strong></span>
+            <span class="veh-sep">|</span>
+            <span class="veh-coins">🪙 <strong id="veh-coins">150</strong></span>
           </div>
 
           <aside class="veh-equip-card" id="veh-equip-card">
@@ -206,6 +221,14 @@
             <span id="veh-gear-d" class="veh-gear-letter">D</span>
             <span id="veh-gear-n" class="veh-gear-letter is-active">N</span>
             <span id="veh-gear-r" class="veh-gear-letter">R</span>
+          </div>
+
+          <div class="veh-fuel-rail" aria-label="Vehicle fuel gauge">
+            <span class="veh-fuel-icon" title="Diesel Fuel">⛽</span>
+            <div class="veh-fuel-track">
+              <div id="veh-fuel-fill" class="veh-fuel-fill" style="height: 100%"></div>
+            </div>
+            <span id="veh-fuel-pct" class="veh-fuel-pct">100%</span>
           </div>
 
           <div class="veh-speedo-footer">
@@ -284,6 +307,71 @@
         </div>
 
         <div class="hotbar" id="hotbar" role="toolbar" aria-label="Item hotbar"></div>
+      </section>
+
+      <!-- Android & Touch Screen Controls Overlay (PUBG Mobile Layout) -->
+      <section id="touch-controls" class="touch-controls" aria-label="Touch screen controls" hidden>
+        <!-- Left Analog Movement Joystick + PUBG Left-Thumb Quick Fire (On Foot) -->
+        <div id="touch-foot-left" class="touch-left-zone">
+          <button
+            id="touch-fire-left"
+            class="touch-btn pubg-circle-btn pubg-left-fire"
+            type="button"
+            aria-label="Left Thumb Fire"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 3l-2 4v11h4V7l-2-4zm-6 9l-1.5 3v4H8v-4L7 12zm10 0l-1 3v4h2.5v-4L17 12z"/></svg>
+          </button>
+          <div id="touch-joy-base" class="touch-joy-base" aria-label="Movement joystick">
+            <div id="touch-joy-knob" class="touch-joy-knob"></div>
+            <span class="touch-joy-hint">MOVE</span>
+          </div>
+        </div>
+
+        <!-- Left Vehicle Steering & Exit (In Vehicle) -->
+        <div id="touch-veh-left" class="touch-left-zone" hidden>
+          <div class="touch-veh-steer-row">
+            <button id="touch-steer-left" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Left">◀</button>
+            <button id="touch-steer-right" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Right">▶</button>
+          </div>
+          <button id="touch-exit-btn" class="touch-btn touch-pill-btn" type="button">🚪 Exit</button>
+        </div>
+
+        <!-- Right PUBG Mobile Shooting Arc (On Foot) -->
+        <div id="touch-foot-right" class="touch-right-zone">
+          <div class="touch-context-row">
+            <button id="touch-interact-btn" class="touch-btn touch-ctx-btn" type="button" hidden>🤝 Interact</button>
+            <button id="touch-drive-btn" class="touch-btn touch-ctx-btn" type="button" hidden>🚜 Drive</button>
+            <button id="touch-use-btn" class="touch-btn touch-ctx-btn" type="button" hidden>💊 Use</button>
+          </div>
+          <div class="pubg-action-arc">
+            <button id="touch-aim-btn" class="touch-btn pubg-circle-btn pubg-arc-aim" type="button" aria-label="Scope / Aim">🎯</button>
+            <button id="touch-jump-btn" class="touch-btn pubg-circle-btn pubg-arc-jump" type="button" aria-label="Jump">⬆️</button>
+            <button id="touch-reload-btn" class="touch-btn pubg-circle-btn pubg-arc-reload" type="button" aria-label="Reload" hidden>🔄</button>
+            <button id="touch-fire-btn" class="touch-btn pubg-fire-trigger" type="button" aria-label="Fire / Action">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2L9.5 7v11.5a1.5 1.5 0 0 0 1.5 1.5h2a1.5 1.5 0 0 0 1.5-1.5V7L12 2zm-5 9.5L5.5 15v5h2v-5L7 11.5zm10 0L16.5 15v5h2v-5L17 11.5z"/></svg>
+              <span id="touch-fire-label">FIRE</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Driving Pedals & Tractor Tools (In Vehicle) -->
+        <div id="touch-veh-right" class="touch-right-zone" hidden>
+          <div id="touch-tractor-row" class="touch-context-row" hidden>
+            <button id="touch-hitch-btn" class="touch-btn touch-ctx-btn" type="button">🔗 Hitch</button>
+            <button id="touch-tool-btn" class="touch-btn touch-ctx-btn" type="button">▶️ Tool</button>
+            <button id="touch-refill-btn" class="touch-btn touch-ctx-btn" type="button">💧 Refill</button>
+            <button id="touch-veh-interact-btn" class="touch-btn touch-ctx-btn" type="button" hidden>💲 Sell</button>
+          </div>
+          <div id="touch-tank-row" class="touch-context-row" hidden>
+            <button id="touch-tank-fire-btn" class="touch-btn touch-primary-btn touch-cannon-btn" type="button">💥 Fire 120mm</button>
+          </div>
+          <div class="touch-pedals-row">
+            <button id="touch-brake-btn" class="touch-btn touch-pedal-btn is-brake" type="button">🛑</button>
+            <button id="touch-rev-btn" class="touch-btn touch-pedal-btn is-rev" type="button">▼ Rev</button>
+            <button id="touch-gas-btn" class="touch-btn touch-pedal-btn is-gas" type="button">▲ Gas</button>
+          </div>
+        </div>
       </section>
 
       <!-- Minecraft-style Backpack + Hotbar Inventory Modal -->
@@ -561,7 +649,143 @@
         </div>
       </div>
 
-      <!-- Pause / Accessibility Menu -->
+      <!-- Dedicated Controls & Keybinds Modal (matches Admin panel) -->
+      <div
+        id="controls-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="controls-modal-title"
+        hidden
+      >
+        <div class="panel controls-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="controls-modal-title">🎮 Controls &amp; Keybinds</h2>
+              <p class="inventory-hint">
+                All keyboard &amp; mouse actions for survival, combat, vehicles, and farming.
+              </p>
+            </div>
+            <div class="controls-header-actions">
+              <button id="controls-back" class="secondary-button menu-opt-btn" type="button">← Menu</button>
+              <button id="controls-close" class="hud-button" type="button">Close (Esc)</button>
+            </div>
+          </div>
+
+          <div class="controls-grid">
+            <section class="controls-card" aria-label="Movement and Camera controls">
+              <h3>🏃 Movement &amp; Camera</h3>
+              <ul class="controls-list">
+                <li><span>Move / Run</span><kbd>W A S D / Arrows</kbd></li>
+                <li><span>Sprint / Creep Gear</span><kbd>Shift</kbd></li>
+                <li><span>Jump / Handbrake</span><kbd>Space</kbd></li>
+                <li><span>Orbit Camera</span><kbd>Mouse / Q E</kbd></li>
+                <li><span>360° Free Look</span><kbd>Hold Alt</kbd></li>
+                <li><span>Zoom / Emote Cheer</span><kbd>Scroll / C</kbd></li>
+              </ul>
+            </section>
+
+            <section class="controls-card" aria-label="Combat and Survival controls">
+              <h3>⚔️ Combat &amp; Survival</h3>
+              <ul class="controls-list">
+                <li><span>Select Hotbar Slot</span><kbd>1–9</kbd></li>
+                <li><span>Fire / Chop / Mine</span><kbd>Left Click / J</kbd></li>
+                <li><span>Aim (ADS) / Reclaim</span><kbd>Right Click / K</kbd></li>
+                <li><span>Reload Weapon</span><kbd>R</kbd></li>
+                <li><span>Auto / Single Fire</span><kbd>B</kbd></li>
+                <li><span>Use Meds / Boost</span><kbd>F</kbd></li>
+              </ul>
+            </section>
+
+            <section class="controls-card" aria-label="Tractor and Vehicle controls">
+              <h3>🚜 Farming &amp; Vehicles</h3>
+              <ul class="controls-list">
+                <li><span>Enter / Exit Vehicle</span><kbd>V</kbd></li>
+                <li><span>Hitch / Unhitch Tool</span><kbd>T</kbd></li>
+                <li><span>Start / Stop Tool</span><kbd>N</kbd></li>
+                <li><span>Refill Seeds / Water / Fuel</span><kbd>R</kbd></li>
+                <li><span>Sell Trolley at Store</span><kbd>G</kbd></li>
+                <li><span>Hide Vehicle Help</span><kbd>H</kbd></li>
+              </ul>
+            </section>
+
+            <section class="controls-card" aria-label="Store, Silo and Menu controls">
+              <h3>🏪 Economy &amp; Menus</h3>
+              <ul class="controls-list">
+                <li><span>Store / Silo / Sand Pump</span><kbd>G</kbd></li>
+                <li><span>Inventory Backpack</span><kbd>I / Tab</kbd></li>
+                <li><span>Toggle Resources Drawer</span><kbd>U</kbd></li>
+                <li><span>Admin Tuning Panel</span><kbd>F9 / `</kbd></li>
+                <li><span>Quick Save Game</span><kbd>F5</kbd></li>
+                <li><span>Game Pause Menu</span><kbd>Esc / P</kbd></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- Minecraft-Style Select World & File Export/Import Screen -->
+      <div
+        id="save-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="save-modal-title"
+        hidden
+      >
+        <div class="panel save-panel mc-worlds-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="save-modal-title">🌍 Select World</h2>
+              <p class="inventory-hint">
+                Every world auto-saves continuously like Minecraft, or export/import portable <code>.json</code> world files.
+              </p>
+            </div>
+            <div class="controls-header-actions">
+              <button id="save-back" class="secondary-button menu-opt-btn" type="button">← Menu</button>
+              <button id="save-close" class="hud-button" type="button">Back to Game</button>
+            </div>
+          </div>
+
+          <div class="save-file-bar">
+            <input
+              id="world-name-input"
+              class="save-label-input"
+              type="text"
+              maxlength="36"
+              value="My WildLand Farm"
+              placeholder="World name (for Create or Rename)"
+              aria-label="World name"
+            />
+            <button id="world-create-btn" class="primary-button menu-opt-btn" type="button">
+              + Create New World
+            </button>
+            <button id="save-import-btn" class="secondary-button menu-opt-btn" type="button">
+              📂 Import World (.json)
+            </button>
+            <input id="save-file-input" type="file" accept=".json,application/json" hidden />
+          </div>
+
+          <div id="save-slots-grid" class="mc-worlds-list" role="listbox" aria-label="Saved Worlds"></div>
+
+          <div class="mc-worlds-footer">
+            <button id="world-play-btn" class="primary-button mc-play-btn" type="button" disabled>
+              ▶ Play Selected World
+            </button>
+            <button id="world-rename-btn" class="secondary-button menu-opt-btn" type="button" disabled>
+              ✏️ Rename
+            </button>
+            <button id="world-export-btn" class="secondary-button menu-opt-btn" type="button" disabled>
+              ⬇️ Export (.json)
+            </button>
+            <button id="world-delete-btn" class="secondary-button menu-opt-btn mc-del-btn" type="button" disabled>
+              🗑️ Delete
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game-Style Pause Menu -->
       <div
         id="pause-menu"
         class="overlay"
@@ -570,73 +794,94 @@
         aria-labelledby="menu-title"
         hidden
       >
-        <div class="panel">
-          <h1 id="menu-title">WildLand</h1>
-          <p class="subtitle">Simple &amp; Accessible 3D Starter</p>
+        <div class="panel game-menu-panel">
+          <div class="game-menu-hero">
+            <span class="game-menu-kicker">FARMING · SURVIVAL · ISLAND</span>
+            <h1 id="menu-title">WILDLAND</h1>
+            <p class="subtitle" id="menu-world-subtitle">World: My WildLand Farm</p>
+          </div>
 
-          <section aria-labelledby="controls-heading">
-            <h2 id="controls-heading">Controls</h2>
-            <ul class="controls-list">
-              <li><kbd>W A S D</kbd> or <kbd>Arrow Keys</kbd> — Move / Run</li>
-              <li><kbd>Shift</kbd> — Sprint (+speed at Boost Tier 3–4)</li>
-              <li><kbd>Space</kbd> — Jump</li>
-              <li><kbd>1</kbd>–<kbd>9</kbd> — Select hotbar slot / weapon</li>
-              <li><kbd>Left Click</kbd> or <kbd>J</kbd> — Fire weapon</li>
-              <li><kbd>Right Click</kbd> or <kbd>K</kbd> — Aim (ADS)</li>
-              <li><kbd>R</kbd> — Reload weapon / Refill Tractor Seeder &amp; Water Sprayer</li>
-              <li><kbd>B</kbd> — Switch Auto / Single fire mode</li>
-              <li><kbd>F</kbd> — Use selected medical / boost item</li>
-              <li><kbd>G</kbd> — Open Store (at Shop) / Expand Island (at Sand Machine)</li>
-              <li><kbd>V</kbd> — Enter / Exit Tractor, Buggy, or Tank</li>
-              <li><kbd>T</kbd> — Attach / Detach Plow, Seeder, or Water Pump</li>
-              <li><kbd>N</kbd> — Start / Stop attached Tractor farming tool</li>
-              <li><kbd>F9</kbd> or <kbd>`</kbd> — Open Admin Tuning Panel</li>
-              <li><kbd>U</kbd> — Show / Hide Resources &amp; Kills</li>
-              <li><kbd>I</kbd> or <kbd>Tab</kbd> — Open Inventory</li>
-              <li><kbd>C</kbd> — Celebrate / Cheer</li>
-              <li><kbd>Mouse</kbd> or <kbd>Q</kbd> / <kbd>E</kbd> — Look / Orbit camera</li>
-              <li><kbd>Hold Alt</kbd> — Free Look (PUBG-style 360° eye)</li>
-              <li><kbd>Scroll</kbd> — Zoom camera</li>
-              <li><kbd>Esc</kbd> or <kbd>P</kbd> — Pause / Menu</li>
-            </ul>
-          </section>
+          <div class="game-menu-stack">
+            <button id="resume-button" class="game-menu-btn is-primary" type="button">
+              <span>▶ Back to Game</span>
+              <kbd>Esc</kbd>
+            </button>
+            <button
+              id="save-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="save-menu"
+            >
+              <span>💾 Save &amp; Quit to Worlds</span>
+              <span class="game-menu-arrow">›</span>
+            </button>
+            <button id="menu-export-btn" class="game-menu-btn" type="button">
+              <span>⬇️ Export World Backup (.json)</span>
+              <kbd>F5</kbd>
+            </button>
+            <button
+              id="controls-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="controls-menu"
+            >
+              <span>🎮 Controls</span>
+              <span class="game-menu-arrow">›</span>
+            </button>
+            <button
+              id="admin-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="admin-menu"
+            >
+              <span>⚙️ Admin Tuning</span>
+              <kbd>F9</kbd>
+            </button>
+            <button id="sound-toggle" class="game-menu-btn" type="button" aria-pressed="false">
+              <span>🔊 Sound Effects: ON</span>
+              <span class="game-menu-arrow">●</span>
+            </button>
+            <button id="reset-button" class="game-menu-btn is-danger" type="button">
+              <span>↺ Reset World</span>
+              <span class="game-menu-arrow">⚠</span>
+            </button>
+          </div>
 
-          <section class="settings" aria-labelledby="menu-tools-heading">
-            <h2 id="menu-tools-heading">Audio &amp; Admin</h2>
-            <div class="menu-tools-row">
-              <button id="sound-toggle" class="secondary-button menu-opt-btn" type="button" aria-pressed="false">
-                🔊 Sound Effects: ON
-              </button>
-              <button
-                id="admin-toggle"
-                class="secondary-button menu-opt-btn"
-                type="button"
-                aria-expanded="false"
-                aria-controls="admin-menu"
-              >
-                ⚙️ Admin Tuning (F9)
-              </button>
-            </div>
-          </section>
-
-          <section class="settings" aria-labelledby="accessibility-heading">
-            <h2 id="accessibility-heading">Accessibility</h2>
+          <section class="game-menu-prefs" aria-labelledby="accessibility-heading">
+            <h2 id="accessibility-heading">Accessibility &amp; Input</h2>
+            <label class="toggle-row">
+              <input type="checkbox" id="touch-controls-toggle" />
+              <span>Touch screen controls (Android / Tablet)</span>
+            </label>
             <label class="toggle-row">
               <input type="checkbox" id="reduced-motion-toggle" />
-              <span>Reduced motion (gentle camera &amp; animations)</span>
+              <span>Reduced motion</span>
             </label>
             <label class="toggle-row">
               <input type="checkbox" id="high-contrast-toggle" />
               <span>High contrast HUD</span>
             </label>
           </section>
+        </div>
+      </div>
 
+      <!-- Portrait Mobile Rotate-to-Horizontal Prompt -->
+      <div id="portrait-rotate-prompt" class="rotate-overlay" role="dialog" aria-modal="true" aria-labelledby="rotate-title">
+        <div class="panel rotate-panel">
+          <div class="rotate-phone-anim" aria-hidden="true">📱</div>
+          <h2 id="rotate-title">Play in Landscape Mode</h2>
+          <p class="subtitle">
+            WildLand is best played horizontally on mobile for PUBG-style dual-thumb shooting &amp; tractor driving.
+          </p>
           <div class="actions">
-            <button id="resume-button" class="primary-button" type="button">
-              Resume Game
+            <button id="portrait-landscape-btn" class="primary-button" type="button">
+              ↻ Switch to Horizontal Fullscreen
             </button>
-            <button id="reset-button" class="secondary-button" type="button">
-              Reset World
+            <button id="portrait-dismiss-btn" class="secondary-button" type="button">
+              Continue in Portrait
             </button>
           </div>
         </div>

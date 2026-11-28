@@ -7,6 +7,11 @@ export class InputManager {
     this.canLockPointer = canLockPointer;
     this.keys = new Set();
     this.justPressed = new Set();
+    this.touchButtons = new Set();
+    this.touchJustPressed = new Set();
+    this.touchMove = { forward: 0, right: 0 };
+    this.touchAimToggle = false;
+    this.cameraTouch = null;
 
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
@@ -23,6 +28,9 @@ export class InputManager {
     this._onMouseUp = this._onMouseUp.bind(this);
     this._onMouseMove = this._onMouseMove.bind(this);
     this._onWheel = this._onWheel.bind(this);
+    this._onTouchStart = this._onTouchStart.bind(this);
+    this._onTouchMove = this._onTouchMove.bind(this);
+    this._onTouchEnd = this._onTouchEnd.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
 
     window.addEventListener('keydown', this._onKeyDown);
@@ -35,6 +43,10 @@ export class InputManager {
       this.canvas.addEventListener('mousedown', this._onMouseDown);
       this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
       this.canvas.addEventListener('contextmenu', this._onContextMenu);
+      this.canvas.addEventListener('touchstart', this._onTouchStart, { passive: false });
+      this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: false });
+      this.canvas.addEventListener('touchend', this._onTouchEnd, { passive: false });
+      this.canvas.addEventListener('touchcancel', this._onTouchEnd, { passive: false });
     }
   }
 
@@ -42,7 +54,7 @@ export class InputManager {
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (
-      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'AltLeft', 'AltRight', 'Tab'].includes(
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'AltLeft', 'AltRight', 'Tab', 'F5'].includes(
         event.code
       )
     ) {
@@ -61,9 +73,76 @@ export class InputManager {
   _onBlur() {
     this.keys.clear();
     this.justPressed.clear();
+    this.clearTouchInput();
     this.isDragging = false;
     this.leftMouseDown = false;
     this.rightMouseDown = false;
+  }
+
+  _onTouchStart(event) {
+    if (event.target !== this.canvas) return;
+    if (event.cancelable) event.preventDefault();
+    if (this.cameraTouch === null && event.changedTouches.length > 0) {
+      const t = event.changedTouches[0];
+      this.cameraTouch = { id: t.identifier, lastX: t.clientX, lastY: t.clientY };
+    }
+  }
+
+  _onTouchMove(event) {
+    if (!this.cameraTouch) return;
+    for (const t of event.changedTouches) {
+      if (t.identifier === this.cameraTouch.id) {
+        if (event.cancelable) event.preventDefault();
+        this.lookDeltaX += (t.clientX - this.cameraTouch.lastX) * 1.45;
+        this.lookDeltaY += (t.clientY - this.cameraTouch.lastY) * 1.25;
+        this.cameraTouch.lastX = t.clientX;
+        this.cameraTouch.lastY = t.clientY;
+        break;
+      }
+    }
+  }
+
+  _onTouchEnd(event) {
+    if (!this.cameraTouch) return;
+    for (const t of event.changedTouches) {
+      if (t.identifier === this.cameraTouch.id) {
+        this.cameraTouch = null;
+        break;
+      }
+    }
+  }
+
+  setTouchMove(forward = 0, right = 0) {
+    this.touchMove.forward = Math.max(-1, Math.min(1, Number(forward) || 0));
+    this.touchMove.right = Math.max(-1, Math.min(1, Number(right) || 0));
+  }
+
+  setTouchHold(name, active) {
+    if (active) this.touchButtons.add(name);
+    else this.touchButtons.delete(name);
+  }
+
+  addTouchLookDelta(dx = 0, dy = 0) {
+    this.lookDeltaX += dx * 1.35;
+    this.lookDeltaY += dy * 1.15;
+  }
+
+  toggleTouchAim() {
+    this.touchAimToggle = !this.touchAimToggle;
+    return this.touchAimToggle;
+  }
+
+  triggerTouchKey(code) {
+    if (code) this.touchJustPressed.add(code);
+  }
+
+  clearTouchInput() {
+    this.touchButtons.clear();
+    this.touchJustPressed.clear();
+    this.touchMove.forward = 0;
+    this.touchMove.right = 0;
+    this.touchAimToggle = false;
+    this.cameraTouch = null;
   }
 
   _onMouseDown(event) {
@@ -113,6 +192,7 @@ export class InputManager {
   }
 
   exitPointerLock() {
+    this.clearTouchInput();
     this.isDragging = false;
     this.leftMouseDown = false;
     this.rightMouseDown = false;
@@ -122,20 +202,29 @@ export class InputManager {
   }
 
   isDown(code) {
+    if (code === 'Space' && this.touchButtons.has('brake')) return true;
     return this.keys.has(code);
   }
 
   wasPressed(code) {
-    return this.justPressed.has(code);
+    return this.justPressed.has(code) || this.touchJustPressed.has(code);
   }
 
   getMoveAxes() {
-    const forward =
+    const kbForward =
       (this.isDown('KeyW') || this.isDown('ArrowUp') ? 1 : 0) -
       (this.isDown('KeyS') || this.isDown('ArrowDown') ? 1 : 0);
-    const right =
+    const kbRight =
       (this.isDown('KeyD') || this.isDown('ArrowRight') ? 1 : 0) -
       (this.isDown('KeyA') || this.isDown('ArrowLeft') ? 1 : 0);
+
+    const pedalForward =
+      (this.touchButtons.has('gas') ? 1 : 0) - (this.touchButtons.has('rev') ? 1 : 0);
+    const pedalRight =
+      (this.touchButtons.has('steerRight') ? 1 : 0) - (this.touchButtons.has('steerLeft') ? 1 : 0);
+
+    const forward = Math.max(-1, Math.min(1, kbForward + this.touchMove.forward + pedalForward));
+    const right = Math.max(-1, Math.min(1, kbRight + this.touchMove.right + pedalRight));
 
     return { forward, right };
   }
@@ -149,11 +238,11 @@ export class InputManager {
   }
 
   isFiring() {
-    return (this.leftMouseDown && !this.justLockedClick) || this.isDown('KeyJ');
+    return (this.leftMouseDown && !this.justLockedClick) || this.isDown('KeyJ') || this.touchButtons.has('fire');
   }
 
   isAiming() {
-    return this.rightMouseDown || this.isDown('KeyK');
+    return this.rightMouseDown || this.isDown('KeyK') || this.touchButtons.has('aim') || this.touchAimToggle;
   }
 
   isReloadPressed() {
@@ -182,7 +271,12 @@ export class InputManager {
   }
 
   isSprinting() {
-    return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+    return (
+      this.isDown('ShiftLeft') ||
+      this.isDown('ShiftRight') ||
+      this.touchButtons.has('sprint') ||
+      Math.hypot(this.touchMove.forward, this.touchMove.right) >= 0.85
+    );
   }
 
   isCelebratePressed() {
@@ -217,6 +311,10 @@ export class InputManager {
     return this.wasPressed('Backquote') || this.wasPressed('F9');
   }
 
+  isQuickSavePressed() {
+    return this.wasPressed('F5');
+  }
+
   isInventoryPressed() {
     return this.wasPressed('KeyI') || this.wasPressed('Tab');
   }
@@ -240,6 +338,7 @@ export class InputManager {
 
   endFrame() {
     this.justPressed.clear();
+    this.touchJustPressed.clear();
   }
 
   dispose() {
@@ -252,6 +351,10 @@ export class InputManager {
       this.canvas.removeEventListener('mousedown', this._onMouseDown);
       this.canvas.removeEventListener('wheel', this._onWheel);
       this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+      this.canvas.removeEventListener('touchstart', this._onTouchStart);
+      this.canvas.removeEventListener('touchmove', this._onTouchMove);
+      this.canvas.removeEventListener('touchend', this._onTouchEnd);
+      this.canvas.removeEventListener('touchcancel', this._onTouchEnd);
     }
   }
 }

@@ -16,12 +16,15 @@ export class FarmSystem {
 
     this.soilPadGeo = new THREE.BoxGeometry(1.10, 0.035, 1.10);
     this.ridgeGeo = new THREE.BoxGeometry(0.24, 0.055, 1.06);
-    this.tilledMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 });
-    this.wateredMat = new THREE.MeshStandardMaterial({ color: 0x361f0f, roughness: 0.48 });
+    this.tilledMat = new THREE.MeshStandardMaterial({ color: 0x6e4726, roughness: 0.96 });
+    this.seededMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.90 });
+    this.wateredMat = new THREE.MeshStandardMaterial({ color: 0x321a0b, roughness: 0.40, metalness: 0.05 });
 
+    this.seedGrainGeo = new THREE.BoxGeometry(0.05, 0.035, 0.07);
+    this.seedGrainMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.55 });
     this.seedMoundGeo = new THREE.SphereGeometry(0.06, 5, 4);
     this.seedMoundMat = new THREE.MeshStandardMaterial({ color: 0x52341b, roughness: 0.9 });
-    this.sproutGeo = new THREE.ConeGeometry(0.055, 0.19, 5);
+    this.sproutGeo = new THREE.ConeGeometry(0.058, 0.21, 5);
     this.sproutMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.72 });
 
     this.stalkGeo = new THREE.CylinderGeometry(0.022, 0.035, 0.62, 5);
@@ -30,7 +33,19 @@ export class FarmSystem {
     this.earMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.52 });
 
     this.fxGeo = new THREE.BoxGeometry(0.075, 0.075, 0.075);
+    this.seedDropGeo = new THREE.BoxGeometry(0.042, 0.088, 0.042);
+    this.dustGeo = new THREE.DodecahedronGeometry(0.075, 0);
+    this.matCache = new Map();
     this.elapsed = 0;
+  }
+
+  _getParticleMat(colorHex) {
+    let mat = this.matCache.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.88 });
+      this.matCache.set(colorHex, mat);
+    }
+    return mat;
   }
 
   _snap(val) {
@@ -53,44 +68,8 @@ export class FarmSystem {
     if (equipmentType === 'plow') {
       if (plot) return null;
       const y = world.getFloorY(gx, gz);
-      const group = new THREE.Group();
-      group.position.set(gx, y + 0.015, gz);
-
-      // Snap furrow ridge orientation cleanly along the driving direction (N/S or E/W)
       const alignEW = Math.abs(Math.sin(tractorYaw)) > Math.abs(Math.cos(tractorYaw));
-      const furrowGroup = new THREE.Group();
-      if (alignEW) furrowGroup.rotation.y = Math.PI * 0.5;
-      group.add(furrowGroup);
-
-      const soilPad = new THREE.Mesh(this.soilPadGeo, this.tilledMat);
-      soilPad.receiveShadow = true;
-      furrowGroup.add(soilPad);
-
-      const ridges = [];
-      for (const rx of [-0.34, 0, 0.34]) {
-        const ridge = new THREE.Mesh(this.ridgeGeo, this.tilledMat);
-        ridge.position.set(rx, 0.035, 0);
-        ridge.receiveShadow = true;
-        furrowGroup.add(ridge);
-        ridges.push(ridge);
-      }
-
-      const details = new THREE.Group();
-      furrowGroup.add(details);
-      this.scene.add(group);
-
-      plot = {
-        key,
-        gx,
-        gz,
-        y,
-        stage: 'tilled',
-        growth: 0,
-        group,
-        soilPad,
-        ridges,
-        details,
-      };
+      plot = this._createPlot(key, gx, gz, y, alignEW);
       this.plots.set(key, plot);
       this._spawnBurst(gx, y + 0.12, gz, 0x6b4423, 8, 2.2);
       return 'tilled';
@@ -101,8 +80,9 @@ export class FarmSystem {
     if (equipmentType === 'seeder' && plot.stage === 'tilled') {
       plot.stage = 'seeded';
       plot.growth = 0;
+      this._setSoilMaterial(plot, this.seededMat);
       this._buildSprouts(plot.details);
-      this._spawnBurst(gx, plot.y + 0.25, gz, 0xfde047, 10, 1.8);
+      this._spawnBurst(gx, plot.y + 0.25, gz, 0xfde047, 8, 1.4);
       return 'seeded';
     }
 
@@ -114,6 +94,89 @@ export class FarmSystem {
     }
 
     return null;
+  }
+
+  _createPlot(key, gx, gz, y, alignEW = false) {
+    const group = new THREE.Group();
+    group.position.set(gx, y + 0.015, gz);
+
+    const furrowGroup = new THREE.Group();
+    if (alignEW) furrowGroup.rotation.y = Math.PI * 0.5;
+    group.add(furrowGroup);
+
+    const soilPad = new THREE.Mesh(this.soilPadGeo, this.tilledMat);
+    soilPad.receiveShadow = true;
+    furrowGroup.add(soilPad);
+
+    const ridges = [];
+    for (const rx of [-0.34, 0, 0.34]) {
+      const ridge = new THREE.Mesh(this.ridgeGeo, this.tilledMat);
+      ridge.position.set(rx, 0.035, 0);
+      ridge.receiveShadow = true;
+      furrowGroup.add(ridge);
+      ridges.push(ridge);
+    }
+
+    const details = new THREE.Group();
+    furrowGroup.add(details);
+    this.scene.add(group);
+
+    return {
+      key,
+      gx,
+      gz,
+      y,
+      alignEW: Boolean(alignEW),
+      stage: 'tilled',
+      growth: 0,
+      group,
+      soilPad,
+      ridges,
+      details,
+    };
+  }
+
+  exportPlots() {
+    const out = [];
+    for (const plot of this.plots.values()) {
+      out.push({
+        gx: plot.gx,
+        gz: plot.gz,
+        stage: plot.stage,
+        growth: plot.growth,
+        alignEW: Boolean(plot.alignEW),
+      });
+    }
+    return out;
+  }
+
+  importPlots(list = [], world = null) {
+    this.reset();
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      const gx = Number(item?.gx);
+      const gz = Number(item?.gz);
+      if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
+      const key = this._key(gx, gz);
+      const y = world ? world.getFloorY(gx, gz) : 0;
+      const plot = this._createPlot(key, gx, gz, y, Boolean(item.alignEW));
+      plot.stage = item.stage || 'tilled';
+      plot.growth = Number(item.growth) || 0;
+
+      if (plot.stage === 'seeded') {
+        this._setSoilMaterial(plot, this.seededMat);
+        this._buildSprouts(plot.details);
+      } else if (plot.stage === 'watered') {
+        this._setSoilMaterial(plot, this.wateredMat);
+        this._buildSprouts(plot.details);
+        const progress = Math.min(1, plot.growth / Math.max(3, this.growthDuration));
+        plot.details.scale.set(1 + progress * 0.25, 1 + progress * 1.35, 1 + progress * 0.25);
+      } else if (plot.stage === 'ripe') {
+        this._setSoilMaterial(plot, this.wateredMat);
+        this._buildRipeCrops(plot.details);
+      }
+      this.plots.set(key, plot);
+    }
   }
 
   _setSoilMaterial(plot, mat) {
@@ -130,6 +193,10 @@ export class FarmSystem {
         const mound = new THREE.Mesh(this.seedMoundGeo, this.seedMoundMat);
         mound.position.set(sx, 0.06, sz);
         container.add(mound);
+
+        const seedGrain = new THREE.Mesh(this.seedGrainGeo, this.seedGrainMat);
+        seedGrain.position.set(sx + 0.05, 0.08, sz);
+        container.add(seedGrain);
 
         const sprout = new THREE.Mesh(this.sproutGeo, this.sproutMat);
         sprout.position.set(sx, 0.16, sz);
@@ -159,8 +226,8 @@ export class FarmSystem {
   }
 
   _spawnBurst(x, y, z, color, count, speed) {
-    if (this.particles.length > 90) return;
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+    if (this.particles.length > 110) return;
+    const mat = this._getParticleMat(color);
     for (let i = 0; i < count; i += 1) {
       const p = new THREE.Mesh(this.fxGeo, mat);
       p.position.set(
@@ -184,46 +251,66 @@ export class FarmSystem {
   }
 
   spawnTireDust(x, y, z, color = 0xb89b72) {
-    if (this.particles.length > 90) return;
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65 });
-    const p = new THREE.Mesh(this.fxGeo, mat);
-    p.position.set(x + (Math.random() - 0.5) * 0.25, y, z + (Math.random() - 0.5) * 0.25);
+    if (this.particles.length > 110) return;
+    const p = new THREE.Mesh(this.dustGeo, this._getParticleMat(color));
+    p.position.set(x + (Math.random() - 0.5) * 0.28, y, z + (Math.random() - 0.5) * 0.28);
     this.scene.add(p);
     this.particles.push({
       mesh: p,
-      vx: (Math.random() - 0.5) * 0.9,
-      vy: 0.65 + Math.random() * 0.6,
-      vz: (Math.random() - 0.5) * 0.9,
-      gravity: 1.4,
-      life: 0.42 + Math.random() * 0.2,
-      maxLife: 0.62,
+      vx: (Math.random() - 0.5) * 0.95,
+      vy: 0.75 + Math.random() * 0.65,
+      vz: (Math.random() - 0.5) * 0.95,
+      gravity: 1.3,
+      life: 0.44 + Math.random() * 0.22,
+      maxLife: 0.66,
     });
   }
 
   spawnExhaustSmoke(x, y, z) {
-    if (this.particles.length > 90) return;
-    const mat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.55 });
-    const p = new THREE.Mesh(this.fxGeo, mat);
+    if (this.particles.length > 110) return;
+    const p = new THREE.Mesh(this.dustGeo, this._getParticleMat(0x64748b));
     p.position.set(x, y, z);
     this.scene.add(p);
     this.particles.push({
       mesh: p,
       vx: (Math.random() - 0.5) * 0.35,
-      vy: 1.5 + Math.random() * 0.5,
+      vy: 1.6 + Math.random() * 0.55,
       vz: (Math.random() - 0.5) * 0.35,
-      gravity: -0.3,
+      gravity: -0.35,
       life: 0.55,
       maxLife: 0.55,
     });
   }
 
-  spawnWorkDust(equipmentType, x, y, z) {
+  spawnSeederStream(x, y, z, yaw = 0) {
+    if (this.particles.length > 110) return;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const mat = this._getParticleMat(0xfde047);
+    for (const offset of [-0.42, 0, 0.42]) {
+      const p = new THREE.Mesh(this.seedDropGeo, mat);
+      p.position.set(x + cosY * offset, y + 0.52, z - sinY * offset);
+      this.scene.add(p);
+      this.particles.push({
+        mesh: p,
+        vx: (Math.random() - 0.5) * 0.28,
+        vy: -0.55 - Math.random() * 0.5,
+        vz: (Math.random() - 0.5) * 0.28,
+        gravity: 8.5,
+        life: 0.32,
+        maxLife: 0.32,
+      });
+    }
+  }
+
+  spawnWorkDust(equipmentType, x, y, z, yaw = 0) {
     if (equipmentType === 'plow') {
-      this._spawnBurst(x, y + 0.14, z, 0x7c5332, 3, 1.3);
+      this._spawnBurst(x, y + 0.14, z, 0x7c5332, 4, 1.55);
+      this.spawnTireDust(x, y + 0.16, z, 0x9c7b56);
     } else if (equipmentType === 'seeder') {
-      this._spawnBurst(x, y + 0.18, z, 0xd4b468, 2, 1.0);
+      this.spawnSeederStream(x, y, z, yaw);
     } else if (equipmentType === 'pump') {
-      this._spawnBurst(x, y + 0.32, z, 0x7dd3fc, 3, 1.1);
+      this._spawnBurst(x, y + 0.36, z, 0x7dd3fc, 4, 1.25);
     }
   }
 
@@ -269,9 +356,6 @@ export class FarmSystem {
       pt.mesh.position.z += pt.vz * dt;
       const ratio = Math.max(0.15, pt.life / pt.maxLife);
       pt.mesh.scale.setScalar(ratio);
-      if (pt.mesh.material?.opacity !== undefined) {
-        pt.mesh.material.opacity = ratio * 0.85;
-      }
     }
 
     for (const plot of this.plots.values()) {
