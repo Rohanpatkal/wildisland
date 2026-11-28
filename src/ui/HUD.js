@@ -9,6 +9,14 @@ import { StorePreview } from './StorePreview.js';
 export class HUD {
   constructor({
     onTogglePause,
+    onToggleMultiplayer,
+    onBackToMenuFromMultiplayer,
+    onHostRoom,
+    onJoinRoom,
+    onLeaveRoom,
+    onSetPlayerName,
+    onSetFriendlyFire,
+    onSendChat,
     onToggleInventory,
     onToggleShop,
     onToggleAdmin,
@@ -125,6 +133,37 @@ export class HUD {
     this.controlsCloseBtn = document.getElementById('controls-close');
     this.controlsBackBtn = document.getElementById('controls-back');
     this.saveToggleBtn = document.getElementById('save-toggle');
+    this.worldsMpBtn = document.getElementById('worlds-mp-btn');
+    this.menuMpBadgeEl = document.getElementById('menu-mp-badge');
+    this.multiplayerToggleBtn = document.getElementById('multiplayer-toggle');
+    this.mpHudPillBtn = document.getElementById('mp-hud-pill');
+    this.mpMenuEl = document.getElementById('multiplayer-menu');
+    this.mpBackBtn = document.getElementById('mp-back');
+    this.mpCloseBtn = document.getElementById('mp-close');
+    this.mpNameInput = document.getElementById('mp-name-input');
+    this.mpStatusPillEl = document.getElementById('mp-status-pill');
+    this.mpLobbySectionEl = document.getElementById('mp-lobby-section');
+    this.mpActiveSectionEl = document.getElementById('mp-active-section');
+    this.mpPvpHostToggle = document.getElementById('mp-pvp-host-toggle');
+    this.mpHostBtn = document.getElementById('mp-host-btn');
+    this.mpCodeInput = document.getElementById('mp-code-input');
+    this.mpJoinBtn = document.getElementById('mp-join-btn');
+    this.mpRoomCodeTextEl = document.getElementById('mp-room-code-text');
+    this.mpCopyCodeBtn = document.getElementById('mp-copy-code-btn');
+    this.mpCopyLinkBtn = document.getElementById('mp-copy-link-btn');
+    this.mpHostModeBarEl = document.getElementById('mp-host-mode-bar');
+    this.mpPvpLiveToggle = document.getElementById('mp-pvp-live-toggle');
+    this.mpModePillEl = document.getElementById('mp-mode-pill');
+    this.mpPlayersCountEl = document.getElementById('mp-players-count');
+    this.mpPlayersListEl = document.getElementById('mp-players-list');
+    this.mpLeaveBtn = document.getElementById('mp-leave-btn');
+    this.chatToggleBtn = document.getElementById('chat-toggle');
+    this.chatDrawerEl = document.getElementById('mp-chat-drawer');
+    this.chatCloseBtn = document.getElementById('mp-chat-close');
+    this.chatLogEl = document.getElementById('mp-chat-log');
+    this.chatFormEl = document.getElementById('mp-chat-form');
+    this.chatInputEl = document.getElementById('mp-chat-input');
+    this.chatQuickPillsEl = document.getElementById('mp-quick-pills');
     this.menuExportBtn = document.getElementById('menu-export-btn');
     this.menuWorldSubtitleEl = document.getElementById('menu-world-subtitle');
     this.saveMenuEl = document.getElementById('save-menu');
@@ -346,6 +385,62 @@ export class HUD {
     this.onApplySettingsAction = onApplySettingsAction;
     this._bindSettingsUI();
     this.saveToggleBtn?.addEventListener('click', () => onToggleSave?.());
+    this.worldsMpBtn?.addEventListener('click', () => onToggleMultiplayer?.());
+    this.multiplayerToggleBtn?.addEventListener('click', () => onToggleMultiplayer?.());
+    this.mpHudPillBtn?.addEventListener('click', () => onToggleMultiplayer?.());
+    this.mpCloseBtn?.addEventListener('click', () => onToggleMultiplayer?.());
+    this.mpBackBtn?.addEventListener('click', () => onBackToMenuFromMultiplayer?.());
+    this.mpNameInput?.addEventListener('change', () => onSetPlayerName?.(this.mpNameInput.value));
+    this.mpHostBtn?.addEventListener('click', () => {
+      onHostRoom?.({
+        name: this.mpNameInput?.value,
+        friendlyFire: Boolean(this.mpPvpHostToggle?.checked),
+      });
+    });
+    this.mpJoinBtn?.addEventListener('click', () => {
+      onJoinRoom?.({
+        code: this.mpCodeInput?.value,
+        name: this.mpNameInput?.value,
+      });
+    });
+    this.mpCodeInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.mpJoinBtn?.click();
+      }
+    });
+    this.mpPvpLiveToggle?.addEventListener('change', () => {
+      onSetFriendlyFire?.(Boolean(this.mpPvpLiveToggle.checked));
+    });
+    this.mpLeaveBtn?.addEventListener('click', () => onLeaveRoom?.());
+    this.mpCopyCodeBtn?.addEventListener('click', () => {
+      const code = this.mpRoomCodeTextEl?.textContent?.trim();
+      if (code && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      this.showBanner(`📋 Copied Room Code: ${code}`, 1800);
+    });
+    this.mpCopyLinkBtn?.addEventListener('click', () => {
+      const code = this.mpRoomCodeTextEl?.textContent?.trim();
+      if (!code) return;
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      this.showBanner(`🔗 Invite Link Copied! Share: ?room=${code}`, 2400);
+    });
+    this.chatToggleBtn?.addEventListener('click', () => this.toggleChatDrawer());
+    this.chatCloseBtn?.addEventListener('click', () => this.setChatOpen(false));
+    this.chatQuickPillsEl?.querySelectorAll('[data-chat]').forEach((btn) => {
+      btn.addEventListener('click', () => onSendChat?.(btn.dataset.chat));
+    });
+    this.chatFormEl?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.chatInputEl?.value?.trim();
+      if (!text) return;
+      onSendChat?.(text);
+      if (this.chatInputEl) this.chatInputEl.value = '';
+    });
     this.menuExportBtn?.addEventListener('click', () => this.onExportSaveFile?.(null));
     this.saveCloseBtn?.addEventListener('click', () => onToggleSave?.());
     this.saveBackBtn?.addEventListener('click', () => onBackToMenuFromSave?.());
@@ -1212,6 +1307,119 @@ export class HUD {
     if (open) {
       this.controlsCloseBtn?.focus();
     }
+  }
+
+  setMultiplayerOpen(open, summary = null, friendlyFire = false, hasActiveWorld = true) {
+    if (!this.mpMenuEl) return;
+    this.mpMenuEl.hidden = !open;
+    this.multiplayerToggleBtn?.setAttribute('aria-expanded', String(open));
+    if (this.mpBackBtn) this.mpBackBtn.hidden = !hasActiveWorld;
+    if (this.mpCloseBtn) this.mpCloseBtn.hidden = !hasActiveWorld;
+    if (open && summary) {
+      this.syncMultiplayerState(summary, friendlyFire);
+      if (summary.mode === 'solo') this.mpCodeInput?.focus();
+      else this.mpCopyLinkBtn?.focus();
+    }
+  }
+
+  syncMultiplayerState(summary, friendlyFire = false) {
+    if (!summary) return;
+    const isLive = summary.mode !== 'solo';
+    if (this.mpNameInput && document.activeElement !== this.mpNameInput) {
+      this.mpNameInput.value = summary.localName || 'Farmer';
+    }
+    if (this.mpStatusPillEl) {
+      this.mpStatusPillEl.textContent = summary.statusText || 'Offline (Solo)';
+    }
+    if (this.mpLobbySectionEl) this.mpLobbySectionEl.hidden = isLive;
+    if (this.mpActiveSectionEl) this.mpActiveSectionEl.hidden = !isLive;
+    if (this.mpRoomCodeTextEl) this.mpRoomCodeTextEl.textContent = summary.roomCode || '------';
+    if (this.mpPvpLiveToggle) {
+      this.mpPvpLiveToggle.checked = Boolean(friendlyFire);
+      this.mpPvpLiveToggle.disabled = summary.mode !== 'host';
+    }
+    if (this.mpModePillEl) {
+      this.mpModePillEl.textContent = friendlyFire ? '⚔️ PvP Mode' : '🤝 Co-op Mode';
+    }
+
+    if (this.mpHudPillBtn) {
+      this.mpHudPillBtn.classList.toggle('is-live', isLive && !friendlyFire);
+      this.mpHudPillBtn.classList.toggle('is-pvp', isLive && Boolean(friendlyFire));
+      this.mpHudPillBtn.textContent = isLive
+        ? `${friendlyFire ? '⚔️' : '🟢'} ${summary.playerCount}P · ${summary.roomCode}`
+        : '🌐 Solo';
+    }
+    if (this.menuMpBadgeEl) {
+      this.menuMpBadgeEl.textContent = isLive ? `${summary.playerCount}P (${summary.roomCode}) ›` : 'Solo ›';
+    }
+    if (this.chatToggleBtn) {
+      this.chatToggleBtn.hidden = !isLive;
+    }
+    if (!isLive && this.chatDrawerEl) {
+      this.chatDrawerEl.hidden = true;
+    }
+
+    if (this.mpPlayersCountEl) {
+      this.mpPlayersCountEl.textContent = String(summary.playerCount || 1);
+    }
+    if (this.mpPlayersListEl) {
+      this.mpPlayersListEl.innerHTML = '';
+      const addRow = (name, color, roleLabel) => {
+        const row = document.createElement('div');
+        row.className = 'mp-player-row';
+        row.innerHTML = `
+          <div class="mp-player-left">
+            <span class="mp-color-dot" style="background:${color}"></span>
+            <span>${name}</span>
+          </div>
+          <span class="mp-player-role">${roleLabel}</span>
+        `;
+        this.mpPlayersListEl.appendChild(row);
+      };
+      addRow(
+        summary.localName || 'You',
+        summary.localColor || '#38bdf8',
+        summary.mode === 'host' ? '👑 Host (You)' : 'You'
+      );
+      for (const p of summary.peers || []) {
+        addRow(p.name, p.color, p.isHost ? '👑 Host' : p.transport === 'rtc' ? '🌐 Online' : '⚡ Tab');
+      }
+    }
+  }
+
+  toggleChatDrawer() {
+    if (!this.chatDrawerEl) return;
+    this.setChatOpen(this.chatDrawerEl.hidden);
+  }
+
+  setChatOpen(open) {
+    if (!this.chatDrawerEl) return;
+    this.chatDrawerEl.hidden = !open;
+    this.chatToggleBtn?.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.chatInputEl?.focus();
+    }
+  }
+
+  appendChatMessage({ sender = 'System', text = '', color = '#fde047', isSystem = false } = {}) {
+    if (!this.chatLogEl) return;
+    const item = document.createElement('div');
+    item.className = `mp-chat-msg ${isSystem ? 'is-system' : ''}`.trim();
+    if (isSystem) {
+      item.textContent = text;
+    } else {
+      const strong = document.createElement('strong');
+      strong.style.color = color || '#38bdf8';
+      strong.textContent = `${sender}: `;
+      const span = document.createElement('span');
+      span.textContent = text;
+      item.append(strong, span);
+    }
+    this.chatLogEl.appendChild(item);
+    while (this.chatLogEl.children.length > 35) {
+      this.chatLogEl.firstChild.remove();
+    }
+    this.chatLogEl.scrollTop = this.chatLogEl.scrollHeight;
   }
 
   setActiveWorldName(name, day = 1) {

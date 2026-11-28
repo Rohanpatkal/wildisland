@@ -303,6 +303,10 @@ export class InputManager {
     return this.wasPressed('KeyH');
   }
 
+  isChatPressed() {
+    return this.wasPressed('KeyM');
+  }
+
   isResourcesTogglePressed() {
     return this.wasPressed('KeyU');
   }

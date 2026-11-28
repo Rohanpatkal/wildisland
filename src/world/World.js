@@ -646,11 +646,36 @@ export class World {
     return best;
   }
 
-  spawnDrop(itemId, count, x, z) {
+  spawnDrop(itemId, count, x, z, uid = null) {
     const y = this.getFloorY(x, z);
-    const drop = new ResourceDrop(itemId, count, x, y, z);
+    const drop = new ResourceDrop(itemId, count, x, y, z, uid);
     this.scene.add(drop.mesh);
     this.drops.push(drop);
+    return drop;
+  }
+
+  removeDropByUid(uid) {
+    if (!uid) return false;
+    const idx = this.drops.findIndex((d) => d.uid === uid);
+    if (idx === -1) return false;
+    this.scene.remove(this.drops[idx].mesh);
+    this.drops.splice(idx, 1);
+    return true;
+  }
+
+  findNodeNear(x, z, maxDist = 0.8) {
+    let best = null;
+    let bestDSq = maxDist * maxDist;
+    for (const node of this.resourceNodes) {
+      const dx = node.x - x;
+      const dz = node.z - z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDSq) {
+        bestDSq = dSq;
+        best = node;
+      }
+    }
+    return best;
   }
 
   canPlaceFenceAt(x, z) {
@@ -939,7 +964,7 @@ export class World {
     for (let i = this.drops.length - 1; i >= 0; i -= 1) {
       const drop = this.drops[i];
       if (drop.update(dt, elapsed, playerPos, reducedMotion)) {
-        collected.push({ id: drop.itemId, count: drop.count });
+        collected.push({ uid: drop.uid, id: drop.itemId, count: drop.count });
         this.scene.remove(drop.mesh);
         this.drops.splice(i, 1);
       }

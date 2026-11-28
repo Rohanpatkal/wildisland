@@ -7,6 +7,8 @@ import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
 import { SettingsManager } from './SettingsManager.js';
 import { SoundManager } from './SoundManager.js';
 import { WeaponSystem } from './WeaponSystem.js';
+import { NetworkManager } from '../multiplayer/NetworkManager.js';
+import { RemotePlayer } from '../multiplayer/RemotePlayer.js';
 import { FarmStorage } from '../entities/FarmStorage.js';
 import { Inventory } from '../entities/Inventory.js';
 import { MarketSystem } from '../entities/MarketSystem.js';
@@ -37,14 +39,35 @@ export class Game {
     this.layoutEditOpen = false;
     this.saveOpen = false;
     this.storageOpen = false;
+    this.mpOpen = false;
     this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor'
     this.input = new InputManager(canvas, {
       canLockPointer: () =>
-        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead,
+        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.mpOpen && !this.player?.dead,
     });
     this.assets = new AssetLoader();
     this.saves = new SaveSystem();
     this.settingsManager = new SettingsManager();
+    this.friendlyFire = false;
+    this.remotePlayers = new Map();
+    this.activeDrivers = { vehicle: null, tank: null, tractor: null };
+    this._netPlayerSyncTimer = 0;
+    this._netWorldSyncTimer = 0;
+    this._recentSwing = false;
+    this._recentFire = false;
+    this.net = new NetworkManager({
+      onStatusChange: (summary) => this.hud?.syncMultiplayerState(summary, this.friendlyFire),
+      onPeerJoined: (peer) => this._onMpPeerJoined(peer),
+      onPeerLeft: (peerId, reason) => this._onMpPeerLeft(peerId, reason),
+      onWelcome: (msg) => this._onMpWelcome(msg),
+      onPacket: (msg) => this._onMpPacket(msg),
+    });
+    try {
+      const savedName = window.localStorage?.getItem('wildland.playerName');
+      if (savedName) this.net.setLocalProfile({ name: savedName });
+    } catch {
+      // ignore storage failure
+    }
     this._fpsFrames = 0;
     this._fpsAccum = 0;
     this.activeWorldId = null;
@@ -94,6 +117,14 @@ export class Game {
 
     this.hud = new HUD({
       onTogglePause: () => this.togglePause(),
+      onToggleMultiplayer: () => this.toggleMultiplayer(),
+      onBackToMenuFromMultiplayer: () => this.backFromMultiplayer(),
+      onHostRoom: (opts) => this.hostMultiplayerRoom(opts),
+      onJoinRoom: (opts) => this.joinMultiplayerRoom(opts),
+      onLeaveRoom: () => this.leaveMultiplayerRoom(),
+      onSetPlayerName: (name) => this.setPlayerName(name),
+      onSetFriendlyFire: (enabled) => this.setFriendlyFire(enabled),
+      onSendChat: (text) => this.sendChatMessage(text),
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
       onToggleAdmin: () => this.toggleAdmin(),
@@ -167,12 +198,14 @@ export class Game {
         this.zombies.triggerWaveNow();
         this.hud.setWaveStatus(this.zombies.getSessionStatus());
         this.hud.showBanner('🧟 Zombie Horde Wave Started (2:00)!', 3000);
+        this._emitWorldAction('trigger_wave', {});
       },
       onEndWave: () => {
         if (!this.zombies) return;
         this.zombies.endWaveNow();
         this.hud.setWaveStatus(this.zombies.getSessionStatus());
         this.hud.showBanner('☀️ Zombie Wave ended — calm period resumed.', 2200);
+        this._emitWorldAction('end_wave', {});
       },
       onGiveCoins: () => {
         this.coins += 500;
@@ -193,7 +226,10 @@ export class Game {
     this._onResize = () => this.engine.resize();
     this._loop = this._loop.bind(this);
     window.addEventListener('resize', this._onResize);
-    window.addEventListener('beforeunload', () => this.saveActiveWorld({ silent: true }));
+    window.addEventListener('beforeunload', () => {
+      this.saveActiveWorld({ silent: true });
+      this.net?.disconnect({ silent: true });
+    });
   }
 
   async start() {
@@ -255,12 +291,25 @@ export class Game {
     const worlds = this.saves.listWorlds();
     this.saveOpen = true;
     this.hud.setSaveOpen(true, worlds, null);
-    this.hud.showBanner(
-      worlds.length > 0
-        ? '🌍 Select a World or Create a New World to begin!'
-        : '🌍 Create a New World or Import a .json Save File to start playing!',
-      4500
-    );
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+
+    const inviteCode = new URLSearchParams(window.location.search).get('room');
+    if (inviteCode) {
+      const clean = inviteCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      if (clean.length >= 3) {
+        if (this.hud.mpCodeInput) this.hud.mpCodeInput.value = clean;
+        this.mpOpen = true;
+        this.hud.setMultiplayerOpen(true, this.net.getSummary(), this.friendlyFire, false);
+        this.hud.showBanner(`🔗 Invite Link ready for Room ${clean}! Click Join to play together.`, 4800);
+      }
+    } else {
+      this.hud.showBanner(
+        worlds.length > 0
+          ? '🌍 Select a World, Create New, or Join/Host Multiplayer!'
+          : '🌍 Create a New World, Import Save, or Join/Host Multiplayer!',
+        4500
+      );
+    }
 
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this._loop);
@@ -280,6 +329,10 @@ export class Game {
   }
 
   togglePause() {
+    if (this.mpOpen) {
+      this.toggleMultiplayer();
+      return;
+    }
     if (this.storageOpen) {
       this.toggleStorage();
       return;
@@ -350,6 +403,7 @@ export class Game {
       this.hud.renderInventory(this.inventory);
       this.hud.setResources(this.inventory);
       this.hud.renderStorage(this.storage, this.inventory);
+      this._emitWorldAction('storage_sync', { stored: { ...this.storage.stored } });
       this.hud.showBanner(`📥 Stored ${totalMoved} item(s) safely in Farm Silo!`, 1500);
     }
   }
@@ -361,6 +415,7 @@ export class Game {
       this.hud.renderInventory(this.inventory);
       this.hud.setResources(this.inventory);
       this.hud.renderStorage(this.storage, this.inventory);
+      this._emitWorldAction('storage_sync', { stored: { ...this.storage.stored } });
       this.hud.showBanner(`📤 Withdrew ${moved} ${id} into bag!`, 1500);
     } else if (this.storage.getCount(id) > 0) {
       this.hud.showBanner('Bag full! Free a slot or load directly into Tractor Crop Trolley.', 1800);
@@ -467,6 +522,134 @@ export class Game {
     this.hud.syncSettingsUI(data);
   }
 
+  toggleMultiplayer() {
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.controlsOpen || this.settingsOpen || this.layoutEditOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.mpOpen = !this.mpOpen;
+    if (this.mpOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+    }
+    this.hud.setMultiplayerOpen(
+      this.mpOpen,
+      this.net.getSummary(),
+      this.friendlyFire,
+      Boolean(this.activeWorldId)
+    );
+  }
+
+  backFromMultiplayer() {
+    if (!this.mpOpen) return;
+    this.mpOpen = false;
+    this.hud.setMultiplayerOpen(false);
+    if (this.activeWorldId) {
+      this.paused = true;
+      this.hud.setPaused(true);
+    } else {
+      this.saveOpen = true;
+      this.hud.setSaveOpen(true, this.saves.listWorlds(), this.activeWorldId);
+    }
+  }
+
+  setPlayerName(name) {
+    const clean = String(name || '').trim().slice(0, 18) || 'Farmer';
+    this.net.setLocalProfile({ name: clean });
+    try {
+      window.localStorage?.setItem('wildland.playerName', clean);
+    } catch {
+      // ignore
+    }
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+  }
+
+  hostMultiplayerRoom({ name = '', friendlyFire = false } = {}) {
+    if (name) this.setPlayerName(name);
+    if (!this.activeWorldId) {
+      const worlds = this.saves.listWorlds();
+      if (worlds.length > 0 && this.hud.selectedWorldId && worlds.some((w) => w.id === this.hud.selectedWorldId)) {
+        this.playWorld(this.hud.selectedWorldId);
+      } else {
+        this.createAndStartWorld(`${this.net.localName}'s Island`);
+      }
+    }
+    this.friendlyFire = Boolean(friendlyFire);
+    const code = this.net.hostRoom({ name: this.net.localName });
+    this.saveOpen = false;
+    this.paused = false;
+    this.hud.setSaveOpen(false, null, this.activeWorldId);
+    this.hud.setPaused(false);
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    this.hud.appendChatMessage({
+      isSystem: true,
+      text: `🏠 Room ${code} created (${this.friendlyFire ? '⚔️ PvP' : '🤝 Co-op'})! Share code or Invite Link.`,
+    });
+    this.hud.showBanner(`🌐 Hosting Room ${code} (${this.friendlyFire ? '⚔️ PvP' : '🤝 Co-op'})!`, 3200);
+    return code;
+  }
+
+  joinMultiplayerRoom({ code = '', name = '' } = {}) {
+    if (name) this.setPlayerName(name);
+    const started = this.net.joinRoom({ code, name: this.net.localName });
+    if (!started) {
+      this.hud.showBanner('⚠️ Enter a valid Room Code (3-8 characters).', 2200);
+    }
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    return started;
+  }
+
+  leaveMultiplayerRoom() {
+    const wasClient = this.net.mode === 'client';
+    this.net.disconnect();
+    this._disposeRemotePlayers();
+    this.activeDrivers = { vehicle: null, tank: null, tractor: null };
+    this.friendlyFire = false;
+    if (this.mpOpen) {
+      this.hud.setMultiplayerOpen(true, this.net.getSummary(), false, Boolean(this.activeWorldId));
+    } else {
+      this.hud.syncMultiplayerState(this.net.getSummary(), false);
+    }
+    if (wasClient) {
+      this.activeWorldId = null;
+      this.drivingMode = null;
+      this.mpOpen = false;
+      this.hud.setMultiplayerOpen(false);
+      this.reset({ clearActiveWorld: true });
+      this.saveOpen = true;
+      this.hud.setSaveOpen(true, this.saves.listWorlds(), null);
+    }
+    this.hud.showBanner('🔌 Left multiplayer room (back to Solo).', 2000);
+  }
+
+  setFriendlyFire(enabled) {
+    if (this.net.mode !== 'host') return;
+    this.friendlyFire = Boolean(enabled);
+    for (const rp of this.remotePlayers.values()) {
+      rp.setFriendlyFire(this.friendlyFire);
+    }
+    this.net.broadcast({ kind: 'mode_update', friendlyFire: this.friendlyFire });
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    const label = this.friendlyFire ? '⚔️ PvP Mode ON (Friendly Fire Enabled)!' : '🤝 Switched to Co-op Mode!';
+    this.hud.appendChatMessage({ isSystem: true, text: label });
+    this.hud.showBanner(label, 2400);
+  }
+
+  sendChatMessage(text) {
+    const clean = String(text || '').trim().slice(0, 90);
+    if (!clean || this.net.mode === 'solo') return;
+    const msg = {
+      kind: 'chat',
+      sender: this.net.localName,
+      color: this.net.localColor,
+      text: clean,
+    };
+    this.hud.appendChatMessage(msg);
+    this.net.broadcast(msg);
+  }
+
   toggleSave() {
     if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.controlsOpen) return;
     if (this.saveOpen && !this.activeWorldId) return;
@@ -490,7 +673,7 @@ export class Game {
   }
 
   saveActiveWorld({ silent = false } = {}) {
-    if (!this.world || !this.player || !this.activeWorldId) return false;
+    if (!this.world || !this.player || !this.activeWorldId || this.net?.mode === 'client') return false;
     const payload = this.saves.buildPayload(this, this.activeWorldName);
     const ok = this.saves.saveWorld(this.activeWorldId, payload);
     if (ok && !silent) {
@@ -621,8 +804,9 @@ export class Game {
     return true;
   }
 
-  applySavePayload(raw) {
+  applySavePayload(raw, { sharedWorldOnly = false } = {}) {
     const res = this.saves.applyPayload(this, raw, {
+      sharedWorldOnly,
       createSandCollector: (angle, savedSc) => {
         const sc = new SandCollector(angle, this.assets.clone('sandCollector'));
         sc.fuel = Math.max(0, Number(savedSc.fuel) || 0);
@@ -802,6 +986,7 @@ export class Game {
         this.sandCollectors = this.sandCollectors.filter((c) => c !== collector);
         this.sound.playPickup(false);
         this.hud.renderInventory(this.inventory);
+        this._emitWorldAction('pickup_collector', { angle: collector.angle });
         this.hud.showBanner(
           '🏗️ Picked up Sand Collector! Place it at a new ocean shore & feed Wood to expand again.',
           2600
@@ -832,6 +1017,7 @@ export class Game {
         this.sound.playChopWood();
         this.hud.renderInventory(this.inventory);
         this.hud.setResources(this.inventory);
+        this._emitWorldAction('fuel_collector', { angle: collector.angle, amount: used });
         this.hud.showBanner(
           `🪵 Added Wood fuel! Fuel: ${Math.round(collector.fuel)}% · Sand: ${Math.round(collector.sandProgress)}%`,
           1800
@@ -866,6 +1052,7 @@ export class Game {
       this.tractor.setOwned(true);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('purchase_shared', { itemType: 'tractor' });
       this.hud.showBanner('🚜 Vintage Tractor delivered to the Farm Bay! Press V near it to drive.', 3000);
       return;
     }
@@ -878,6 +1065,7 @@ export class Game {
       eq.setOwned(true);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('purchase_shared', { itemType: 'equipment', equipmentType: eq.type });
       this.hud.showBanner(`${item.icon} ${item.name} placed in Farm Bay! Hitch with T, toggle work with N.`, 3000);
       return;
     }
@@ -888,6 +1076,7 @@ export class Game {
       this.vehicle.spawnInParking(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('purchase_shared', { itemType: 'vehicle' });
       this.hud.showBanner('Off-Road Buggy parked in the Buggy Bay! Press V near it to drive.', 3000);
       return;
     }
@@ -898,6 +1087,7 @@ export class Game {
       this.tank.spawnInParking(TANK_PARKING_SPOT.x, TANK_PARKING_SPOT.z, TANK_PARKING_SPOT.yaw);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('purchase_shared', { itemType: 'tank' });
       this.hud.showBanner('Armored Tank deployed to the Tank Bay! Press V near it to drive & fire!', 3000);
       return;
     }
@@ -971,9 +1161,34 @@ export class Game {
     );
   }
 
+  _claimVehicleSeat(vehKey) {
+    const holder = this.activeDrivers[vehKey];
+    if (holder && holder !== this.net?.localPeerId) {
+      const rp = this.remotePlayers.get(holder);
+      this.hud.showBanner(`⚠️ Already being driven by ${rp?.name || 'another player'}!`, 1800);
+      return false;
+    }
+    if (this.net?.mode !== 'solo') {
+      this.activeDrivers[vehKey] = this.net.localPeerId;
+      this.net.broadcast({ kind: 'vehicle_claim', vehicle: vehKey, owner: this.net.localPeerId });
+    }
+    return true;
+  }
+
+  _releaseVehicleSeat(vehKey) {
+    if (!vehKey) return;
+    if (this.activeDrivers[vehKey] === this.net?.localPeerId) {
+      this.activeDrivers[vehKey] = null;
+    }
+    if (this.net?.mode !== 'solo') {
+      this.net.broadcast({ kind: 'vehicle_claim', vehicle: vehKey, owner: null });
+    }
+  }
+
   _toggleVehicleDrive() {
     const getMaxR = (x, z, m) => this.world.getWalkBoundaryAt(x, z, m);
     if (this.drivingMode === 'vehicle') {
+      this._releaseVehicleSeat('vehicle');
       this.drivingMode = null;
       const exitPos = this.vehicle.getExitPosition(getMaxR);
       exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
@@ -985,6 +1200,7 @@ export class Game {
       return;
     }
     if (this.drivingMode === 'tank') {
+      this._releaseVehicleSeat('tank');
       this.drivingMode = null;
       const exitPos = this.tank.getExitPosition(getMaxR);
       exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
@@ -996,6 +1212,7 @@ export class Game {
       return;
     }
     if (this.drivingMode === 'tractor') {
+      this._releaseVehicleSeat('tractor');
       this.drivingMode = null;
       this.tractor.toolActive = false;
       const exitPos = this.tractor.getExitPosition(getMaxR);
@@ -1011,16 +1228,19 @@ export class Game {
 
     const pos = this.player.mesh.position;
     if (this.tractor?.isNear(pos)) {
+      if (!this._claimVehicleSeat('tractor')) return;
       this.drivingMode = 'tractor';
       this.player.mesh.visible = false;
       this.moveYaw = this.tractor.yaw;
       this.hud.showBanner('Driving Tractor — T to Attach Tool · N to Start/Stop Tool · Shift Creep', 2800);
     } else if (this.tank?.isNear(pos)) {
+      if (!this._claimVehicleSeat('tank')) return;
       this.drivingMode = 'tank';
       this.player.mesh.visible = false;
       this.moveYaw = this.tank.yaw;
       this.hud.showBanner('Commanding Armored Tank — W/S Drive · A/D Turn · LMB Fire 120mm · V Exit', 2800);
     } else if (this.vehicle?.isNear(pos)) {
+      if (!this._claimVehicleSeat('vehicle')) return;
       this.drivingMode = 'vehicle';
       this.player.mesh.visible = false;
       this.moveYaw = this.vehicle.yaw;
@@ -1034,6 +1254,7 @@ export class Game {
     if (this.tractor.attachedEquipment) {
       const detached = this.tractor.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
       this.sound.playClick(480, 0.06);
+      this._emitWorldAction('tractor_detach', { type: detached.type, x: detached.x, z: detached.z, yaw: detached.yaw });
       this.hud.showBanner(`Detached ${detached.name}`, 1400);
       return;
     }
@@ -1042,6 +1263,7 @@ export class Game {
     if (nearEq) {
       this.tractor.attach(nearEq);
       this.sound.playClick(740, 0.06);
+      this._emitWorldAction('tractor_attach', { type: nearEq.type });
       this.hud.showBanner(`Attached ${nearEq.name}! Press N when ready to START working.`, 2400);
     }
   }
@@ -1261,7 +1483,9 @@ export class Game {
       this.saveActiveWorld();
     } else if (this.input.isAdminPressed() && this.activeWorldId) {
       this.toggleAdmin();
-    } else if (this.input.isResourcesTogglePressed() && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen) {
+    } else if (this.input.isChatPressed() && this.activeWorldId && this.net.mode !== 'solo' && !this.paused && !this.mpOpen) {
+      this.hud.toggleChatDrawer();
+    } else if (this.input.isResourcesTogglePressed() && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.mpOpen) {
       this.hud.toggleStatsDrawer();
     } else if (this.input.isShopPressed() && !this.player?.dead && this.activeWorldId) {
       this._handleInteractG();
@@ -1290,7 +1514,7 @@ export class Game {
       }
     }
 
-    if (this.activeWorldId && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead) {
+    if (this.activeWorldId && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.mpOpen && !this.player?.dead) {
       this.elapsed += dt;
       this._update(dt);
     } else {
@@ -1306,6 +1530,10 @@ export class Game {
       this.hud.setCrosshair({ visible: false });
       this.hud.setTouchHUDState(null);
       this.sound.updateEngineSound(false);
+    }
+
+    if (this.net?.mode !== 'solo' && this.activeWorldId) {
+      this._updateMultiplayer(dt);
     }
 
     this.engine.render();
@@ -1502,6 +1730,7 @@ export class Game {
             if (harvestedIntoTrailer > 0) {
               eq.loadCargo(harvestedIntoTrailer);
               this.sound.playHarvestCrop();
+              this._emitWorldAction('farm_harvest', { x: workPos.x, z: workPos.z, radius: 1.55 });
               this.hud.showBanner(`🛺 Trolley harvested 🌾 +${harvestedIntoTrailer} Wheat (${eq.supply}/${eq.maxSupply})!`, 1800);
             }
           }
@@ -1525,6 +1754,12 @@ export class Game {
           );
           if (stageChanged) {
             eq.consumeSupply(1);
+            this._emitWorldAction('farm_apply', {
+              eqType: eq.type,
+              x: workPos.x,
+              z: workPos.z,
+              yaw: this.tractor.yaw,
+            });
             if (stageChanged === 'tilled') this.sound.playChopWood();
             else if (stageChanged === 'seeded') this.sound.playClick(680, 0.04);
             else if (stageChanged === 'watered') this.sound.playPickup(false);
@@ -1569,6 +1804,7 @@ export class Game {
     if (toolId && !freeLook && this.input.isFiring() && this.toolCooldown <= 0) {
       this.toolCooldown = 0.42;
       this.player.triggerToolSwing();
+      this._recentSwing = true;
       this._handleToolAction(toolId);
     }
 
@@ -1585,6 +1821,8 @@ export class Game {
           ? this.player.getMuzzleWorldPosition()
           : null;
 
+    const remotePlayerMeshes = this.friendlyFire ? this._getRemoteHitMeshes() : [];
+
     const weaponResult = this.weapons.update(dt, {
       weaponId,
       triggerDown: firing,
@@ -1595,11 +1833,16 @@ export class Game {
       inventory: this.inventory,
       zombieMeshes: this.zombies.getHitMeshes(),
       worldMeshes: this.world.obstacleMeshes,
+      remotePlayerMeshes,
     });
 
     this.player.setMuzzleFlash(this.drivingMode ? false : this.weapons.muzzleFlashTimer > 0);
 
     if (weaponResult.fired) {
+      this._recentFire = true;
+      if (weaponResult.bulletShot && this.net.mode !== 'solo') {
+        this.net.broadcast({ kind: 'bullet_fx', shot: weaponResult.bulletShot });
+      }
       this.cameraPitch = THREE.MathUtils.clamp(
         this.cameraPitch - weaponResult.recoilPitch,
         cam.minPitch,
@@ -1614,8 +1857,28 @@ export class Game {
 
     if (weaponResult.hitResult) {
       this.hud.flashHitMarker(weaponResult.hitResult.isHead);
-      if (weaponResult.hitResult.killed) {
-        this._onZombieKilled(weaponResult.hitResult.x, weaponResult.hitResult.z, weaponResult.hitResult.isHead);
+      if (weaponResult.hitResult.type === 'player' && this.friendlyFire) {
+        const target = this.remotePlayers.get(weaponResult.hitResult.peerId);
+        target?.flashDamage();
+        this.net.sendToPeer(weaponResult.hitResult.peerId, {
+          kind: 'player_hit',
+          damage: weaponResult.hitResult.damage,
+          attackerName: this.net.localName,
+          isHead: Boolean(weaponResult.hitResult.isHead),
+          source: `${weaponResult.hitResult.weaponId?.toUpperCase() || 'Gun'} PvP`,
+        });
+      } else if (weaponResult.hitResult.type === 'zombie') {
+        if (this.net.mode === 'client' && weaponResult.hitResult.zombieNetId) {
+          this._emitWorldAction('hit_zombie', {
+            zombieNetId: weaponResult.hitResult.zombieNetId,
+            damage: weaponResult.hitResult.damage,
+            isHead: Boolean(weaponResult.hitResult.isHead),
+            fromX: weaponResult.hitResult.fromX,
+            fromZ: weaponResult.hitResult.fromZ,
+          });
+        } else if (weaponResult.hitResult.killed) {
+          this._onZombieKilled(weaponResult.hitResult.x, weaponResult.hitResult.z, weaponResult.hitResult.isHead);
+        }
       }
     }
 
@@ -1624,6 +1887,7 @@ export class Game {
         const fRes = this.world.damageFence(fh.fenceId, fh.damage);
         if (fRes?.damaged) {
           this.sound.playChopWood();
+          this._emitWorldAction('damage_fence', { x: fh.x, z: fh.z, damage: fh.damage });
           if (fRes.destroyed) {
             this.hud.showBanner('🪵 Fence destroyed by gunfire!', 1300);
           }
@@ -1631,7 +1895,7 @@ export class Game {
       }
     }
 
-    // Zombie Horde Session update & attack (attacks player both on foot and inside vehicles!)
+    // Zombie Horde Session update & attack (Host authoritative in Multiplayer)
     const zombieReach =
       this.drivingMode === 'tank'
         ? 2.65
@@ -1640,14 +1904,46 @@ export class Game {
           : this.drivingMode === 'vehicle'
             ? 2.05
             : 1.65;
-    const zResult = this.zombies.update(
-      dt,
-      this.player.mesh.position,
-      this.engine.camera.position,
-      this.world,
-      this.reducedMotion,
-      zombieReach
-    );
+
+    let zResult;
+    if (this.net.mode === 'client') {
+      this.zombies.stepPuppets(dt, this.engine.camera.position, this.reducedMotion);
+      this.hud.setKills(this.zombies.kills);
+      this.hud.setWaveStatus(this.zombies.getSessionStatus());
+      zResult = { playerDamage: 0 };
+    } else {
+      const remoteTargets = [];
+      for (const rp of this.remotePlayers.values()) {
+        if (!rp.dead) {
+          remoteTargets.push({
+            peerId: rp.peerId,
+            pos: rp.mesh.position,
+            reach: rp.drivingMode ? 2.1 : 1.65,
+            dead: rp.dead,
+          });
+        }
+      }
+      zResult = this.zombies.update(
+        dt,
+        this.player.mesh.position,
+        this.engine.camera.position,
+        this.world,
+        this.reducedMotion,
+        zombieReach,
+        remoteTargets
+      );
+      if (zResult.remotePlayerHits?.length > 0) {
+        for (const rHit of zResult.remotePlayerHits) {
+          this.net.sendToPeer(rHit.peerId, {
+            kind: 'player_hit',
+            damage: rHit.damage,
+            source: rHit.blastTriggered ? 'Blast Zombie' : rHit.arrowHit ? 'Zombie Arrow' : 'Zombie',
+            blastTriggered: Boolean(rHit.blastTriggered),
+            arrowHit: Boolean(rHit.arrowHit),
+          });
+        }
+      }
+    }
     if (zResult.waveStarted) {
       this.hud.showBanner('🧟 ZOMBIE HORDE WAVE STARTED (2:00)! Guard your land & fences!', 3600);
     } else if (zResult.waveEnded) {
@@ -1717,6 +2013,7 @@ export class Game {
           for (const other of this.sandCollectors) {
             other.placeOnShore(this.world);
           }
+          this._emitWorldAction('expand_island', expansion);
           this.sound.playShopBuy();
           this.hud.showBanner(
             '🔔 ALERT: Sand Collector completed 1-tile island expansion! Pick it up (G) & relocate to expand another shore!',
@@ -1836,6 +2133,7 @@ export class Game {
     );
     if (collectedDrops.length > 0) {
       for (const drop of collectedDrops) {
+        if (drop.uid) this._emitWorldAction('collect_drop', { uid: drop.uid });
         if (drop.id === 'coin') {
           this.coins += drop.count;
           this.sound.playPickup(true);
@@ -1879,6 +2177,7 @@ export class Game {
             this.sound.playChopWood();
             this.hud.renderInventory(this.inventory);
             this._syncEquippedItem();
+            this._emitWorldAction('place_fence', { x: tx, z: tz, yaw: this.moveYaw });
             this.hud.showBanner('🪵 Wooden Fence placed to block Zombies!', 1400);
           } else {
             this.hud.showBanner('Cannot place Fence here (stay on island land).', 1300);
@@ -1889,6 +2188,7 @@ export class Game {
             this.inventory.addItem('fence', 1);
             this.sound.playClick(520, 0.05);
             this.hud.renderInventory(this.inventory);
+            this._emitWorldAction('remove_fence', { x: pos.x, z: pos.z });
             this.hud.showBanner('Reclaimed 🪵 Wooden Fence into inventory.', 1400);
           }
         }
@@ -1925,6 +2225,7 @@ export class Game {
         this.sound.playShopBuy();
         this.hud.renderInventory(this.inventory);
         this._syncEquippedItem();
+        this._emitWorldAction('place_collector', { angle });
         this.hud.showBanner('🏗️ Sand Collector deployed at ocean! Press G with 🪵 Wood to fuel it.', 3000);
       }
       return;
@@ -1946,6 +2247,7 @@ export class Game {
           this.sound.playPickup(false);
           this.hud.renderInventory(this.inventory);
           this._syncEquippedItem();
+          this._emitWorldAction('plant_sapling', { x: tx, z: tz });
           this.hud.showBanner('🌲 Pine Sapling planted! It will grow into a full tree.', 1800);
         } else {
           this.hud.showBanner('Cannot plant Sapling here (stay on island grass).', 1400);
@@ -1971,6 +2273,7 @@ export class Game {
             this.sound.playMineStone(false);
             this.hud.renderInventory(this.inventory);
             this._syncEquippedItem();
+            this._emitWorldAction('place_stone', { x: tx, z: tz });
             this.hud.showBanner('🪨 Decorative Stone placed!', 1400);
           } else {
             this.hud.showBanner('Cannot place Decorative Stone here.', 1300);
@@ -1981,6 +2284,7 @@ export class Game {
             this.inventory.addItem('decostone', 1);
             this.sound.playClick(520, 0.05);
             this.hud.renderInventory(this.inventory);
+            this._emitWorldAction('remove_stone', { x: pos.x, z: pos.z });
             this.hud.showBanner('Reclaimed 🪨 Decorative Stone into inventory.', 1400);
           }
         }
@@ -2270,10 +2574,13 @@ export class Game {
       }
 
       const res = node.hit(25);
+      this._emitWorldAction('hit_node', { x: node.x, z: node.z, damage: 25 });
       if (res?.destroyed) {
-        this.world.spawnDrop(res.dropId, res.dropCount, res.x, res.z);
+        const d1 = this.world.spawnDrop(res.dropId, res.dropCount, res.x, res.z);
+        this._emitWorldAction('spawn_drop', { uid: d1.uid, itemId: res.dropId, count: res.dropCount, x: res.x, z: res.z });
         if (res.saplingCount > 0) {
-          this.world.spawnDrop('sapling', res.saplingCount, res.x + 0.45, res.z - 0.35);
+          const d2 = this.world.spawnDrop('sapling', res.saplingCount, res.x + 0.45, res.z - 0.35);
+          this._emitWorldAction('spawn_drop', { uid: d2.uid, itemId: 'sapling', count: res.saplingCount, x: res.x + 0.45, z: res.z - 0.35 });
           this.hud.showBanner(`Harvested ${res.dropId} + ${res.saplingCount} Sapling(s)!`, 1800);
         } else {
           this.hud.showBanner(`Harvested ${res.dropId}! Pick up the drop.`, 1400);
@@ -2288,11 +2595,32 @@ export class Game {
       this.sound.playChopWood();
       this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.7, nearFence.z), 0x8b5a2b);
       const fRes = this.world.damageFence(nearFence.id, dmg);
+      this._emitWorldAction('damage_fence', { x: nearFence.x, z: nearFence.z, damage: dmg });
       if (fRes?.destroyed) {
-        this.world.spawnDrop('wood', 1, nearFence.x, nearFence.z);
+        const df = this.world.spawnDrop('wood', 1, nearFence.x, nearFence.z);
+        this._emitWorldAction('spawn_drop', { uid: df.uid, itemId: 'wood', count: 1, x: nearFence.x, z: nearFence.z });
         this.hud.showBanner('🪵 Broke Wooden Fence!', 1400);
       }
       return;
+    }
+
+    if (this.friendlyFire && this.net.mode !== 'solo') {
+      for (const rp of this.remotePlayers.values()) {
+        if (rp.dead || rp.drivingMode) continue;
+        const dx = rp.mesh.position.x - pos.x;
+        const dz = rp.mesh.position.z - pos.z;
+        if (dx * dx + dz * dz <= 2.4 * 2.4) {
+          this.hud.flashHitMarker(false);
+          rp.flashDamage();
+          this.net.sendToPeer(rp.peerId, {
+            kind: 'player_hit',
+            damage: 22,
+            attackerName: this.net.localName,
+            source: toolId === 'axe' ? 'Axe Melee' : 'Pickaxe Melee',
+          });
+          return;
+        }
+      }
     }
 
     for (const z of this.zombies.zombies) {
@@ -2300,14 +2628,25 @@ export class Game {
       const dx = z.mesh.position.x - pos.x;
       const dz = z.mesh.position.z - pos.z;
       if (dx * dx + dz * dz <= 2.5 * 2.5) {
-        const res = z.takeDamage(30, false, pos);
-        if (res) {
+        if (this.net.mode === 'client' && z.netId) {
           this.hud.flashHitMarker(false);
-          if (res.killed) {
-            this.sound.playZombieDeath();
-            this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false);
-          } else {
-            this.sound.playZombieHit();
+          this._emitWorldAction('hit_zombie', {
+            zombieNetId: z.netId,
+            damage: 30,
+            isHead: false,
+            fromX: pos.x,
+            fromZ: pos.z,
+          });
+        } else {
+          const res = z.takeDamage(30, false, pos);
+          if (res) {
+            this.hud.flashHitMarker(false);
+            if (res.killed) {
+              this.sound.playZombieDeath();
+              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false);
+            } else {
+              this.sound.playZombieHit();
+            }
           }
         }
         break;
@@ -2318,9 +2657,12 @@ export class Game {
   _onZombieKilled(x, z, isHead) {
     this.zombies.kills += 1;
     this.hud.setKills(this.zombies.kills);
-    this.world.spawnDrop('coin', isHead ? 30 : 20, x, z);
+    const cCount = isHead ? 30 : 20;
+    const dCoin = this.world.spawnDrop('coin', cCount, x, z);
+    this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
     if (Math.random() < 0.35) {
-      this.world.spawnDrop('gold', 1, x + 0.5, z + 0.5);
+      const dGold = this.world.spawnDrop('gold', 1, x + 0.5, z + 0.5);
+      this._emitWorldAction('spawn_drop', { uid: dGold.uid, itemId: 'gold', count: 1, x: x + 0.5, z: z + 0.5 });
     }
   }
 
@@ -2448,7 +2790,591 @@ export class Game {
     this.hud.setUnderwater(camUnderwater);
   }
 
+  _emitWorldAction(action, data = {}) {
+    if (this.net?.mode === 'solo') return;
+    this.net.broadcast({ kind: 'world_action', action, data });
+  }
+
+  _getRemoteHitMeshes() {
+    const meshes = [];
+    for (const rp of this.remotePlayers.values()) {
+      if (!rp.dead && !rp.drivingMode) {
+        meshes.push(...rp.hitMeshes);
+      }
+    }
+    return meshes;
+  }
+
+  _createRemotePlayerProxy(info) {
+    if (!info?.peerId || this.remotePlayers.has(info.peerId)) return this.remotePlayers.get(info.peerId);
+    const { model, animations } = this.assets.createInstance('player');
+    const rp = new RemotePlayer(
+      this.engine.scene,
+      {
+        peerId: info.peerId,
+        name: info.name || 'Survivor',
+        color: info.color || '#38bdf8',
+        isHost: Boolean(info.isHost),
+      },
+      model,
+      animations,
+      {
+        rifle: this.assets.clone('rifle'),
+        pistol: this.assets.clone('pistol'),
+        axe: this.assets.clone('axe'),
+        pickaxe: this.assets.clone('pickaxe'),
+      }
+    );
+    rp.setFriendlyFire(this.friendlyFire);
+    this.remotePlayers.set(info.peerId, rp);
+    return rp;
+  }
+
+  _disposeRemotePlayers() {
+    for (const rp of this.remotePlayers.values()) {
+      rp.dispose();
+    }
+    this.remotePlayers.clear();
+  }
+
+  _onMpPeerJoined(peer) {
+    if (this.net.mode !== 'host' || !peer) return;
+    this._createRemotePlayerProxy(peer);
+
+    const existingPlayers = [
+      {
+        peerId: this.net.localPeerId,
+        name: this.net.localName,
+        color: this.net.localColor,
+        isHost: true,
+      },
+    ];
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.peerId !== peer.peerId) {
+        existingPlayers.push({
+          peerId: rp.peerId,
+          name: rp.name,
+          color: rp.color,
+          isHost: rp.isHost,
+        });
+      }
+    }
+
+    const snapshot = this.saves.buildPayload(this, this.activeWorldName);
+    this.net.sendToPeer(peer.peerId, {
+      kind: 'welcome',
+      hostName: this.net.localName,
+      hostColor: this.net.localColor,
+      worldName: this.activeWorldName,
+      friendlyFire: this.friendlyFire,
+      players: existingPlayers,
+      activeDrivers: this.activeDrivers,
+      snapshot,
+    });
+
+    // Notify existing peers about the newly joined player
+    this.net.broadcast(
+      {
+        kind: 'peer_join',
+        peer: { peerId: peer.peerId, name: peer.name, color: peer.color, isHost: false },
+      },
+      { excludePeerId: peer.peerId }
+    );
+
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    this.hud.appendChatMessage({ isSystem: true, text: `🟢 ${peer.name} joined the island!` });
+    this.hud.showBanner(`👥 ${peer.name} joined the island!`, 2400);
+  }
+
+  _onMpPeerLeft(peerId, reason = '') {
+    const rp = this.remotePlayers.get(peerId);
+    const label = rp?.name || 'Player';
+    if (rp) {
+      rp.dispose();
+      this.remotePlayers.delete(peerId);
+    }
+    for (const k of ['vehicle', 'tank', 'tractor']) {
+      if (this.activeDrivers[k] === peerId) this.activeDrivers[k] = null;
+    }
+
+    if (this.net.mode === 'host') {
+      this.net.broadcast({ kind: 'peer_leave', peerId });
+      this.hud.appendChatMessage({ isSystem: true, text: `🔴 ${label} left the island.` });
+      this.hud.showBanner(`👋 ${label} disconnected.`, 2000);
+      this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    } else if (peerId === this.net.hostPeerId) {
+      this.leaveMultiplayerRoom();
+      this.hud.showBanner(`⚠️ ${reason || 'Host closed the multiplayer room.'}`, 3000);
+    }
+  }
+
+  _onMpWelcome(msg) {
+    if (!msg?.snapshot) return;
+    this.friendlyFire = Boolean(msg.friendlyFire);
+    if (msg.activeDrivers) this.activeDrivers = { ...msg.activeDrivers };
+
+    // Apply shared world snapshot cleanly while keeping local player spawn, HP & bag
+    this.player.reset();
+    this.player.mesh.visible = true;
+    this.drivingMode = null;
+    this.applySavePayload(msg.snapshot, { sharedWorldOnly: true });
+
+    this.activeWorldId = `mp-client-${this.net.roomCode}`;
+    this.activeWorldName = msg.worldName || 'Multiplayer Island';
+    this.saveOpen = false;
+    this.mpOpen = false;
+    this.paused = false;
+    this.hud.setSaveOpen(false, null, this.activeWorldId);
+    this.hud.setMultiplayerOpen(false);
+    this.hud.setPaused(false);
+    this.hud.setActiveWorldName(this.activeWorldName, msg.snapshot?.summary?.day || 1);
+
+    this._disposeRemotePlayers();
+    if (Array.isArray(msg.players)) {
+      for (const p of msg.players) {
+        if (p.peerId && p.peerId !== this.net.localPeerId) {
+          this._createRemotePlayerProxy(p);
+        }
+      }
+    }
+
+    this.sound.playShopBuy();
+    this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+    this.hud.appendChatMessage({
+      isSystem: true,
+      text: `🟢 Joined ${msg.hostName}'s "${this.activeWorldName}" (${this.friendlyFire ? '⚔️ PvP' : '🤝 Co-op'})!`,
+    });
+    this.hud.showBanner(
+      `🟢 Joined "${this.activeWorldName}" (${this.friendlyFire ? '⚔️ PvP Mode' : '🤝 Co-op Mode'})!`,
+      3200
+    );
+  }
+
+  _onMpPacket(msg) {
+    if (!msg || !msg.kind) return;
+
+    if (msg.kind === 'peer_join' && msg.peer) {
+      if (msg.peer.peerId !== this.net.localPeerId) {
+        this._createRemotePlayerProxy(msg.peer);
+        this.hud.appendChatMessage({ isSystem: true, text: `🟢 ${msg.peer.name} joined!` });
+      }
+      return;
+    }
+
+    if (msg.kind === 'peer_leave' && msg.peerId) {
+      const rp = this.remotePlayers.get(msg.peerId);
+      if (rp) {
+        rp.dispose();
+        this.remotePlayers.delete(msg.peerId);
+      }
+      for (const k of ['vehicle', 'tank', 'tractor']) {
+        if (this.activeDrivers[k] === msg.peerId) this.activeDrivers[k] = null;
+      }
+      return;
+    }
+
+    if (msg.kind === 'player_state' && msg.from) {
+      let rp = this.remotePlayers.get(msg.from);
+      if (!rp) {
+        rp = this._createRemotePlayerProxy({
+          peerId: msg.from,
+          name: msg.name || 'Survivor',
+          color: msg.color || '#38bdf8',
+          isHost: msg.from === this.net.hostPeerId,
+        });
+      }
+      rp.applyNetworkState(msg);
+      return;
+    }
+
+    if (msg.kind === 'mode_update') {
+      this.friendlyFire = Boolean(msg.friendlyFire);
+      for (const rp of this.remotePlayers.values()) {
+        rp.setFriendlyFire(this.friendlyFire);
+      }
+      this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+      const label = this.friendlyFire ? '⚔️ PvP Mode ON (Friendly Fire Enabled)!' : '🤝 Switched to Co-op Mode!';
+      this.hud.appendChatMessage({ isSystem: true, text: label });
+      this.hud.showBanner(label, 2400);
+      return;
+    }
+
+    if (msg.kind === 'chat') {
+      this.hud.appendChatMessage({
+        sender: msg.sender || 'Player',
+        text: msg.text || '',
+        color: msg.color || '#38bdf8',
+      });
+      this.sound.playClick(620, 0.03);
+      return;
+    }
+
+    if (msg.kind === 'bullet_fx' && msg.shot) {
+      this.weapons.spawnRemoteBullet(msg.shot);
+      return;
+    }
+
+    if (msg.kind === 'vehicle_claim') {
+      if (msg.vehicle in this.activeDrivers) {
+        this.activeDrivers[msg.vehicle] = msg.owner || null;
+      }
+      return;
+    }
+
+    if (msg.kind === 'vehicle_drive') {
+      if (this.drivingMode === msg.vehicle) return;
+      const veh =
+        msg.vehicle === 'tractor' ? this.tractor : msg.vehicle === 'tank' ? this.tank : this.vehicle;
+      if (!veh) return;
+      veh.mesh.position.set(msg.x, msg.y, msg.z);
+      veh.yaw = msg.yaw;
+      veh.mesh.rotation.y = msg.yaw;
+      veh.speed = msg.speed || 0;
+      if (msg.fuel !== undefined) veh.fuel = msg.fuel;
+      if (msg.vehicle === 'tank' && msg.turretWorldYaw !== undefined) {
+        veh.turretWorldYaw = msg.turretWorldYaw;
+        if (veh.turret) veh.turret.rotation.y = msg.turretWorldYaw - msg.yaw;
+      }
+      if (msg.vehicle === 'tractor') {
+        veh.toolActive = Boolean(msg.toolActive);
+        if (typeof veh._syncEquipmentTransform === 'function') veh._syncEquipmentTransform();
+      }
+      return;
+    }
+
+    if (msg.kind === 'player_hit') {
+      if (this.player && !this.player.dead && this.player.takeDamage(Number(msg.damage) || 0)) {
+        this.sound.playPlayerHurt();
+        if (this.player.dead) {
+          this._releaseVehicleSeat(this.drivingMode);
+          this.drivingMode = null;
+          if (this.tractor) this.tractor.toolActive = false;
+          this.sound.updateEngineSound(false);
+          this.input.exitPointerLock();
+          this.hud.setCrosshair({ visible: false });
+          this._syncVitals();
+          const reason = msg.attackerName
+            ? `Eliminated by ${msg.attackerName} (${msg.source || 'PvP'})`
+            : `Eliminated by ${msg.source || 'Zombies'}`;
+          this.hud.setDead(true, reason);
+          this.sendChatMessage(`💀 Was eliminated (${reason})`);
+        } else {
+          this._syncVitals();
+          const by = msg.attackerName ? `${msg.attackerName}: ` : '';
+          this.hud.showBanner(`-${msg.damage} HP (${by}${msg.source || 'Hit'})`, 1300);
+        }
+      }
+      return;
+    }
+
+    if (msg.kind === 'world_action') {
+      this._handleWorldAction(msg.action, msg.data || {});
+      return;
+    }
+
+    if (msg.kind === 'world_state' && this.net.mode === 'client') {
+      if (msg.clock !== undefined) this.worldClockMinutes = msg.clock;
+      if (msg.friendlyFire !== undefined && msg.friendlyFire !== this.friendlyFire) {
+        this.friendlyFire = Boolean(msg.friendlyFire);
+        for (const rp of this.remotePlayers.values()) rp.setFriendlyFire(this.friendlyFire);
+        this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+      }
+      if (msg.activeDrivers) {
+        for (const k of ['vehicle', 'tank', 'tractor']) {
+          if (this.drivingMode !== k) this.activeDrivers[k] = msg.activeDrivers[k] || null;
+        }
+      }
+      const v = msg.vehicles || {};
+      if (v.buggy && this.drivingMode !== 'vehicle' && this.vehicle) {
+        if (v.buggy.owned && !this.vehicle.owned) {
+          this.vehicle.spawnInParking(v.buggy.x, v.buggy.z, v.buggy.yaw);
+        }
+        if (this.vehicle.owned) {
+          this.vehicle.mesh.position.set(v.buggy.x, this.world.getFloorY(v.buggy.x, v.buggy.z), v.buggy.z);
+          this.vehicle.yaw = v.buggy.yaw;
+          this.vehicle.mesh.rotation.y = v.buggy.yaw;
+          this.vehicle.fuel = v.buggy.fuel;
+        }
+      }
+      if (v.tank && this.drivingMode !== 'tank' && this.tank) {
+        if (v.tank.owned && !this.tank.owned) {
+          this.tank.spawnInParking(v.tank.x, v.tank.z, v.tank.yaw);
+        }
+        if (this.tank.owned) {
+          this.tank.mesh.position.set(v.tank.x, this.world.getFloorY(v.tank.x, v.tank.z), v.tank.z);
+          this.tank.yaw = v.tank.yaw;
+          this.tank.mesh.rotation.y = v.tank.yaw;
+          this.tank.turretWorldYaw = v.tank.turretWorldYaw ?? v.tank.yaw;
+          if (this.tank.turret) this.tank.turret.rotation.y = this.tank.turretWorldYaw - v.tank.yaw;
+          this.tank.fuel = v.tank.fuel;
+        }
+      }
+      if (v.tractor && this.drivingMode !== 'tractor' && this.tractor) {
+        if (v.tractor.owned && !this.tractor.owned) this.tractor.setOwned(true);
+        if (this.tractor.owned) {
+          this.tractor.mesh.position.set(v.tractor.x, this.world.getFloorY(v.tractor.x, v.tractor.z), v.tractor.z);
+          this.tractor.yaw = v.tractor.yaw;
+          this.tractor.mesh.rotation.y = v.tractor.yaw;
+          this.tractor.fuel = v.tractor.fuel;
+          this.tractor.toolActive = Boolean(v.tractor.toolActive);
+          this.tractor._syncEquipmentTransform?.();
+        }
+      }
+      if (msg.zombies && this.zombies) {
+        this.zombies.syncFromNetwork(msg.zombies, this.engine.camera.position, this.reducedMotion, 0);
+      }
+    }
+  }
+
+  _handleWorldAction(action, data) {
+    if (!this.world) return;
+    switch (action) {
+      case 'hit_node': {
+        const node = this.world.findNodeNear(data.x, data.z, 0.9);
+        node?.hit(data.damage || 25);
+        break;
+      }
+      case 'spawn_drop': {
+        if (data.itemId && data.count > 0) {
+          this.world.spawnDrop(data.itemId, data.count, data.x, data.z, data.uid || null);
+        }
+        break;
+      }
+      case 'collect_drop': {
+        if (data.uid) this.world.removeDropByUid(data.uid);
+        break;
+      }
+      case 'place_fence': {
+        this.world.placeFence(data.x, data.z, data.yaw || 0);
+        break;
+      }
+      case 'remove_fence': {
+        this.world.removeNearestFence(new THREE.Vector3(data.x, 0, data.z), 4.6);
+        break;
+      }
+      case 'damage_fence': {
+        const nf = this.world.findNearestFence(new THREE.Vector3(data.x, 0, data.z), 2.5);
+        if (nf) this.world.damageFence(nf.id, data.damage || 25);
+        break;
+      }
+      case 'plant_sapling': {
+        this.world.plantSapling(data.x, data.z);
+        break;
+      }
+      case 'place_stone': {
+        this.world.placeDecoStone(data.x, data.z);
+        break;
+      }
+      case 'remove_stone': {
+        this.world.removeNearestDecoStone(new THREE.Vector3(data.x, 0, data.z), 4.6);
+        break;
+      }
+      case 'farm_apply': {
+        this.farm.applyEquipment(data.eqType, data.x, data.z, this.world, data.yaw || 0);
+        break;
+      }
+      case 'farm_harvest': {
+        this.farm.harvestRipeAt(data.x, data.z, data.radius || 1.6);
+        break;
+      }
+      case 'place_collector': {
+        const sc = new SandCollector(data.angle, this.assets.clone('sandCollector'));
+        sc.placeOnShore(this.world);
+        this.engine.scene.add(sc.mesh);
+        this.sandCollectors.push(sc);
+        break;
+      }
+      case 'fuel_collector': {
+        const sc = this.sandCollectors.find((c) => Math.abs(c.angle - data.angle) < 0.15);
+        sc?.addFuel(data.amount || 1);
+        break;
+      }
+      case 'pickup_collector': {
+        const sc = this.sandCollectors.find((c) => Math.abs(c.angle - data.angle) < 0.15);
+        if (sc) {
+          this.engine.scene.remove(sc.mesh);
+          this.sandCollectors = this.sandCollectors.filter((c) => c !== sc);
+        }
+        break;
+      }
+      case 'expand_island': {
+        this.world.expandIsland(data);
+        for (const other of this.sandCollectors) other.placeOnShore(this.world);
+        break;
+      }
+      case 'purchase_shared': {
+        if (data.itemType === 'tractor' && !this.tractor.owned) {
+          this.tractor.spawnAt(-7.5, 8.5, Math.PI * 0.5);
+          this.tractor.mesh.position.y = this.world.getFloorY(-7.5, 8.5);
+          this.tractor.setOwned(true);
+        } else if (data.itemType === 'equipment') {
+          const eq = this.equipments.find((e) => e.type === data.equipmentType);
+          if (eq && !eq.owned) {
+            eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+            eq.setOwned(true);
+          }
+        } else if (data.itemType === 'vehicle' && !this.vehicle.owned) {
+          this.vehicle.spawnInParking(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw);
+        } else if (data.itemType === 'tank' && !this.tank.owned) {
+          this.tank.spawnInParking(TANK_PARKING_SPOT.x, TANK_PARKING_SPOT.z, TANK_PARKING_SPOT.yaw);
+        }
+        break;
+      }
+      case 'storage_sync': {
+        if (data.stored) {
+          for (const k of ['crop', 'wood', 'stone', 'gold']) {
+            if (data.stored[k] !== undefined) this.storage.stored[k] = Number(data.stored[k]) || 0;
+          }
+          if (this.storageOpen) this.hud.renderStorage(this.storage, this.inventory);
+        }
+        break;
+      }
+      case 'tractor_attach': {
+        const eq = this.equipments.find((e) => e.type === data.type);
+        if (eq) this.tractor.attach(eq);
+        break;
+      }
+      case 'tractor_detach': {
+        if (this.tractor.attachedEquipment) {
+          this.tractor.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+        }
+        break;
+      }
+      case 'hit_zombie': {
+        if (this.net.mode === 'host' && data.zombieNetId) {
+          const z = this.zombies.findByNetId(data.zombieNetId);
+          if (z && !z.dead) {
+            const res = this.zombies.damageZombieById(
+              data.zombieNetId,
+              data.damage || 30,
+              Boolean(data.isHead),
+              data.fromX !== undefined ? new THREE.Vector3(data.fromX, 0, data.fromZ) : null
+            );
+            if (res?.killed) {
+              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, Boolean(data.isHead));
+            }
+          }
+        }
+        break;
+      }
+      case 'trigger_wave': {
+        if (this.zombies) {
+          this.zombies.triggerWaveNow();
+          this.hud.setWaveStatus(this.zombies.getSessionStatus());
+        }
+        break;
+      }
+      case 'end_wave': {
+        if (this.zombies) {
+          this.zombies.endWaveNow();
+          this.hud.setWaveStatus(this.zombies.getSessionStatus());
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _updateMultiplayer(dt) {
+    for (const rp of this.remotePlayers.values()) {
+      rp.update(dt, this.reducedMotion);
+    }
+
+    if (this.net.mode === 'solo' || !this.player) return;
+
+    this._netPlayerSyncTimer -= dt;
+    if (this._netPlayerSyncTimer <= 0) {
+      this._netPlayerSyncTimer = 0.065; // ~15 Hz player sync
+      const equippedId = this._getEquippedWeaponId() || this._getEquippedToolId() || this._getEquippedPlaceableId();
+      this.net.broadcast({
+        kind: 'player_state',
+        name: this.net.localName,
+        color: this.net.localColor,
+        x: Number(this.player.mesh.position.x.toFixed(3)),
+        y: Number(this.player.mesh.position.y.toFixed(3)),
+        z: Number(this.player.mesh.position.z.toFixed(3)),
+        yaw: Number(this.player.mesh.rotation.y.toFixed(3)),
+        aimPitch: Number(this.player.weaponMount.rotation.x.toFixed(3)),
+        animState: this.player.currentState || 'Idle',
+        equippedId: equippedId || null,
+        firing: this._recentFire,
+        swinging: this._recentSwing,
+        dead: Boolean(this.player.dead),
+        health: Math.round(this.player.health),
+        maxHealth: Math.round(this.player.maxHealth),
+        drivingMode: this.drivingMode || null,
+      });
+      this._recentFire = false;
+      this._recentSwing = false;
+
+      if (this.drivingMode) {
+        const veh =
+          this.drivingMode === 'tractor'
+            ? this.tractor
+            : this.drivingMode === 'tank'
+              ? this.tank
+              : this.vehicle;
+        if (veh) {
+          this.net.broadcast({
+            kind: 'vehicle_drive',
+            vehicle: this.drivingMode,
+            x: Number(veh.mesh.position.x.toFixed(3)),
+            y: Number(veh.mesh.position.y.toFixed(3)),
+            z: Number(veh.mesh.position.z.toFixed(3)),
+            yaw: Number(veh.yaw.toFixed(3)),
+            speed: Number((veh.speed || 0).toFixed(2)),
+            fuel: Number((veh.fuel || 0).toFixed(1)),
+            turretWorldYaw: this.tank?.turretWorldYaw,
+            toolActive: Boolean(this.tractor?.toolActive),
+          });
+        }
+      }
+    }
+
+    if (this.net.mode === 'host') {
+      this._netWorldSyncTimer -= dt;
+      if (this._netWorldSyncTimer <= 0) {
+        this._netWorldSyncTimer = 0.09; // ~11 Hz world state sync
+        this.net.broadcast({
+          kind: 'world_state',
+          clock: Number(this.worldClockMinutes.toFixed(2)),
+          friendlyFire: this.friendlyFire,
+          activeDrivers: this.activeDrivers,
+          vehicles: {
+            buggy: {
+              owned: Boolean(this.vehicle?.owned),
+              x: Number(this.vehicle?.mesh.position.x.toFixed(2) || 0),
+              z: Number(this.vehicle?.mesh.position.z.toFixed(2) || 0),
+              yaw: Number(this.vehicle?.yaw.toFixed(3) || 0),
+              fuel: Number(this.vehicle?.fuel.toFixed(1) || 100),
+            },
+            tank: {
+              owned: Boolean(this.tank?.owned),
+              x: Number(this.tank?.mesh.position.x.toFixed(2) || 0),
+              z: Number(this.tank?.mesh.position.z.toFixed(2) || 0),
+              yaw: Number(this.tank?.yaw.toFixed(3) || 0),
+              turretWorldYaw: Number(this.tank?.turretWorldYaw.toFixed(3) || 0),
+              fuel: Number(this.tank?.fuel.toFixed(1) || 100),
+            },
+            tractor: {
+              owned: Boolean(this.tractor?.owned),
+              x: Number(this.tractor?.mesh.position.x.toFixed(2) || 0),
+              z: Number(this.tractor?.mesh.position.z.toFixed(2) || 0),
+              yaw: Number(this.tractor?.yaw.toFixed(3) || 0),
+              fuel: Number(this.tractor?.fuel.toFixed(1) || 100),
+              toolActive: Boolean(this.tractor?.toolActive),
+            },
+          },
+          zombies: this.zombies ? this.zombies.exportLiveState() : null,
+        });
+      }
+    }
+  }
+
   dispose() {
+    this.net?.disconnect({ silent: true });
+    this._disposeRemotePlayers();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
     }

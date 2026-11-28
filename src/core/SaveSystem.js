@@ -324,7 +324,7 @@ export class SaveSystem {
   /**
    * Restores a validated save payload onto live game entities & systems.
    */
-  applyPayload(target, raw, { createSandCollector = null } = {}) {
+  applyPayload(target, raw, { createSandCollector = null, sharedWorldOnly = false } = {}) {
     const check = this.validateSaveData(raw);
     if (!check.ok) return check;
     const data = check.data;
@@ -343,11 +343,13 @@ export class SaveSystem {
       target.farm.importPlots(data.farm, target.world);
     }
 
-    // 3. Economy, Clock, Market & Farm Grain Silo
+    // 3. Economy clock, market & Farm Grain Silo (keep personal coins if sharedWorldOnly)
     if (data.economy) {
-      target.coins = Math.max(0, Math.floor(Number(data.economy.coins) || 0));
+      if (!sharedWorldOnly) {
+        target.coins = Math.max(0, Math.floor(Number(data.economy.coins) || 0));
+        target.driveSeconds = Math.max(0, Number(data.economy.driveSeconds) || 0);
+      }
       target.worldClockMinutes = Math.max(0, Number(data.economy.worldClockMinutes) || 480);
-      target.driveSeconds = Math.max(0, Number(data.economy.driveSeconds) || 0);
       if (data.economy.elapsed !== undefined) {
         target.elapsed = Math.max(0, Number(data.economy.elapsed) || 0);
       }
@@ -365,20 +367,22 @@ export class SaveSystem {
       }
     }
 
-    // 4. Inventory & Weapons
-    if (target.inventory && data.inventory) {
-      for (let i = 0; i < target.inventory.totalSize; i += 1) {
-        target.inventory.slots[i] = cloneSlotEntry(data.inventory.slots[i]);
+    // 4. Inventory & Weapons (skip when syncing shared world only)
+    if (!sharedWorldOnly) {
+      if (target.inventory && data.inventory) {
+        for (let i = 0; i < target.inventory.totalSize; i += 1) {
+          target.inventory.slots[i] = cloneSlotEntry(data.inventory.slots[i]);
+        }
+        const sel = Math.floor(Number(data.inventory.selectedSlot) || 0);
+        target.inventory.selectedSlot = Math.max(0, Math.min(target.inventory.hotbarSize - 1, sel));
       }
-      const sel = Math.floor(Number(data.inventory.selectedSlot) || 0);
-      target.inventory.selectedSlot = Math.max(0, Math.min(target.inventory.hotbarSize - 1, sel));
-    }
-    if (target.weapons && data.weapons) {
-      for (const wid of ['rifle', 'pistol', 'tank']) {
-        const ws = data.weapons[wid];
-        if (ws && target.weapons.weaponStates[wid]) {
-          target.weapons.weaponStates[wid].mag = Math.max(0, Number(ws.mag) || 0);
-          if (ws.mode) target.weapons.weaponStates[wid].mode = ws.mode;
+      if (target.weapons && data.weapons) {
+        for (const wid of ['rifle', 'pistol', 'tank']) {
+          const ws = data.weapons[wid];
+          if (ws && target.weapons.weaponStates[wid]) {
+            target.weapons.weaponStates[wid].mag = Math.max(0, Number(ws.mag) || 0);
+            if (ws.mode) target.weapons.weaponStates[wid].mode = ws.mode;
+          }
         }
       }
     }
@@ -459,21 +463,23 @@ export class SaveSystem {
     }
 
     // 7. Player position, vitals & driving state
-    if (target.player && data.player) {
-      target.player.health = Math.max(1, Math.min(target.player.maxHealth, Number(data.player.health ?? 100)));
-      target.player.energy = Math.max(0, Math.min(target.player.maxEnergy, Number(data.player.energy ?? 25)));
-      target.player.oxygen = Math.max(0, Math.min(target.player.maxOxygen, Number(data.player.oxygen ?? 100)));
-      target.player.dead = Boolean(data.player.dead);
-      const px = Number(data.player.x || 0);
-      const pz = Number(data.player.z || 0);
-      const py = Number(data.player.y ?? (target.world ? target.world.getFloorY(px, pz) : 0));
-      target.player.mesh.position.set(px, py, pz);
-      target.moveYaw = Number(data.player.moveYaw || 0);
-      target.player.mesh.rotation.y = target.moveYaw;
-      target.player.mesh.visible = !vData.drivingMode;
-    }
+    if (!sharedWorldOnly) {
+      if (target.player && data.player) {
+        target.player.health = Math.max(1, Math.min(target.player.maxHealth, Number(data.player.health ?? 100)));
+        target.player.energy = Math.max(0, Math.min(target.player.maxEnergy, Number(data.player.energy ?? 25)));
+        target.player.oxygen = Math.max(0, Math.min(target.player.maxOxygen, Number(data.player.oxygen ?? 100)));
+        target.player.dead = Boolean(data.player.dead);
+        const px = Number(data.player.x || 0);
+        const pz = Number(data.player.z || 0);
+        const py = Number(data.player.y ?? (target.world ? target.world.getFloorY(px, pz) : 0));
+        target.player.mesh.position.set(px, py, pz);
+        target.moveYaw = Number(data.player.moveYaw || 0);
+        target.player.mesh.rotation.y = target.moveYaw;
+        target.player.mesh.visible = !vData.drivingMode;
+      }
 
-    target.drivingMode = vData.drivingMode || null;
+      target.drivingMode = vData.drivingMode || null;
+    }
 
     // 8. Zombies wave state & kill count
     if (target.zombies?.importState && data.zombies) {

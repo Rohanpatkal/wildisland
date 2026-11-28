@@ -44,6 +44,26 @@
           <div class="hud-pill wave-pill" id="wave-display" aria-live="polite">
             <span id="wave-text">☀️ Calm 10:00</span>
           </div>
+          <button
+            id="mp-hud-pill"
+            class="hud-button hud-mp-pill"
+            type="button"
+            title="Multiplayer Co-op / PvP Room"
+            aria-controls="multiplayer-menu"
+          >
+            🌐 Solo
+          </button>
+          <button
+            id="chat-toggle"
+            class="hud-button hud-icon-pill"
+            type="button"
+            title="Multiplayer Chat (M)"
+            aria-expanded="false"
+            aria-controls="mp-chat-drawer"
+            hidden
+          >
+            💬
+          </button>
           <div class="hud-pill hud-accent" id="freelook-badge" aria-live="polite" hidden>
             Free Look (Alt)
           </div>
@@ -764,6 +784,9 @@
             <button id="save-import-btn" class="secondary-button menu-opt-btn" type="button">
               📂 Import World (.json)
             </button>
+            <button id="worlds-mp-btn" class="secondary-button menu-opt-btn mp-accent-btn" type="button">
+              🌐 Join / Host Multiplayer
+            </button>
             <input id="save-file-input" type="file" accept=".json,application/json" hidden />
           </div>
 
@@ -806,6 +829,16 @@
             <button id="resume-button" class="game-menu-btn is-primary" type="button">
               <span>▶ Back to Game</span>
               <kbd>Esc</kbd>
+            </button>
+            <button
+              id="multiplayer-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="multiplayer-menu"
+            >
+              <span>🌐 Multiplayer (Co-op / PvP)</span>
+              <span class="game-menu-arrow" id="menu-mp-badge">Solo ›</span>
             </button>
             <button
               id="save-toggle"
@@ -1071,6 +1104,143 @@
           <button id="layout-done-btn" class="primary-button menu-opt-btn" type="button">💾 Save &amp; Done</button>
         </div>
       </div>
+
+      <!-- Multiplayer Room Host / Join Modal -->
+      <div
+        id="multiplayer-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mp-modal-title"
+        hidden
+      >
+        <div class="panel mp-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="mp-modal-title">🌐 Multiplayer Island</h2>
+              <p class="inventory-hint">
+                Play Co-op farming &amp; zombie survival or toggle PvP Friendly Fire. Works via Room Code, Invite Link, or same-browser tabs!
+              </p>
+            </div>
+            <div class="controls-header-actions">
+              <button id="mp-back" class="secondary-button menu-opt-btn" type="button">← Back</button>
+              <button id="mp-close" class="hud-button" type="button">Close</button>
+            </div>
+          </div>
+
+          <div class="mp-top-bar">
+            <label class="mp-name-field">
+              <span>Survivor Name</span>
+              <input
+                id="mp-name-input"
+                class="save-label-input"
+                type="text"
+                maxlength="18"
+                value="Farmer"
+                placeholder="Your nickname"
+              />
+            </label>
+            <div class="hud-pill mp-status-pill" id="mp-status-pill">Offline (Solo)</div>
+          </div>
+
+          <div id="mp-lobby-section" class="mp-grid">
+            <section class="mp-card">
+              <h3>🏠 Host Your Island</h3>
+              <p class="mp-card-desc">
+                Share your island world, farm plots, fences, and vehicles with friends while everyone keeps their own bag &amp; HP.
+              </p>
+              <label class="toggle-row" style="margin-bottom: 10px">
+                <input type="checkbox" id="mp-pvp-host-toggle" />
+                <span>⚔️ Enable PvP (Friendly Fire)</span>
+              </label>
+              <button id="mp-host-btn" class="primary-button" type="button">
+                🚀 Create Room &amp; Host
+              </button>
+            </section>
+
+            <section class="mp-card">
+              <h3>🔗 Join Friend's Room</h3>
+              <p class="mp-card-desc">
+                Enter the 6-character Room Code from your friend (or open their Invite Link).
+              </p>
+              <div class="mp-join-row">
+                <input
+                  id="mp-code-input"
+                  class="save-label-input mp-code-input"
+                  type="text"
+                  maxlength="8"
+                  placeholder="ROOM CODE"
+                  aria-label="Room Code"
+                />
+                <button id="mp-join-btn" class="primary-button menu-opt-btn" type="button">
+                  Join
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <div id="mp-active-section" class="mp-active-section" hidden>
+            <div class="mp-room-banner">
+              <div>
+                <div class="mp-room-label">ROOM CODE</div>
+                <div class="mp-room-code" id="mp-room-code-text">------</div>
+              </div>
+              <div class="mp-room-actions">
+                <button id="mp-copy-code-btn" class="secondary-button menu-opt-btn" type="button">
+                  📋 Copy Code
+                </button>
+                <button id="mp-copy-link-btn" class="primary-button menu-opt-btn" type="button">
+                  🔗 Copy Invite Link
+                </button>
+              </div>
+            </div>
+
+            <div class="mp-mode-bar" id="mp-host-mode-bar">
+              <label class="toggle-row">
+                <input type="checkbox" id="mp-pvp-live-toggle" />
+                <span>⚔️ PvP / Friendly Fire (Players can damage each other)</span>
+              </label>
+              <span class="hud-pill" id="mp-mode-pill">🤝 Co-op Mode</span>
+            </div>
+
+            <div class="mp-players-wrap">
+              <h3>👥 Connected Players (<span id="mp-players-count">1</span>)</h3>
+              <div id="mp-players-list" class="mp-players-list"></div>
+            </div>
+
+            <div class="actions">
+              <button id="mp-leave-btn" class="secondary-button mc-del-btn" type="button">
+                🔌 Disconnect / Leave Room
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Multiplayer Chat & Quick Callouts Drawer -->
+      <aside id="mp-chat-drawer" class="mp-chat-drawer" aria-label="Multiplayer chat" hidden>
+        <div class="mp-chat-header">
+          <span>💬 Island Chat</span>
+          <button id="mp-chat-close" class="mp-chat-close" type="button" aria-label="Close chat">✕</button>
+        </div>
+        <div id="mp-chat-log" class="mp-chat-log" aria-live="polite"></div>
+        <div class="mp-quick-pills" id="mp-quick-pills">
+          <button type="button" class="mp-quick-btn" data-chat="🪵 Need Wood!">🪵 Wood</button>
+          <button type="button" class="mp-quick-btn" data-chat="🧟 Zombies incoming!">🧟 Zombies!</button>
+          <button type="button" class="mp-quick-btn" data-chat="🌾 Harvest ready!">🌾 Ripe</button>
+          <button type="button" class="mp-quick-btn" data-chat="👍 Nice shot!">👍 Nice!</button>
+        </div>
+        <form id="mp-chat-form" class="mp-chat-form">
+          <input
+            id="mp-chat-input"
+            class="save-label-input mp-chat-input"
+            type="text"
+            maxlength="90"
+            placeholder="Type message..."
+          />
+          <button type="submit" class="primary-button mp-chat-send">Send</button>
+        </form>
+      </aside>
 
       <!-- Portrait Mobile Rotate-to-Horizontal Prompt -->
       <div id="portrait-rotate-prompt" class="rotate-overlay" role="dialog" aria-modal="true" aria-labelledby="rotate-title">

@@ -7,6 +7,9 @@ import { GAME_SETTINGS } from '../src/config/settings.js';
 import { InputManager } from '../src/core/InputManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from '../src/core/SaveSystem.js';
 import { SettingsManager } from '../src/core/SettingsManager.js';
+import { WeaponSystem } from '../src/core/WeaponSystem.js';
+import { NetworkManager } from '../src/multiplayer/NetworkManager.js';
+import { RemotePlayer } from '../src/multiplayer/RemotePlayer.js';
 import { FarmStorage } from '../src/entities/FarmStorage.js';
 import { Inventory } from '../src/entities/Inventory.js';
 import { MarketSystem } from '../src/entities/MarketSystem.js';
@@ -594,7 +597,156 @@ smReloaded.resetAll();
 assert.equal(smReloaded.data.graphics.quality, 'high');
 assert.equal(smReloaded.data.sensitivity.preset, 'medium');
 
-console.log('ALL 12 TASK VERIFICATIONS PASSED:', {
+// 13. Multiplayer Sync (Room Host/Join via BroadcastChannel, sharedWorldOnly snapshot, RemotePlayer PvP hitboxes, Zombie puppet sync)
+const prevBC = globalThis.BroadcastChannel;
+const prevDoc = globalThis.document;
+const bcChannels = new Map();
+class FakeBroadcastChannel {
+  constructor(name) {
+    this.name = name;
+    this.onmessage = null;
+    if (!bcChannels.has(name)) bcChannels.set(name, new Set());
+    bcChannels.get(name).add(this);
+  }
+  postMessage(data) {
+    const subs = bcChannels.get(this.name);
+    if (!subs) return;
+    for (const ch of subs) {
+      if (ch !== this && typeof ch.onmessage === 'function') {
+        ch.onmessage({ data });
+      }
+    }
+  }
+  close() {
+    bcChannels.get(this.name)?.delete(this);
+  }
+}
+globalThis.BroadcastChannel = FakeBroadcastChannel;
+globalThis.document = {
+  createElement: () => ({
+    width: 256,
+    height: 72,
+    getContext: () => ({
+      clearRect: () => {},
+      beginPath: () => {},
+      roundRect: () => {},
+      fill: () => {},
+      stroke: () => {},
+      fillRect: () => {},
+      fillText: () => {},
+    }),
+  }),
+};
+
+try {
+  let hostJoinedPeer = null;
+  let clientWelcome = null;
+  let clientChat = null;
+
+  const hostNet = new NetworkManager({
+    onPeerJoined: (p) => {
+      hostJoinedPeer = p;
+      hostNet.sendToPeer(p.peerId, {
+        kind: 'welcome',
+        hostName: hostNet.localName,
+        hostColor: hostNet.localColor,
+        friendlyFire: true,
+        players: [{ peerId: hostNet.localPeerId, name: hostNet.localName, isHost: true }],
+        snapshot: exportedJson,
+      });
+    },
+  });
+
+  const clientNet = new NetworkManager({
+    onWelcome: (msg) => { clientWelcome = msg; },
+    onPacket: (msg) => {
+      if (msg.kind === 'chat') clientChat = msg;
+    },
+  });
+
+  const roomCode = hostNet.hostRoom({ code: 'WLT999', name: 'HostRohan' });
+  assert.equal(roomCode, 'WLT999');
+  clientNet.joinRoom({ code: roomCode, name: 'PlayerTwo' });
+
+  assert.ok(hostJoinedPeer, 'Host should receive peer join over BroadcastChannel');
+  assert.ok(clientWelcome, 'Client should receive welcome + world snapshot over BroadcastChannel');
+  assert.equal(clientWelcome.friendlyFire, true);
+
+  hostNet.broadcast({ kind: 'chat', sender: 'HostRohan', text: 'Ready to farm!' });
+  assert.equal(clientChat?.text, 'Ready to farm!', 'Host chat broadcast should reach Client');
+
+  // Verify sharedWorldOnly preserves Client's personal bag, coins, and HP while syncing Host's world/fences/storage
+  const mpClientInv = new Inventory();
+  mpClientInv.addItem('pistol', 1);
+  const mpClientPlayer = new Player();
+  mpClientPlayer.health = 88;
+  const mpClientZombies = new ZombieManager(new THREE.Scene(), { createInstance: () => ({ model: null, animations: [] }) });
+  const mpClientWorld = new World(new THREE.Scene());
+  const mpClientFarm = new FarmSystem(new THREE.Scene());
+  const mpClientStorage = new FarmStorage(200);
+  const mpClientTarget = {
+    coins: 420,
+    worldClockMinutes: 480,
+    driveSeconds: 0,
+    elapsed: 0,
+    drivingMode: null,
+    moveYaw: 0,
+    engine: { scene: new THREE.Scene() },
+    player: mpClientPlayer,
+    inventory: mpClientInv,
+    weapons: { weaponStates: { rifle: { mag: 30, mode: 'AUTO' }, pistol: { mag: 15, mode: 'SINGLE' }, tank: { mag: 1, mode: 'HE' } } },
+    storage: mpClientStorage,
+    market: new MarketSystem(),
+    tractor: new Tractor(),
+    vehicle: new Vehicle(),
+    tank: new Tank(),
+    equipments: [new FarmEquipment('plow', 'Tractor Plow', -3.5, 7.5, 0)],
+    sandCollectors: [],
+    farm: mpClientFarm,
+    world: mpClientWorld,
+    zombies: mpClientZombies,
+  };
+  saveSys.applyPayload(mpClientTarget, exportedJson, { sharedWorldOnly: true });
+  assert.equal(mpClientTarget.coins, 420, 'sharedWorldOnly should preserve client personal coins');
+  assert.equal(mpClientPlayer.health, 88, 'sharedWorldOnly should preserve client personal HP');
+  assert.equal(mpClientInv.getItemCount('pistol'), 1, 'sharedWorldOnly should preserve client personal bag');
+  assert.equal(mpClientWorld.fences.length, 1, 'sharedWorldOnly should sync Host world fences');
+  assert.equal(mpClientStorage.getCount('crop'), 25, 'sharedWorldOnly should sync shared Grain Silo');
+
+  // RemotePlayer proxy & PvP hitboxes + Zombie puppet sync
+  const mpScene = new THREE.Scene();
+  const rp = new RemotePlayer(mpScene, { peerId: 'peer-2', name: 'Teammate', isHost: false });
+  rp.applyNetworkState({ x: 4, y: 0, z: -6, yaw: 0.5, health: 90, maxHealth: 100 });
+  rp.setFriendlyFire(true);
+  rp.update(0.1, true);
+  assert.equal(rp.mesh.position.x, 4, 'RemotePlayer should snap in reducedMotion / interpolate smoothly');
+  assert.equal(rp.hitMeshes.length, 2, 'RemotePlayer should expose body & head hitboxes for PvP');
+  assert.equal(rp.hitMeshes[1].userData.remotePlayerPeerId, 'peer-2');
+  assert.equal(rp.hitMeshes[1].userData.isHead, true);
+
+  // ZombieManager live export + client puppet sync
+  const hostZm = new ZombieManager(new THREE.Scene(), { createInstance: () => ({ model: null, animations: [] }) });
+  const hz = new Zombie(6, 6, null, [], 0, 'normal', hostZm.nextNetId++);
+  hostZm.scene.add(hz.mesh);
+  hostZm.zombies.push(hz);
+  hostZm.kills = 7;
+  const liveZState = hostZm.exportLiveState();
+  mpClientZombies.syncFromNetwork(liveZState, null, true, 0.016);
+  assert.equal(mpClientZombies.kills, 7);
+  assert.equal(mpClientZombies.zombies.length, 1, 'Client ZombieManager should mirror Host active zombies');
+  assert.equal(mpClientZombies.zombies[0].netId, hz.netId);
+
+  rp.dispose();
+  hostNet.disconnect({ silent: true });
+  clientNet.disconnect({ silent: true });
+} finally {
+  if (prevBC === undefined) delete globalThis.BroadcastChannel;
+  else globalThis.BroadcastChannel = prevBC;
+  if (prevDoc === undefined) delete globalThis.document;
+  else globalThis.document = prevDoc;
+}
+
+console.log('ALL 13 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,
   islandExpandedDelta: +(rAfter - rBefore).toFixed(2),
   farmStatsAfterHarvest: farm.getStats(),

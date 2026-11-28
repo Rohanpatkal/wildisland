@@ -84,11 +84,14 @@ export class ResourceNode {
   }
 }
 
+let nextDropUid = 1;
+
 /**
  * Ground pickup for Wood, Stone, Gold, or Coins.
  */
 export class ResourceDrop {
-  constructor(itemId, count, x, y, z) {
+  constructor(itemId, count, x, y, z, uid = null) {
+    this.uid = uid || `d${nextDropUid++}`;
     this.itemId = itemId;
     this.count = count;
     this.baseY = y + 0.42;
