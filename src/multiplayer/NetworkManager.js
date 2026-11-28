@@ -285,7 +285,7 @@ export class NetworkManager {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room: this.roomCode, packet }),
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   _connectViaPeerJs(roomCode) {
@@ -297,371 +297,420 @@ export class NetworkManager {
       });
       this.peer = peer;
 
+      let iceChecked = false;
+      let helloRetry = null;
+
+      const cleanupTimers = () => {
+        clearTimeout(failTimeout);
+        if (helloRetry) {
+          clearInterval(helloRetry);
+          helloRetry = null;
+        }
+      };
+
       const failTimeout = setTimeout(() => {
+        cleanupTimers();
         if (this.mode === 'client' && this.status !== 'connected') {
           this._setStatus(
             'error',
-            `Could not reach Room ${roomCode}. Check Host is online & code matches.`
+            iceChecked
+              ? `Found Room ${roomCode}, but P2P was blocked (NAT/Firewall/Brave Shields). Try Wi-Fi LAN URL or disable Shields.`
+              : `Could not reach Room ${roomCode}. Check Host is online & code matches.`
           );
         }
-      }, 16000);
+    }, 15000);
 
-      peer.on('open', () => {
-        if (this.mode !== 'client' || this.status === 'connected') {
-          clearTimeout(failTimeout);
+    peer.on('open', () => {
+      if (this.mode !== 'client' || this.status === 'connected') {
+        cleanupTimers();
+        return;
+      }
+      this._setStatus('connecting', `Looking up Room ${roomCode} online...`);
+      const conn = peer.connect(`${ROOM_PREFIX}${roomCode}`, {
+        reliable: true,
+        serialization: 'json',
+      });
+
+      // Monitor WebRTC ICE progress so user sees if Host was found vs NAT-blocked
+      const pcWatch = setInterval(() => {
+        if (this.status === 'connected' || this.mode !== 'client' || conn.open) {
+          clearInterval(pcWatch);
           return;
         }
-        this._setStatus('connecting', `Handshaking with Room ${roomCode}...`);
-        const conn = peer.connect(`${ROOM_PREFIX}${roomCode}`, {
-          reliable: true,
-          serialization: 'json',
-        });
+        const iceState = conn.peerConnection?.iceConnectionState;
+        if (iceState === 'checking' || iceState === 'connected' || iceState === 'completed') {
+          iceChecked = true;
+          this._setStatus('connecting', `Found Room ${roomCode}! Establishing P2P link...`);
+        } else if (iceState === 'failed') {
+          clearInterval(pcWatch);
+          cleanupTimers();
+          this._setStatus(
+            'error',
+            `Found Room ${roomCode}, but direct P2P blocked by Firewall/NAT/Brave. Try same Wi-Fi LAN URL.`
+          );
+        }
+      }, 300);
 
-        conn.on('open', () => {
-          if (this.mode !== 'client' || this.status === 'connected') {
-            clearTimeout(failTimeout);
-            conn.close();
-            return;
-          }
+      const sendHello = () => {
+        if (this.mode !== 'client' || this.status === 'connected' || !conn.open) return;
+        try {
           conn.send({
             kind: 'hello',
             from: this.localPeerId,
             name: this.localName,
             color: this.localColor,
           });
-        });
-
-        conn.on('data', (msg) => {
-          if (!msg || typeof msg !== 'object') return;
-          if (msg.kind === 'welcome') {
-            clearTimeout(failTimeout);
-            this.hostPeerId = msg.from;
-            this.peers.set(msg.from, {
-              peerId: msg.from,
-              name: msg.hostName || 'Host',
-              color: msg.hostColor || '#38bdf8',
-              transport: 'rtc',
-              conn,
-              queue: [],
-              isHost: true,
-            });
-            this._lastSeen.set(msg.from, performance.now());
-            this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${roomCode})`);
-            this.onWelcome?.(msg);
-          } else {
-            this._lastSeen.set(msg.from || this.hostPeerId, performance.now());
-            this.onPacket?.(msg);
-          }
-        });
-
-        conn.on('close', () => {
-          clearTimeout(failTimeout);
-          if (this.mode === 'client') {
-            this._setStatus('error', 'Host closed the multiplayer room.');
-            this.onPeerLeft?.(this.hostPeerId, 'Host disconnected');
-          }
-        });
-
-        conn.on('error', () => {
-          clearTimeout(failTimeout);
-          if (this.mode === 'client' && this.status !== 'connected') {
-            this._setStatus('error', `WebRTC blocked or failed for Room ${roomCode}.`);
-          }
-        });
-      });
-
-      peer.on('error', (err) => {
-        clearTimeout(failTimeout);
-        if (this.mode === 'client' && this.status !== 'connected') {
-          const reason =
-            err?.type === 'peer-unavailable'
-              ? `Room ${roomCode} not found — make sure Host sees "Online Room Ready".`
-              : `Room ${roomCode} unreachable (${err?.type || 'network error'}).`;
-          this._setStatus('error', reason);
-        }
-      });
-    } catch {
-      if (this.status !== 'connected') {
-        this._setStatus('error', 'WebRTC connection unavailable.');
-      }
-    }
-  }
-
-  _bindRtcHostConnection(conn) {
-    let peerId = null;
-    const queue = [];
-
-    const flush = () => {
-      if (!conn.open) return;
-      while (queue.length > 0) {
-        const pkt = queue.shift();
-        try {
-          conn.send(pkt);
         } catch {
-          break;
+          // ignore transient send error
         }
-      }
-    };
+      };
 
-    conn.on('open', flush);
+      conn.on('open', () => {
+        clearInterval(pcWatch);
+        if (this.mode !== 'client' || this.status === 'connected') {
+          cleanupTimers();
+          conn.close();
+          return;
+        }
+        this._setStatus('connecting', `Connected to Host! Loading island...`);
+        sendHello();
+        helloRetry = setInterval(sendHello, 1200);
+      });
 
-    conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.kind === 'hello' && msg.from) {
-        peerId = msg.from;
-        this.peers.set(peerId, {
-          peerId,
-          name: msg.name || 'Player',
-          color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
-          transport: 'rtc',
-          conn,
-          queue,
-          isHost: false,
-        });
-        this._lastSeen.set(peerId, performance.now());
-        this.onStatusChange?.(this.getSummary());
-        this.onPeerJoined?.(this.peers.get(peerId));
-      } else if (msg.from) {
-        this._lastSeen.set(msg.from, performance.now());
-        this._relayFromHost(msg, { excludePeerId: msg.from });
-        this.onPacket?.(msg);
-      }
-    });
-
-    conn.on('close', () => {
-      if (peerId && this.peers.has(peerId)) {
-        const gone = this.peers.get(peerId);
-        this.peers.delete(peerId);
-        this._lastSeen.delete(peerId);
-        this.onStatusChange?.(this.getSummary());
-        this.onPeerLeft?.(peerId, `${gone.name} left`);
-      }
-    });
-  }
-
-  _openBroadcastChannel(roomCode) {
-    if (typeof BroadcastChannel === 'undefined') return;
-    this.bc = new BroadcastChannel(`wildland-mp-${roomCode}`);
-    this.bc.onmessage = (event) => {
-      this._handleRelayMessage(event.data, 'bc');
-    };
-  }
-
-  _handleRelayMessage(msg, transport) {
-    if (!msg || typeof msg !== 'object' || msg.from === this.localPeerId) return;
-    if (msg.to && msg.to !== this.localPeerId) return;
-
-    if (this.mode === 'host') {
-      if (msg.kind === 'hello' && msg.from) {
-        if (!this.peers.has(msg.from)) {
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.kind === 'welcome') {
+          clearInterval(pcWatch);
+          cleanupTimers();
+          this.hostPeerId = msg.from;
           this.peers.set(msg.from, {
             peerId: msg.from,
-            name: msg.name || 'Player',
-            color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
-            transport,
-            isHost: false,
+            name: msg.hostName || 'Host',
+            color: msg.hostColor || '#38bdf8',
+            transport: 'rtc',
+            conn,
+            queue: [],
+            isHost: true,
           });
           this._lastSeen.set(msg.from, performance.now());
-          this.onStatusChange?.(this.getSummary());
-          this.onPeerJoined?.(this.peers.get(msg.from));
+          this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${roomCode})`);
+          this.onWelcome?.(msg);
+        } else {
+          this._lastSeen.set(msg.from || this.hostPeerId, performance.now());
+          this.onPacket?.(msg);
         }
-      } else if (msg.kind === 'bye' && msg.from) {
-        this._handlePeerBye(msg.from);
-      } else if (msg.kind === 'ping' && msg.from) {
-        this._lastSeen.set(msg.from, performance.now());
-      } else if (msg.from) {
-        this._lastSeen.set(msg.from, performance.now());
-        this._relayFromHost(msg, {
-          excludePeerId: msg.from,
-          excludeBc: transport === 'bc',
-          excludeLan: transport === 'lan',
-        });
-        this.onPacket?.(msg);
+      });
+
+      conn.on('close', () => {
+        clearInterval(pcWatch);
+        cleanupTimers();
+        if (this.mode === 'client') {
+          this._setStatus('error', 'Host closed the multiplayer room.');
+          this.onPeerLeft?.(this.hostPeerId, 'Host disconnected');
+        }
+      });
+
+      conn.on('error', () => {
+        clearInterval(pcWatch);
+        cleanupTimers();
+        if (this.mode === 'client' && this.status !== 'connected') {
+          this._setStatus('error', `WebRTC blocked or failed for Room ${roomCode}.`);
+        }
+      });
+    });
+
+    peer.on('error', (err) => {
+      cleanupTimers();
+      if (this.mode === 'client' && this.status !== 'connected') {
+        const reason =
+          err?.type === 'peer-unavailable'
+            ? `Room ${roomCode} not found — make sure Host sees "Online Room Ready".`
+            : `Room ${roomCode} unreachable (${err?.type || 'network error'}).`;
+        this._setStatus('error', reason);
       }
-    } else if (this.mode === 'client') {
-      if (msg.kind === 'welcome' && msg.from) {
-        if (this.status === 'connected' && this.hostPeerId === msg.from) return;
-        this.hostPeerId = msg.from;
+    });
+  } catch {
+    if (this.status !== 'connected') {
+      this._setStatus('error', 'WebRTC connection unavailable.');
+    }
+  }
+  }
+
+_bindRtcHostConnection(conn) {
+  let peerId = null;
+  const queue = [];
+
+  const flush = () => {
+    if (!conn.open) return;
+    while (queue.length > 0) {
+      const pkt = queue.shift();
+      try {
+        conn.send(pkt);
+      } catch {
+        break;
+      }
+    }
+  };
+
+  conn.on('open', flush);
+
+  conn.on('data', (msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.kind === 'hello' && msg.from) {
+      peerId = msg.from;
+      this.peers.set(peerId, {
+        peerId,
+        name: msg.name || 'Player',
+        color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
+        transport: 'rtc',
+        conn,
+        queue,
+        isHost: false,
+      });
+      this._lastSeen.set(peerId, performance.now());
+      this.onStatusChange?.(this.getSummary());
+      this.onPeerJoined?.(this.peers.get(peerId));
+    } else if (msg.from) {
+      this._lastSeen.set(msg.from, performance.now());
+      this._relayFromHost(msg, { excludePeerId: msg.from });
+      this.onPacket?.(msg);
+    }
+  });
+
+  conn.on('close', () => {
+    if (peerId && this.peers.has(peerId)) {
+      const gone = this.peers.get(peerId);
+      this.peers.delete(peerId);
+      this._lastSeen.delete(peerId);
+      this.onStatusChange?.(this.getSummary());
+      this.onPeerLeft?.(peerId, `${gone.name} left`);
+    }
+  });
+}
+
+_openBroadcastChannel(roomCode) {
+  if (typeof BroadcastChannel === 'undefined') return;
+  this.bc = new BroadcastChannel(`wildland-mp-${roomCode}`);
+  this.bc.onmessage = (event) => {
+    this._handleRelayMessage(event.data, 'bc');
+  };
+}
+
+_handleRelayMessage(msg, transport) {
+  if (!msg || typeof msg !== 'object' || msg.from === this.localPeerId) return;
+  if (msg.to && msg.to !== this.localPeerId) return;
+
+  if (this.mode === 'host') {
+    if (msg.kind === 'hello' && msg.from) {
+      if (!this.peers.has(msg.from)) {
         this.peers.set(msg.from, {
           peerId: msg.from,
-          name: msg.hostName || 'Host',
-          color: msg.hostColor || '#38bdf8',
+          name: msg.name || 'Player',
+          color: msg.color || PLAYER_COLORS[this.peers.size % PLAYER_COLORS.length],
           transport,
-          isHost: true,
+          isHost: false,
         });
         this._lastSeen.set(msg.from, performance.now());
-        this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${this.roomCode})`);
-        this.onWelcome?.(msg);
-      } else if (msg.kind === 'bye' && msg.from === this.hostPeerId) {
-        this._setStatus('error', 'Host closed the multiplayer room.');
-        this.onPeerLeft?.(msg.from, 'Host disconnected');
-      } else if (msg.kind === 'ping' && msg.from) {
-        this._lastSeen.set(msg.from, performance.now());
-      } else {
-        if (msg.from) this._lastSeen.set(msg.from, performance.now());
-        this.onPacket?.(msg);
+        this.onStatusChange?.(this.getSummary());
+        this.onPeerJoined?.(this.peers.get(msg.from));
       }
+    } else if (msg.kind === 'bye' && msg.from) {
+      this._handlePeerBye(msg.from);
+    } else if (msg.kind === 'ping' && msg.from) {
+      this._lastSeen.set(msg.from, performance.now());
+    } else if (msg.from) {
+      this._lastSeen.set(msg.from, performance.now());
+      this._relayFromHost(msg, {
+        excludePeerId: msg.from,
+        excludeBc: transport === 'bc',
+        excludeLan: transport === 'lan',
+      });
+      this.onPacket?.(msg);
+    }
+  } else if (this.mode === 'client') {
+    if (msg.kind === 'welcome' && msg.from) {
+      if (this.status === 'connected' && this.hostPeerId === msg.from) return;
+      this.hostPeerId = msg.from;
+      this.peers.set(msg.from, {
+        peerId: msg.from,
+        name: msg.hostName || 'Host',
+        color: msg.hostColor || '#38bdf8',
+        transport,
+        isHost: true,
+      });
+      this._lastSeen.set(msg.from, performance.now());
+      this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${this.roomCode})`);
+      this.onWelcome?.(msg);
+    } else if (msg.kind === 'bye' && msg.from === this.hostPeerId) {
+      this._setStatus('error', 'Host closed the multiplayer room.');
+      this.onPeerLeft?.(msg.from, 'Host disconnected');
+    } else if (msg.kind === 'ping' && msg.from) {
+      this._lastSeen.set(msg.from, performance.now());
+    } else {
+      if (msg.from) this._lastSeen.set(msg.from, performance.now());
+      this.onPacket?.(msg);
     }
   }
+}
 
-  _handlePeerBye(peerId) {
-    const gone = this.peers.get(peerId);
-    if (!gone) return;
-    this.peers.delete(peerId);
-    this._lastSeen.delete(peerId);
-    this.onStatusChange?.(this.getSummary());
-    this.onPeerLeft?.(peerId, `${gone.name} left`);
+_handlePeerBye(peerId) {
+  const gone = this.peers.get(peerId);
+  if (!gone) return;
+  this.peers.delete(peerId);
+  this._lastSeen.delete(peerId);
+  this.onStatusChange?.(this.getSummary());
+  this.onPeerLeft?.(peerId, `${gone.name} left`);
+}
+
+_sendBc(payload) {
+  try {
+    this.bc?.postMessage(payload);
+  } catch {
+    // Ignore closed channel
   }
+}
 
-  _sendBc(payload) {
-    try {
-      this.bc?.postMessage(payload);
-    } catch {
-      // Ignore closed channel
-    }
-  }
-
-  _relayFromHost(msg, { excludePeerId = null, excludeBc = false, excludeLan = false } = {}) {
-    let sentBc = false;
-    let sentLan = false;
-    for (const p of this.peers.values()) {
-      if (p.peerId === excludePeerId) continue;
-      if (p.transport === 'rtc') {
-        if (p.conn?.open) {
-          p.conn.send(msg);
-        } else if (p.queue) {
-          p.queue.push(msg);
-        }
-      } else if (p.transport === 'bc' && !excludeBc && !sentBc) {
-        sentBc = true;
-        this._sendBc(msg);
-      } else if (p.transport === 'lan' && !excludeLan && !sentLan) {
-        sentLan = true;
-        this._sendLan(msg);
+_relayFromHost(msg, { excludePeerId = null, excludeBc = false, excludeLan = false } = {}) {
+  let sentBc = false;
+  let sentLan = false;
+  for (const p of this.peers.values()) {
+    if (p.peerId === excludePeerId) continue;
+    if (p.transport === 'rtc') {
+      if (p.conn?.open) {
+        p.conn.send(msg);
+      } else if (p.queue) {
+        p.queue.push(msg);
       }
+    } else if (p.transport === 'bc' && !excludeBc && !sentBc) {
+      sentBc = true;
+      this._sendBc(msg);
+    } else if (p.transport === 'lan' && !excludeLan && !sentLan) {
+      sentLan = true;
+      this._sendLan(msg);
     }
   }
+}
 
-  sendToPeer(targetPeerId, payload) {
-    const peer = this.peers.get(targetPeerId);
-    if (!peer) return;
-    const packet = { ...payload, from: this.localPeerId };
-    if (peer.transport === 'rtc') {
-      if (peer.conn?.open) {
-        peer.conn.send(packet);
-      } else if (peer.queue) {
-        // Queue critical packets like 'welcome' until DataChannel finishes opening!
-        peer.queue.push(packet);
-      }
-    } else if (peer.transport === 'bc') {
-      this._sendBc({ ...packet, to: targetPeerId });
-    } else if (peer.transport === 'lan') {
-      this._sendLan({ ...packet, to: targetPeerId });
+sendToPeer(targetPeerId, payload) {
+  const peer = this.peers.get(targetPeerId);
+  if (!peer) return;
+  const packet = { ...payload, from: this.localPeerId };
+  if (peer.transport === 'rtc') {
+    if (peer.conn?.open) {
+      peer.conn.send(packet);
+    } else if (peer.queue) {
+      // Queue critical packets like 'welcome' until DataChannel finishes opening!
+      peer.queue.push(packet);
     }
+  } else if (peer.transport === 'bc') {
+    this._sendBc({ ...packet, to: targetPeerId });
+  } else if (peer.transport === 'lan') {
+    this._sendLan({ ...packet, to: targetPeerId });
   }
+}
 
-  sendToHost(payload) {
-    if (this.mode !== 'client' || !this.hostPeerId) return;
-    this.sendToPeer(this.hostPeerId, payload);
+sendToHost(payload) {
+  if (this.mode !== 'client' || !this.hostPeerId) return;
+  this.sendToPeer(this.hostPeerId, payload);
+}
+
+broadcast(payload, { excludePeerId = null } = {}) {
+  if (this.mode === 'solo') return;
+  const packet = { ...payload, from: this.localPeerId };
+  if (this.mode === 'client') {
+    this.sendToHost(packet);
+    return;
   }
+  this._relayFromHost(packet, { excludePeerId });
+}
 
-  broadcast(payload, { excludePeerId = null } = {}) {
+_startHeartbeat() {
+  this._stopHeartbeat();
+  this._heartbeatTimer = setInterval(() => {
     if (this.mode === 'solo') return;
-    const packet = { ...payload, from: this.localPeerId };
-    if (this.mode === 'client') {
-      this.sendToHost(packet);
-      return;
-    }
-    this._relayFromHost(packet, { excludePeerId });
-  }
-
-  _startHeartbeat() {
-    this._stopHeartbeat();
-    this._heartbeatTimer = setInterval(() => {
-      if (this.mode === 'solo') return;
-      this.broadcast({ kind: 'ping' });
-      const now = performance.now();
-      for (const [peerId, p] of this.peers.entries()) {
-        if (p.transport === 'bc' || p.transport === 'lan') {
-          const last = this._lastSeen.get(peerId) || now;
-          if (now - last > 12000) {
-            if (this.mode === 'client' && peerId === this.hostPeerId) {
-              this._setStatus('error', 'Host connection timed out.');
-              this.onPeerLeft?.(peerId, 'Host timed out');
-            } else {
-              this._handlePeerBye(peerId);
-            }
+    this.broadcast({ kind: 'ping' });
+    const now = performance.now();
+    for (const [peerId, p] of this.peers.entries()) {
+      if (p.transport === 'bc' || p.transport === 'lan') {
+        const last = this._lastSeen.get(peerId) || now;
+        if (now - last > 12000) {
+          if (this.mode === 'client' && peerId === this.hostPeerId) {
+            this._setStatus('error', 'Host connection timed out.');
+            this.onPeerLeft?.(peerId, 'Host timed out');
+          } else {
+            this._handlePeerBye(peerId);
           }
         }
       }
-    }, 2500);
+    }
+  }, 2500);
+}
+
+_stopHeartbeat() {
+  if (this._heartbeatTimer) {
+    clearInterval(this._heartbeatTimer);
+    this._heartbeatTimer = null;
+  }
+}
+
+disconnect({ silent = false } = {}) {
+  if (this._joinTimer) {
+    clearTimeout(this._joinTimer);
+    this._joinTimer = null;
+  }
+  this._stopHeartbeat();
+
+  if (this.mode !== 'solo') {
+    const bye = { kind: 'bye', from: this.localPeerId };
+    this._sendBc(bye);
+    if (this.lanAvailable) this._sendLan(bye);
   }
 
-  _stopHeartbeat() {
-    if (this._heartbeatTimer) {
-      clearInterval(this._heartbeatTimer);
-      this._heartbeatTimer = null;
-    }
-  }
-
-  disconnect({ silent = false } = {}) {
-    if (this._joinTimer) {
-      clearTimeout(this._joinTimer);
-      this._joinTimer = null;
-    }
-    this._stopHeartbeat();
-
-    if (this.mode !== 'solo') {
-      const bye = { kind: 'bye', from: this.localPeerId };
-      this._sendBc(bye);
-      if (this.lanAvailable) this._sendLan(bye);
-    }
-
-    for (const p of this.peers.values()) {
-      if (p.transport === 'rtc' && p.conn?.open) {
-        try {
-          p.conn.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.peers.clear();
-    this._lastSeen.clear();
-
-    if (this.bc) {
+  for (const p of this.peers.values()) {
+    if (p.transport === 'rtc' && p.conn?.open) {
       try {
-        this.bc.close();
+        p.conn.close();
       } catch {
         // ignore
       }
-      this.bc = null;
-    }
-
-    if (this.lanEs) {
-      try {
-        this.lanEs.close();
-      } catch {
-        // ignore
-      }
-      this.lanEs = null;
-    }
-    this.lanAvailable = false;
-
-    if (this.peer) {
-      try {
-        this.peer.destroy();
-      } catch {
-        // ignore
-      }
-      this.peer = null;
-    }
-
-    this.mode = 'solo';
-    this.roomCode = '';
-    this.hostPeerId = null;
-    if (!silent) {
-      this._setStatus('offline', 'Offline (Solo)');
     }
   }
+  this.peers.clear();
+  this._lastSeen.clear();
+
+  if (this.bc) {
+    try {
+      this.bc.close();
+    } catch {
+      // ignore
+    }
+    this.bc = null;
+  }
+
+  if (this.lanEs) {
+    try {
+      this.lanEs.close();
+    } catch {
+      // ignore
+    }
+    this.lanEs = null;
+  }
+  this.lanAvailable = false;
+
+  if (this.peer) {
+    try {
+      this.peer.destroy();
+    } catch {
+      // ignore
+    }
+    this.peer = null;
+  }
+
+  this.mode = 'solo';
+  this.roomCode = '';
+  this.hostPeerId = null;
+  if (!silent) {
+    this._setStatus('offline', 'Offline (Solo)');
+  }
+}
 }

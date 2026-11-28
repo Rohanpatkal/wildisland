@@ -1317,19 +1317,25 @@ export class HUD {
     if (this.mpCloseBtn) this.mpCloseBtn.hidden = !hasActiveWorld;
     if (open && summary) {
       this.syncMultiplayerState(summary, friendlyFire);
-      if (summary.mode === 'solo') this.mpCodeInput?.focus();
+      const isLive =
+        summary.mode === 'host' || (summary.mode === 'client' && summary.status === 'connected');
+      if (!isLive) this.mpCodeInput?.focus();
       else this.mpCopyLinkBtn?.focus();
     }
   }
 
   syncMultiplayerState(summary, friendlyFire = false) {
     if (!summary) return;
-    const isLive = summary.mode !== 'solo';
+    const isLive =
+      summary.mode === 'host' || (summary.mode === 'client' && summary.status === 'connected');
     if (this.mpNameInput && document.activeElement !== this.mpNameInput) {
       this.mpNameInput.value = summary.localName || 'Farmer';
     }
     if (this.mpStatusPillEl) {
       this.mpStatusPillEl.textContent = summary.statusText || 'Offline (Solo)';
+      this.mpStatusPillEl.classList.toggle('is-error', summary.status === 'error');
+      this.mpStatusPillEl.classList.toggle('is-connecting', summary.status === 'connecting');
+      this.mpStatusPillEl.classList.toggle('is-ok', summary.status === 'connected');
     }
     if (this.mpLobbySectionEl) this.mpLobbySectionEl.hidden = isLive;
     if (this.mpActiveSectionEl) this.mpActiveSectionEl.hidden = !isLive;

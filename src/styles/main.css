@@ -3061,15 +3061,44 @@ body.is-editing-layout .layout-editable.is-dragging {
   letter-spacing: 0.05em;
 }
 
+.mp-name-field .save-label-input {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
 .mp-status-pill {
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+.mp-status-pill.is-error {
+  border-color: rgba(248, 113, 113, 0.7);
+  background: rgba(153, 27, 27, 0.45);
+  color: #fecaca;
+}
+
+.mp-status-pill.is-connecting {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(133, 77, 14, 0.4);
+  color: #fef08a;
+}
+
+.mp-status-pill.is-ok {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(20, 83, 45, 0.45);
+  color: #bbf7d0;
 }
 
 .mp-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.mp-grid[hidden],
+.mp-active-section[hidden],
+.mp-status-pill[hidden] {
+  display: none;
 }
 
 .mp-card {
