@@ -1,0 +1,28 @@
+
+Audit entire project
+Highest priority
+Understand architecture, dependencies and bugs. No major code changes yet.
+
+
+
+Repair core gameplay
+
+Player, camera, collision, inventory, vehicles and farming.
+
+
+
+Improve gameplay
+
+Missions, progression, rewards, economy and survival loop.
+
+
+
+Improve graphics and animations
+
+Farm environment, tractor effects, crops, weather and lighting.
+
+
+
+Optimize and test
+
+FPS, memory, loading, bugs and complete gameplay testing.

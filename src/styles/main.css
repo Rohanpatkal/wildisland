@@ -53,12 +53,13 @@ body,
 
 .hud {
   position: fixed;
-  top: 16px;
+  top: 14px;
   left: 16px;
   right: 16px;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  gap: 10px;
   pointer-events: none;
   z-index: 10;
 }
@@ -66,7 +67,43 @@ body,
 .hud-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.hud-left {
+  justify-self: start;
+}
+
+.hud-center {
+  justify-self: center;
+}
+
+.hud-right {
+  justify-self: end;
+}
+
+.hud-stats-drawer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-stats-drawer[hidden] {
+  display: none;
+}
+
+.coins-center-pill {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.45);
+  padding: 8px 18px;
+}
+
+.hud-icon-pill {
+  padding: 8px 12px;
+  font-size: 0.92rem;
 }
 
 .hud-accent {
@@ -448,6 +485,17 @@ kbd {
   display: flex;
   gap: 12px;
   margin-top: 20px;
+}
+
+.menu-tools-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.menu-opt-btn {
+  font-size: 0.88rem;
+  padding: 10px 12px;
 }
 
 .primary-button,
@@ -1196,6 +1244,404 @@ kbd {
   }
   .fs-item-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.selected-item-caption[hidden] {
+  display: none;
+}
+
+body.is-driving .bottom-hud .hotbar,
+body.is-driving .bottom-hud .selected-item-caption,
+body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
+  display: none;
+}
+
+/* ===== FS25-Inspired In-Vehicle Dashboard HUD ===== */
+.veh-hud[hidden],
+.veh-controls-card[hidden],
+.veh-alert-pill[hidden] {
+  display: none;
+}
+
+.veh-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.veh-controls-card {
+  position: fixed;
+  top: 60px;
+  left: 16px;
+  width: 215px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(12, 18, 24, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  color: #f1f5f9;
+}
+
+.veh-card-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 3px;
+}
+
+.veh-controls-hint {
+  font-size: 0.68rem;
+  opacity: 0.65;
+}
+
+.veh-controls-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.veh-controls-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.8rem;
+  color: #e2e8f0;
+}
+
+.veh-controls-list kbd {
+  min-width: 44px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.veh-topright-stack {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.veh-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(12, 18, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  font-size: 0.9rem;
+  color: #f8fafc;
+}
+
+.veh-sep {
+  opacity: 0.35;
+}
+
+.veh-coins {
+  color: #a3e635;
+  font-weight: 800;
+}
+
+.veh-equip-card {
+  width: 268px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(12, 18, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+}
+
+.veh-equip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.veh-equip-icon {
+  width: 42px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 1.45rem;
+}
+
+.veh-equip-name {
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.veh-equip-state {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #a3e635;
+}
+
+.veh-equip-state.is-warn {
+  color: #fbbf24;
+}
+
+.veh-equip-state.is-empty {
+  color: #f87171;
+}
+
+.veh-equip-bar {
+  margin: 8px 0;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.veh-equip-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #65a30d, #a3e635);
+  transition: width 120ms linear;
+}
+
+.veh-equip-fill.is-low {
+  background: #ef4444;
+}
+
+.veh-equip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.veh-equip-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.79rem;
+  color: #cbd5e1;
+}
+
+.veh-equip-row strong {
+  color: #ffffff;
+}
+
+.veh-equip-row strong.is-accent {
+  color: #a3e635;
+}
+
+.veh-minimap-card {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(12, 18, 24, 0.86);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(6px);
+}
+
+#veh-minimap {
+  display: block;
+  width: 144px;
+  height: 144px;
+  border-radius: 6px;
+}
+
+.veh-minimap-coords {
+  margin-top: 3px;
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.veh-alerts-strip {
+  position: fixed;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.veh-alert-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(12, 18, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  font-size: 0.76rem;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.veh-alert-pill > div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.veh-alert-pill strong {
+  font-size: 0.78rem;
+}
+
+.veh-alert-pill span:last-child {
+  opacity: 0.85;
+  font-size: 0.72rem;
+}
+
+.veh-alert-pill.is-ok {
+  border-color: rgba(132, 204, 22, 0.5);
+}
+
+.veh-alert-pill.is-warn {
+  border-color: rgba(250, 204, 21, 0.65);
+}
+
+.veh-speedo-card {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  display: grid;
+  grid-template-columns: 146px 26px;
+  grid-template-rows: 146px auto;
+  gap: 4px 8px;
+  padding: 10px 12px 9px;
+  border-radius: 14px;
+  background: rgba(12, 18, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+}
+
+.veh-speedo-main {
+  position: relative;
+  width: 146px;
+  height: 146px;
+}
+
+.veh-speedo-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(135deg);
+}
+
+.speedo-bg-arc,
+.speedo-fill-arc {
+  fill: none;
+  stroke-width: 11;
+  stroke-linecap: butt;
+}
+
+.speedo-bg-arc {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+
+.speedo-fill-arc {
+  stroke: #84cc16;
+  transition: stroke-dashoffset 80ms linear, stroke 120ms ease;
+}
+
+.veh-speedo-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.veh-kph-num {
+  font-size: 2.05rem;
+  font-weight: 900;
+  line-height: 0.95;
+}
+
+.veh-kph-unit {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.72;
+}
+
+.veh-rpm-text {
+  margin-top: 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.veh-hrs-text {
+  margin-top: 1px;
+  font-size: 0.68rem;
+  color: #a3e635;
+}
+
+.veh-gear-rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  padding: 6px 0;
+}
+
+.veh-gear-letter {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.veh-gear-letter.is-active {
+  color: #a3e635;
+  text-shadow: 0 0 8px rgba(163, 230, 53, 0.6);
+}
+
+.veh-speedo-footer {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+.veh-gear-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(132, 204, 22, 0.16);
+  border: 1px solid rgba(132, 204, 22, 0.45);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #bef264;
+}
+
+@media (max-width: 900px) {
+  .veh-controls-card,
+  .veh-minimap-card {
+    display: none;
   }
 }
 

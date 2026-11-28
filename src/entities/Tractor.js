@@ -202,6 +202,35 @@ export class Tractor {
     return this.attachedEquipment ? 'Work Gear' : 'Road Gear';
   }
 
+  getExhaustWorldPosition() {
+    const sideX = Math.cos(this.yaw) * 0.24 - Math.sin(this.yaw) * 0.68;
+    const sideZ = -Math.sin(this.yaw) * 0.24 - Math.cos(this.yaw) * 0.68;
+    return {
+      x: this.mesh.position.x + sideX,
+      y: this.mesh.position.y + 1.98,
+      z: this.mesh.position.z + sideZ,
+    };
+  }
+
+  getTireDustPositions() {
+    const cosY = Math.cos(this.yaw);
+    const sinY = Math.sin(this.yaw);
+    const bx = sinY * 0.72;
+    const bz = cosY * 0.72;
+    return [
+      {
+        x: this.mesh.position.x - cosY * 0.72 + bx,
+        y: this.mesh.position.y + 0.14,
+        z: this.mesh.position.z + sinY * 0.72 + bz,
+      },
+      {
+        x: this.mesh.position.x + cosY * 0.72 + bx,
+        y: this.mesh.position.y + 0.14,
+        z: this.mesh.position.z - sinY * 0.72 + bz,
+      },
+    ];
+  }
+
   getWorkWorldPosition() {
     if (!this.attachedEquipment) {
       return { x: this.mesh.position.x, z: this.mesh.position.z };
@@ -357,11 +386,11 @@ export class Tractor {
 }
 
 /**
- * Hitchable farming implement (plow, seeder, or water pump) with rotating trailer wheels.
+ * Hitchable farming implement (plow, seeder, water pump, or crop trolley) with rotating wheels.
  */
 export class FarmEquipment {
   constructor(type, name, x, z, yaw, model = null) {
-    this.type = type; // 'plow' | 'seeder' | 'pump'
+    this.type = type; // 'plow' | 'seeder' | 'pump' | 'trailer'
     this.name = name;
     this.startX = x;
     this.startZ = z;
@@ -371,19 +400,22 @@ export class FarmEquipment {
     this.yaw = yaw;
     this.attached = false;
     this.owned = true;
-    this.maxSupply = type === 'seeder' || type === 'pump' ? 18 : 0;
-    this.supply = this.maxSupply;
+    this.maxSupply = type === 'seeder' || type === 'pump' ? 18 : type === 'trailer' ? 24 : 0;
+    this.supply = type === 'trailer' ? 0 : this.maxSupply;
     this.wheelSpins = [];
-    this.wheelRadius = type === 'plow' ? 0.15 : 0.22;
+    this.wheelRadius = type === 'plow' ? 0.15 : type === 'trailer' ? 0.24 : 0.22;
 
     this.mesh = model || this._createFallbackMesh(type);
+    this.cropHeap = this.mesh.getObjectByName('TrailerCropHeap') || null;
     this._setupWheelSpins();
+    this._syncCargoVisual();
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
   }
 
   _createFallbackMesh(type) {
-    const color = type === 'plow' ? 0xb91c1c : type === 'seeder' ? 0x16a34a : 0x0284c7;
+    const color =
+      type === 'plow' ? 0xb91c1c : type === 'seeder' ? 0x16a34a : type === 'trailer' ? 0xd97706 : 0x0284c7;
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(1.0, 0.55, 0.9),
       new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
@@ -393,7 +425,14 @@ export class FarmEquipment {
   }
 
   _setupWheelSpins() {
-    const prefix = this.type === 'plow' ? 'PlowWheel' : this.type === 'seeder' ? 'SeederWheel' : 'PumpWheel';
+    const prefix =
+      this.type === 'plow'
+        ? 'PlowWheel'
+        : this.type === 'seeder'
+          ? 'SeederWheel'
+          : this.type === 'trailer'
+            ? 'TrailerWheel'
+            : 'PumpWheel';
     for (const side of ['-1', '1']) {
       const wheel = this.mesh.getObjectByName(`${prefix}_${side}`);
       if (wheel && wheel.parent) {
@@ -406,6 +445,36 @@ export class FarmEquipment {
         this.wheelSpins.push(spin);
       }
     }
+  }
+
+  _syncCargoVisual() {
+    if (!this.cropHeap) return;
+    if (this.supply <= 0) {
+      this.cropHeap.visible = false;
+      return;
+    }
+    this.cropHeap.visible = true;
+    const ratio = Math.min(1, this.supply / Math.max(1, this.maxSupply));
+    this.cropHeap.scale.set(1, 0.2 + ratio * 0.85, 1);
+  }
+
+  loadCargo(amount = 1) {
+    if (this.type !== 'trailer' || amount <= 0) return 0;
+    const space = Math.max(0, this.maxSupply - this.supply);
+    const added = Math.min(space, amount);
+    if (added > 0) {
+      this.supply += added;
+      this._syncCargoVisual();
+    }
+    return added;
+  }
+
+  unloadAllCargo() {
+    if (this.type !== 'trailer') return 0;
+    const qty = this.supply;
+    this.supply = 0;
+    this._syncCargoVisual();
+    return qty;
   }
 
   spinWheels(distanceMoved) {
@@ -437,6 +506,7 @@ export class FarmEquipment {
     if (this.maxSupply <= 0) return true;
     if (this.supply <= 0) return false;
     this.supply = Math.max(0, this.supply - amount);
+    this._syncCargoVisual();
     return true;
   }
 
@@ -444,6 +514,7 @@ export class FarmEquipment {
     if (this.maxSupply <= 0) return false;
     if (this.supply >= this.maxSupply) return false;
     this.supply = this.maxSupply;
+    this._syncCargoVisual();
     return true;
   }
 
@@ -453,7 +524,8 @@ export class FarmEquipment {
       scene.add(this.mesh);
     }
     this.attached = false;
-    this.supply = this.maxSupply;
+    this.supply = this.type === 'trailer' ? 0 : this.maxSupply;
+    this._syncCargoVisual();
     this.x = this.startX;
     this.z = this.startZ;
     this.yaw = this.startYaw;

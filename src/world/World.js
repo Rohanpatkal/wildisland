@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_SETTINGS } from '../config/settings.js';
+import { STORAGE_SPOT } from '../entities/FarmStorage.js';
 import { ResourceDrop, ResourceNode } from '../entities/ResourceNode.js';
 import { createRock, createTree } from './Environment.js';
 import {
@@ -44,15 +45,23 @@ export const STORE_SPOT = {
 };
 
 export const PARKING_SPOT = {
-  x: -20,
-  z: 0,
+  x: -19.5,
+  z: 0.4,
   yaw: -Math.PI / 2,
 };
 
 export const TANK_PARKING_SPOT = {
-  x: -20,
-  z: 6.2,
+  x: -19.5,
+  z: 5.6,
   yaw: -Math.PI / 2,
+};
+
+export const UNIFIED_PARKING = {
+  x: -19.5,
+  z: 3.0,
+  yaw: -Math.PI / 2,
+  width: 11.4,
+  length: 6.4,
 };
 
 export const WATER_POOL_SPOT = {
@@ -279,15 +288,61 @@ export class World {
     shopPad.position.set(STORE_SPOT.counterX, 0.03, STORE_SPOT.counterZ);
     this.scene.add(shopPad);
 
-    this._createParkingBay(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw, 3.8, 5.2, 0xfacc15);
+    // One spacious unified Vehicle Parking Pad for Buggy & Tank
     this._createParkingBay(
-      TANK_PARKING_SPOT.x,
-      TANK_PARKING_SPOT.z,
-      TANK_PARKING_SPOT.yaw,
-      4.6,
-      6.0,
-      0xf97316
+      UNIFIED_PARKING.x,
+      UNIFIED_PARKING.z,
+      UNIFIED_PARKING.yaw,
+      UNIFIED_PARKING.width,
+      UNIFIED_PARKING.length,
+      0xfacc15
     );
+
+    // Farm Grain Silo / Export Storage near the Farm Bay
+    const siloModel = this.assets?.clone('storageSilo');
+    const siloY = this.getFloorY(STORAGE_SPOT.x, STORAGE_SPOT.z);
+    if (siloModel) {
+      siloModel.position.set(STORAGE_SPOT.x, siloY, STORAGE_SPOT.z);
+      siloModel.rotation.y = STORAGE_SPOT.yaw;
+      this.scene.add(siloModel);
+      this._registerObstacleMeshes(siloModel);
+    } else {
+      const box = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 1.0, 2.8, 12),
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.6 })
+      );
+      box.position.set(STORAGE_SPOT.x, siloY + 1.4, STORAGE_SPOT.z);
+      this.scene.add(box);
+    }
+    this.obstacles.push({ x: STORAGE_SPOT.x, z: STORAGE_SPOT.z, radius: 1.75 });
+
+    const siloRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.25, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xeab308,
+        emissiveIntensity: 0.55,
+        side: THREE.DoubleSide,
+      })
+    );
+    siloRing.rotation.x = -Math.PI / 2;
+    siloRing.position.set(STORAGE_SPOT.x + 2.2, siloY + 0.03, STORAGE_SPOT.z);
+    this.scene.add(siloRing);
+
+    // Wooden corner stakes framing the realistic South Farm Meadow
+    const stakeGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6);
+    const stakeMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
+    for (const [sx, sz] of [
+      [-1.0, 4.5],
+      [9.5, 4.5],
+      [-1.0, 14.5],
+      [9.5, 14.5],
+    ]) {
+      const stake = new THREE.Mesh(stakeGeo, stakeMat);
+      stake.position.set(sx, this.getFloorY(sx, sz) + 0.42, sz);
+      stake.castShadow = true;
+      this.scene.add(stake);
+    }
   }
 
   _createParkingBay(x, z, yaw, width, length, stripeColor) {
@@ -316,6 +371,10 @@ export class World {
     backLine.rotation.x = -Math.PI / 2;
     backLine.position.set(0, 0.01, halfL);
 
+    const centerDivider = new THREE.Mesh(new THREE.PlaneGeometry(0.10, length - 0.8), lineMat);
+    centerDivider.rotation.x = -Math.PI / 2;
+    centerDivider.position.set(0, 0.01, 0);
+
     const pVert = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.2), lineMat);
     pVert.rotation.x = -Math.PI / 2;
     pVert.position.set(-0.32, 0.01, 0);
@@ -328,14 +387,15 @@ export class World {
     pSide.rotation.x = -Math.PI / 2;
     pSide.position.set(0.22, 0.01, -0.24);
 
-    parkGroup.add(leftLine, rightLine, backLine, pVert, pTop, pMid, pSide);
+    parkGroup.add(leftLine, rightLine, backLine, centerDivider, pVert, pTop, pMid, pSide);
     this.scene.add(parkGroup);
   }
 
-  isNearStore(pos) {
+  isNearStore(pos, extraRadius = 0) {
+    const r = STORE_SPOT.interactRadius + extraRadius;
     const dx = pos.x - STORE_SPOT.counterX;
     const dz = pos.z - STORE_SPOT.counterZ;
-    return dx * dx + dz * dz <= STORE_SPOT.interactRadius * STORE_SPOT.interactRadius;
+    return dx * dx + dz * dz <= r * r;
   }
 
   _populateWaterPool() {
@@ -387,6 +447,7 @@ export class World {
     const angle = Math.atan2(z, x);
     if (Math.hypot(x, z) > this.getCoastRadiusAt(angle) - 1.2) return false;
     if (Math.hypot(x - -19.2, z) < 9.5) return false;
+    if (Math.hypot(x - STORAGE_SPOT.x, z - STORAGE_SPOT.z) < 2.8) return false;
 
     const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.5);
     const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.5);
@@ -463,6 +524,7 @@ export class World {
         if (child.material) {
           child.material = child.material.clone();
         }
+        child.userData = { ...(child.userData || {}), fenceId: id };
         meshChildren.push(child);
         this.obstacleMeshes.push(child);
       }
@@ -548,6 +610,21 @@ export class World {
       ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444
     );
     return { damaged: true, destroyed: false, health: fence.health };
+  }
+
+  findNearestFence(pos, maxDist = 3.2) {
+    let best = null;
+    let bestDistSq = maxDist * maxDist;
+    for (const f of this.fences) {
+      const dx = f.x - pos.x;
+      const dz = f.z - pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = f;
+      }
+    }
+    return best;
   }
 
   removeNearestFence(pos, maxDist = 4.2) {

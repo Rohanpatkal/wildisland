@@ -159,7 +159,8 @@ export class FarmSystem {
   }
 
   _spawnBurst(x, y, z, color, count, speed) {
-    const mat = new THREE.MeshBasicMaterial({ color });
+    if (this.particles.length > 90) return;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
     for (let i = 0; i < count; i += 1) {
       const p = new THREE.Mesh(this.fxGeo, mat);
       p.position.set(
@@ -175,10 +176,74 @@ export class FarmSystem {
         vx: Math.cos(a) * horiz,
         vy: 1.4 + Math.random() * 1.8,
         vz: Math.sin(a) * horiz,
+        gravity: 7.5,
         life: 0.45 + Math.random() * 0.25,
         maxLife: 0.7,
       });
     }
+  }
+
+  spawnTireDust(x, y, z, color = 0xb89b72) {
+    if (this.particles.length > 90) return;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65 });
+    const p = new THREE.Mesh(this.fxGeo, mat);
+    p.position.set(x + (Math.random() - 0.5) * 0.25, y, z + (Math.random() - 0.5) * 0.25);
+    this.scene.add(p);
+    this.particles.push({
+      mesh: p,
+      vx: (Math.random() - 0.5) * 0.9,
+      vy: 0.65 + Math.random() * 0.6,
+      vz: (Math.random() - 0.5) * 0.9,
+      gravity: 1.4,
+      life: 0.42 + Math.random() * 0.2,
+      maxLife: 0.62,
+    });
+  }
+
+  spawnExhaustSmoke(x, y, z) {
+    if (this.particles.length > 90) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.55 });
+    const p = new THREE.Mesh(this.fxGeo, mat);
+    p.position.set(x, y, z);
+    this.scene.add(p);
+    this.particles.push({
+      mesh: p,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: 1.5 + Math.random() * 0.5,
+      vz: (Math.random() - 0.5) * 0.35,
+      gravity: -0.3,
+      life: 0.55,
+      maxLife: 0.55,
+    });
+  }
+
+  spawnWorkDust(equipmentType, x, y, z) {
+    if (equipmentType === 'plow') {
+      this._spawnBurst(x, y + 0.14, z, 0x7c5332, 3, 1.3);
+    } else if (equipmentType === 'seeder') {
+      this._spawnBurst(x, y + 0.18, z, 0xd4b468, 2, 1.0);
+    } else if (equipmentType === 'pump') {
+      this._spawnBurst(x, y + 0.32, z, 0x7dd3fc, 3, 1.1);
+    }
+  }
+
+  harvestRipeAt(x, z, maxDist = 1.35) {
+    let count = 0;
+    for (const plot of this.plots.values()) {
+      if (plot.stage !== 'ripe') continue;
+      const dx = x - plot.gx;
+      const dz = z - plot.gz;
+      if (dx * dx + dz * dz <= maxDist * maxDist) {
+        plot.stage = 'tilled';
+        plot.growth = 0;
+        plot.details.rotation.z = 0;
+        this._setSoilMaterial(plot, this.tilledMat);
+        plot.details.clear();
+        this._spawnBurst(plot.gx, plot.y + 0.45, plot.gz, 0xfacc15, 9, 2.2);
+        count += 1;
+      }
+    }
+    return count;
   }
 
   setGrowthDuration(seconds) {
@@ -198,11 +263,15 @@ export class FarmSystem {
         this.particles.splice(i, 1);
         continue;
       }
-      pt.vy -= 7.5 * dt;
+      pt.vy -= (pt.gravity ?? 7.5) * dt;
       pt.mesh.position.x += pt.vx * dt;
       pt.mesh.position.y += pt.vy * dt;
       pt.mesh.position.z += pt.vz * dt;
-      pt.mesh.scale.setScalar(Math.max(0.2, pt.life / pt.maxLife));
+      const ratio = Math.max(0.15, pt.life / pt.maxLife);
+      pt.mesh.scale.setScalar(ratio);
+      if (pt.mesh.material?.opacity !== undefined) {
+        pt.mesh.material.opacity = ratio * 0.85;
+      }
     }
 
     for (const plot of this.plots.values()) {

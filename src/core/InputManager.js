@@ -205,6 +205,14 @@ export class InputManager {
     return this.wasPressed('KeyN');
   }
 
+  isControlsTogglePressed() {
+    return this.wasPressed('KeyH');
+  }
+
+  isResourcesTogglePressed() {
+    return this.wasPressed('KeyU');
+  }
+
   isAdminPressed() {
     return this.wasPressed('Backquote') || this.wasPressed('F9');
   }

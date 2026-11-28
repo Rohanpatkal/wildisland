@@ -5,7 +5,9 @@ import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
 import { SoundManager } from './SoundManager.js';
 import { WeaponSystem } from './WeaponSystem.js';
+import { FarmStorage } from '../entities/FarmStorage.js';
 import { Inventory } from '../entities/Inventory.js';
+import { MarketSystem } from '../entities/MarketSystem.js';
 import { Player } from '../entities/Player.js';
 import { SandCollector } from '../entities/SandCollector.js';
 import { SELL_VALUES } from '../entities/ShopCatalog.js';
@@ -28,14 +30,17 @@ export class Game {
     this.inventoryOpen = false;
     this.shopOpen = false;
     this.adminOpen = false;
+    this.storageOpen = false;
     this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor'
     this.input = new InputManager(canvas, {
       canLockPointer: () =>
-        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.player?.dead,
+        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.player?.dead,
     });
     this.assets = new AssetLoader();
     this.sound = new SoundManager();
     this.inventory = new Inventory();
+    this.market = new MarketSystem();
+    this.storage = new FarmStorage(200);
     this.weapons = new WeaponSystem(this.engine.scene, this.sound);
     this.farm = new FarmSystem(this.engine.scene);
     this.zombies = null;
@@ -50,9 +55,12 @@ export class Game {
     this.tuning = { ...GAME_SETTINGS.tuning };
     this.reducedMotion = GAME_SETTINGS.accessibility.reducedMotion;
     this.coins = 150;
+    this.worldClockMinutes = 8 * 60; // Starts 08:00 Day 1
+    this.driveSeconds = 0;
     this.toolCooldown = 0;
     this.placeCooldown = 0;
     this.toolWarnTimer = 0;
+    this.tractorDustTimer = 0;
     this.moveYaw = 0;
     this.freeYawOffset = 0;
     this.freePitchOffset = 0;
@@ -76,9 +84,12 @@ export class Game {
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
       onToggleAdmin: () => this.toggleAdmin(),
+      onToggleStorage: () => this.toggleStorage(),
       onPurchaseItem: (item) => this.purchaseShopItem(item),
       onSellResource: (id) => this.sellResource(id),
       onSellAll: () => this.sellAllResources(),
+      onDepositStorage: (id) => this._depositToStorage(id),
+      onWithdrawStorage: (id) => this._withdrawFromStorage(id),
       onToggleMute: () => {
         this.sound.setMuted(!this.sound.muted);
         return this.sound.muted;
@@ -136,6 +147,7 @@ export class Game {
   async start() {
     await this.assets.loadAll();
     this.hud.setStoreAssets(this.assets);
+    this.hud.setMarket(this.market);
 
     this.world = new World(this.engine.scene, this.assets);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
@@ -168,6 +180,7 @@ export class Game {
       new FarmEquipment('plow', 'Tractor Plow', -3.5, 7.5, Math.PI * 0.5, this.assets.clone('tractorPlow')),
       new FarmEquipment('seeder', 'Seed Drill', -3.5, 10.2, Math.PI * 0.5, this.assets.clone('tractorSeeder')),
       new FarmEquipment('pump', 'Water Sprayer', -3.5, 12.9, Math.PI * 0.5, this.assets.clone('tractorPump')),
+      new FarmEquipment('trailer', 'Crop Trolley', -3.5, 15.6, Math.PI * 0.5, this.assets.clone('tractorTrailer')),
     ];
     for (const eq of this.equipments) {
       eq.mesh.position.y = this.world.getFloorY(eq.x, eq.z);
@@ -207,6 +220,10 @@ export class Game {
   }
 
   togglePause() {
+    if (this.storageOpen) {
+      this.toggleStorage();
+      return;
+    }
     if (this.adminOpen) {
       this.toggleAdmin();
       return;
@@ -228,8 +245,54 @@ export class Game {
     this.hud.setPaused(this.paused);
   }
 
+  toggleStorage() {
+    if (this.paused || this.inventoryOpen || this.shopOpen || this.adminOpen) return;
+    this.storageOpen = !this.storageOpen;
+    if (this.storageOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+    }
+    this.hud.setStorageOpen(this.storageOpen, this.storage, this.inventory);
+  }
+
+  _depositToStorage(id) {
+    let totalMoved = 0;
+    if (id === 'all') {
+      for (const k of ['crop', 'wood', 'stone', 'gold']) {
+        totalMoved += this.storage.depositFromInventory(this.inventory, k);
+      }
+    } else {
+      totalMoved = this.storage.depositFromInventory(this.inventory, id);
+    }
+    if (totalMoved > 0) {
+      this.sound.playPickup(false);
+      this.hud.renderInventory(this.inventory);
+      this.hud.setResources(this.inventory);
+      this.hud.renderStorage(this.storage, this.inventory);
+      this.hud.showBanner(`📥 Stored ${totalMoved} item(s) safely in Farm Silo!`, 1500);
+    }
+  }
+
+  _withdrawFromStorage(id) {
+    const moved = this.storage.withdrawToInventory(this.inventory, id);
+    if (moved > 0) {
+      this.sound.playPickup(false);
+      this.hud.renderInventory(this.inventory);
+      this.hud.setResources(this.inventory);
+      this.hud.renderStorage(this.storage, this.inventory);
+      this.hud.showBanner(`📤 Withdrew ${moved} ${id} into bag!`, 1500);
+    } else if (this.storage.getCount(id) > 0) {
+      this.hud.showBanner('Bag full! Free a slot or load directly into Tractor Crop Trolley.', 1800);
+    }
+  }
+
   toggleAdmin() {
-    if (this.paused || this.inventoryOpen || this.shopOpen) return;
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
     this.adminOpen = !this.adminOpen;
     if (this.adminOpen) {
       this.input.exitPointerLock();
@@ -240,7 +303,7 @@ export class Game {
   }
 
   toggleInventory() {
-    if (this.paused || this.shopOpen || this.adminOpen) return;
+    if (this.paused || this.shopOpen || this.adminOpen || this.storageOpen) return;
     this.inventoryOpen = !this.inventoryOpen;
     if (this.inventoryOpen) {
       this.input.exitPointerLock();
@@ -252,7 +315,7 @@ export class Game {
   }
 
   toggleShop() {
-    if (this.paused || this.inventoryOpen || this.adminOpen) return;
+    if (this.paused || this.inventoryOpen || this.adminOpen || this.storageOpen) return;
     if (!this.shopOpen && (!this.world || !this.world.isNearStore(this.player.mesh.position))) {
       this.hud.showBanner('Walk up to the Supply Store counter (West) to shop!', 1800);
       return;
@@ -274,6 +337,27 @@ export class Game {
   }
 
   _handleInteractG() {
+    if (this.drivingMode === 'tractor') {
+      const eq = this.tractor?.attachedEquipment;
+      if (eq?.type === 'trailer') {
+        if (this.world.isNearStore(this.tractor.mesh.position, 3.2)) {
+          this._sellTractorTrailerCargo();
+          return;
+        }
+        if (this.storage.isNear(this.tractor.mesh.position, 5.2)) {
+          this._refillTractorTool();
+          return;
+        }
+        this.hud.showBanner('Drive Crop Trolley near the West Store to sell or near Silo (G/R) to load!', 2200);
+      }
+      return;
+    }
+
+    if (this.storage.isNear(this.player.mesh.position)) {
+      this.toggleStorage();
+      return;
+    }
+
     const collector = this._findNearSandCollector(this.player.mesh.position);
     if (collector) {
       if (collector.completed) {
@@ -402,7 +486,7 @@ export class Game {
   }
 
   sellResource(id) {
-    const unitPrice = SELL_VALUES[id];
+    const unitPrice = this.market.getPrice(id);
     const count = this.inventory.getItemCount(id);
     if (!unitPrice || count <= 0) return;
 
@@ -413,12 +497,13 @@ export class Game {
     this.hud.renderInventory(this.inventory);
     this.hud.setResources(this.inventory);
     this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-    this.hud.showBanner(`Sold ${count} ${id} for +🪙 ${earned}!`, 1800);
+    this.hud.showBanner(`Sold ${count} ${id} at 🪙 ${unitPrice} each (+🪙 ${earned})!`, 1800);
   }
 
   sellAllResources() {
     let totalEarned = 0;
-    for (const [id, unitPrice] of Object.entries(SELL_VALUES)) {
+    for (const id of Object.keys(SELL_VALUES)) {
+      const unitPrice = this.market.getPrice(id);
       const count = this.inventory.getItemCount(id);
       if (count > 0) {
         this.inventory.consumeItem(id, count);
@@ -431,7 +516,27 @@ export class Game {
     this.hud.renderInventory(this.inventory);
     this.hud.setResources(this.inventory);
     this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-    this.hud.showBanner(`Sold all resources for +🪙 ${totalEarned}!`, 2000);
+    this.hud.showBanner(`Sold all resources at live Market Price (+🪙 ${totalEarned})!`, 2000);
+  }
+
+  _sellTractorTrailerCargo() {
+    const eq = this.tractor?.attachedEquipment;
+    if (!eq || eq.type !== 'trailer') return;
+    if (eq.supply <= 0) {
+      this.hud.showBanner('Crop Trolley is empty! Load Wheat from Silo/Bag (R) or harvest (N).', 2000);
+      return;
+    }
+    const qty = eq.unloadAllCargo();
+    const marketPrice = this.market.getPrice('crop');
+    const trolleyUnit = Math.round(marketPrice * 1.1);
+    const earned = qty * trolleyUnit;
+    this.coins += earned;
+    this.sound.playShopBuy();
+    this.hud.setCoins(this.coins);
+    this.hud.showBanner(
+      `🛺 Trolley Export Sold! ${qty} Wheat x 🪙 ${trolleyUnit} (+10% Bonus) = +🪙 ${earned}!`,
+      3200
+    );
   }
 
   _toggleVehicleDrive() {
@@ -566,6 +671,31 @@ export class Game {
       eq.refillSupply();
       this.sound.playPickup(false);
       this.hud.showBanner(`💧 Water Sprayer refilled (${eq.supply}/${eq.maxSupply} Water)!`, 1800);
+      return;
+    }
+
+    if (eq.type === 'trailer') {
+      const space = eq.maxSupply - eq.supply;
+      if (space <= 0) return;
+      let loaded = 0;
+      if (this.storage.isNear(this.tractor.mesh.position, 5.5) && this.storage.getCount('crop') > 0) {
+        const taken = this.storage.takeDirect('crop', space);
+        loaded += eq.loadCargo(taken);
+      }
+      if (eq.supply < eq.maxSupply && this.inventory.getItemCount('crop') > 0) {
+        const want = eq.maxSupply - eq.supply;
+        const fromBag = Math.min(want, this.inventory.getItemCount('crop'));
+        this.inventory.consumeItem('crop', fromBag);
+        loaded += eq.loadCargo(fromBag);
+        this.hud.renderInventory(this.inventory);
+        this.hud.setResources(this.inventory);
+      }
+      if (loaded > 0) {
+        this.sound.playPickup(false);
+        this.hud.showBanner(`🛺 Loaded ${loaded} Wheat into Crop Trolley (${eq.supply}/${eq.maxSupply})!`, 2000);
+      } else {
+        this.hud.showBanner('No Wheat in Silo or Bag to load into Trolley!', 1800);
+      }
     }
   }
 
@@ -643,6 +773,8 @@ export class Game {
     this.tractor?.setOwned(false);
     this.farm.reset();
     this.inventory.reset();
+    this.market.reset();
+    this.storage.reset();
     this.weapons.reset();
     this.zombies?.reset();
     this.world.reset();
@@ -660,6 +792,9 @@ export class Game {
     this.hud.setResources(this.inventory);
     this.hud.setInteractPrompt('');
     this.hud.setFarmHUD(null);
+    this.hud.setVehicleHUD(null);
+    this.worldClockMinutes = 8 * 60;
+    this.driveSeconds = 0;
     this._syncVitals();
     this._syncEquippedItem();
     this.hud.renderInventory(this.inventory);
@@ -667,6 +802,7 @@ export class Game {
     this.hud.setDead(false);
     this.hud.setUnderwater(false);
     this.hud.hideBanner();
+    if (this.storageOpen) this.toggleStorage();
     if (this.adminOpen) this.toggleAdmin();
     if (this.shopOpen) this.toggleShop();
     if (this.inventoryOpen) this.toggleInventory();
@@ -681,7 +817,9 @@ export class Game {
       this.togglePause();
     } else if (this.input.isAdminPressed()) {
       this.toggleAdmin();
-    } else if (this.input.isShopPressed() && !this.drivingMode && !this.player?.dead) {
+    } else if (this.input.isResourcesTogglePressed() && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen) {
+      this.hud.toggleStatsDrawer();
+    } else if (this.input.isShopPressed() && !this.player?.dead) {
       this._handleInteractG();
     } else if (this.input.isInventoryPressed()) {
       this.toggleInventory();
@@ -694,11 +832,11 @@ export class Game {
       this._syncEquippedItem();
     }
 
-    if (this.input.isUseItemPressed() && !this.paused && !this.shopOpen && !this.adminOpen && !this.drivingMode) {
+    if (this.input.isUseItemPressed() && !this.paused && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.drivingMode) {
       this.useSelectedItem();
     }
 
-    if (!this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.player?.dead) {
+    if (!this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.storageOpen && !this.player?.dead) {
       this.elapsed += dt;
       this._update(dt);
     } else {
@@ -767,6 +905,9 @@ export class Game {
     if (this.input.isToolTogglePressed()) {
       this._toggleTractorTool();
     }
+    if (this.drivingMode && this.input.isControlsTogglePressed()) {
+      this.hud.toggleVehicleControls();
+    }
     if (this.drivingMode === 'tractor' && this.input.isReloadPressed()) {
       this._refillTractorTool();
     }
@@ -827,11 +968,36 @@ export class Game {
       this.sound.updateEngineSound(true, this.tractor.speed / this.tractor.maxRoadSpeed, 'tractor');
       this._checkVehicleZombieImpact(this.tractor.mesh.position, this.tractor.speed, 35, 2.2);
 
+      // Realistic diesel exhaust smoke & tire dust particles when driving Tractor
+      this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
+      if (!this.reducedMotion && Math.abs(this.tractor.speed) > 0.35 && this.tractorDustTimer <= 0) {
+        this.tractorDustTimer = 0.14;
+        const tires = this.tractor.getTireDustPositions();
+        this.farm.spawnTireDust(tires[0].x, tires[0].y, tires[0].z);
+        this.farm.spawnTireDust(tires[1].x, tires[1].y, tires[1].z);
+        const ex = this.tractor.getExhaustWorldPosition();
+        this.farm.spawnExhaustSmoke(ex.x, ex.y, ex.z);
+      }
+
       // Only farm when tool is explicitly started with N key and has Seeds/Water!
       if (this.toolWarnTimer > 0) this.toolWarnTimer = Math.max(0, this.toolWarnTimer - dt);
       const eq = this.tractor.attachedEquipment;
       if (eq && this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25) {
-        if (!eq.hasSupply()) {
+        const workPos = this.tractor.getWorkWorldPosition();
+        if (!this.reducedMotion && Math.random() < 0.45) {
+          this.farm.spawnWorkDust(eq.type, workPos.x, this.world.getFloorY(workPos.x, workPos.z), workPos.z);
+        }
+
+        if (eq.type === 'trailer') {
+          if (eq.supply < eq.maxSupply) {
+            const harvestedIntoTrailer = this.farm.harvestRipeAt(workPos.x, workPos.z, 1.55);
+            if (harvestedIntoTrailer > 0) {
+              eq.loadCargo(harvestedIntoTrailer);
+              this.sound.playHarvestCrop();
+              this.hud.showBanner(`🛺 Trolley harvested 🌾 +${harvestedIntoTrailer} Wheat (${eq.supply}/${eq.maxSupply})!`, 1800);
+            }
+          }
+        } else if (!eq.hasSupply()) {
           if (this.toolWarnTimer <= 0) {
             this.toolWarnTimer = 3.2;
             this.hud.showBanner(
@@ -842,7 +1008,6 @@ export class Game {
             );
           }
         } else {
-          const workPos = this.tractor.getWorkWorldPosition();
           const stageChanged = this.farm.applyEquipment(
             eq.type,
             workPos.x,
@@ -882,6 +1047,7 @@ export class Game {
 
     if (this.player.dead) {
       this.drivingMode = null;
+      this.hud.setVehicleHUD(null);
       this.sound.updateEngineSound(false);
       this.input.exitPointerLock();
       this.hud.setCrosshair({ visible: false });
@@ -942,6 +1108,18 @@ export class Game {
       this.hud.flashHitMarker(weaponResult.hitResult.isHead);
       if (weaponResult.hitResult.killed) {
         this._onZombieKilled(weaponResult.hitResult.x, weaponResult.hitResult.z, weaponResult.hitResult.isHead);
+      }
+    }
+
+    if (weaponResult.fenceHits?.length > 0) {
+      for (const fh of weaponResult.fenceHits) {
+        const fRes = this.world.damageFence(fh.fenceId, fh.damage);
+        if (fRes?.damaged) {
+          this.sound.playChopWood();
+          if (fRes.destroyed) {
+            this.hud.showBanner('🪵 Fence destroyed by gunfire!', 1300);
+          }
+        }
       }
     }
 
@@ -1018,7 +1196,7 @@ export class Game {
       this.sound.playHarvestCrop();
       this.hud.renderInventory(this.inventory);
       this.hud.setResources(this.inventory);
-      this.hud.showBanner(`Harvested 🌾 Wheat x${farmResult.harvested} (Sell at Store for 🪙 35 each!)`, 2000);
+      this.hud.showBanner(`Harvested 🌾 Wheat x${farmResult.harvested} (Sell at Store for 🪙 22 each!)`, 2000);
     }
 
     // Update all placed Sand Collectors; auto-expand 1 tile & alert player upon completion
@@ -1047,25 +1225,28 @@ export class Game {
     });
     this._syncEquippedItem();
 
-    // Dynamic Farm / Sand Machine HUD card
+    // Advance world clock (1 in-game min/sec), market shift, & track vehicle hours
+    this.worldClockMinutes += dt;
+    if (this.drivingMode) {
+      this.driveSeconds += dt;
+    }
+    const mRes = this.market.update(dt);
+    if (mRes.changed) {
+      const surgeNote =
+        mRes.bestMultiplier >= 1.5
+          ? `🔥 ${mRes.bestItem.toUpperCase()} SURGE (${mRes.bestMultiplier}x)!`
+          : '';
+      this.hud.showBanner(`📈 Market Updated! Wheat now 🪙 ${mRes.cropPrice} · ${surgeNote}`, 3500);
+    }
+
+    // Dynamic In-Vehicle FS25 HUD + Foot Sand-Collector Card
     const nearCollector = this._findNearSandCollector(this.player.mesh.position);
-    if (this.drivingMode === 'tractor') {
-      const fStats = this.farm.getStats();
-      const gearLabel = this.tractor.getGearLabel(this.input);
-      const eq = this.tractor.attachedEquipment;
-      let toolState = 'No Hitch (T)';
-      if (eq) {
-        const supplyStr = eq.maxSupply > 0 ? ` · ${eq.supply}/${eq.maxSupply}` : '';
-        toolState = this.tractor.toolActive
-          ? `${eq.name}: ON (N)${supplyStr}`
-          : `${eq.name}: OFF (N)${supplyStr}`;
-      }
-      this.hud.setFarmHUD({
-        title: `🚜 Vintage Tractor (${gearLabel})`,
-        badge: toolState,
-        sub: `Plots: ${fStats.total} · Growing: ${fStats.growing} · Ripe: ${fStats.ripe}`,
-      });
+    if (this.drivingMode) {
+      this.hud.setFarmHUD(null);
+      this.hud.setInteractPrompt('');
+      this.hud.setVehicleHUD(this._buildVehicleHudData());
     } else if (nearCollector) {
+      this.hud.setVehicleHUD(null);
       const pct = Math.round(nearCollector.sandProgress);
       const fuelPct = Math.round(nearCollector.fuel);
       this.hud.setFarmHUD({
@@ -1078,37 +1259,13 @@ export class Game {
             : `Dredging Ocean Sand: ${pct}% · Press G to add Wood`,
       });
     } else {
+      this.hud.setVehicleHUD(null);
       this.hud.setFarmHUD(null);
     }
 
-    // Context prompts
-    if (this.drivingMode === 'tractor') {
-      const nearEq = !this.tractor.attachedEquipment ? this._findNearEquipment() : null;
-      if (nearEq) {
-        this.hud.setInteractPrompt(`🚜 Press T to Attach ${nearEq.name}`);
-      } else {
-        const kmh = Math.round(Math.abs(this.tractor.speed) * 3.6);
-        const gear = this.tractor.getGearLabel(this.input);
-        const eq = this.tractor.attachedEquipment;
-        const supplyHint =
-          eq && eq.maxSupply > 0
-            ? eq.supply <= 0
-              ? ' [EMPTY · R Refill]'
-              : ` [${eq.supply}/${eq.maxSupply} · R Refill]`
-            : '';
-        const hitchLabel = eq
-          ? `${eq.name}${supplyHint} [${this.tractor.toolActive ? 'ON' : 'OFF'}] · N Start/Stop · T Detach`
-          : 'Drive near Plow/Seeder/Pump · T Attach';
-        this.hud.setInteractPrompt(`🚜 ${kmh} km/h (${gear}) · ${hitchLabel} · V Exit`);
-      }
-    } else if (this.drivingMode === 'tank') {
-      const kmh = Math.round(Math.abs(this.tank.speed) * 3.6);
-      this.hud.setInteractPrompt(
-        `🛡️ Tank (${kmh} km/h) · W/S Drive · A/D Turn · LMB 120mm Cannon · V Exit`
-      );
-    } else if (this.drivingMode === 'vehicle') {
-      const kmh = Math.round(Math.abs(this.vehicle.speed) * 3.6);
-      this.hud.setInteractPrompt(`🚙 Buggy (${kmh} km/h) · W/S Drive · A/D Steer · Space Brake · V Exit`);
+    // Foot Context prompts (hidden when driving since Vehicle HUD handles controls & status)
+    if (this.drivingMode) {
+      // Vehicle HUD shows controls, gauges, seeding info & alerts
     } else if (placeableId === 'fence') {
       this.hud.setInteractPrompt('🪵 Wooden Fence · Left Click Place Barrier · Right Click Reclaim');
     } else if (placeableId === 'sapling') {
@@ -1124,6 +1281,10 @@ export class Game {
           : nearCollector.fuel <= 0
             ? `🪵 Fuel Empty (${Math.round(nearCollector.sandProgress)}% Sand) — Press G to Feed Wood!`
             : `🏗️ Sand ${Math.round(nearCollector.sandProgress)}% · Fuel ${Math.round(nearCollector.fuel)}% — Press G to Add Wood`
+      );
+    } else if (this.storage.isNear(this.player.mesh.position)) {
+      this.hud.setInteractPrompt(
+        `🏛️ Press G to Open Farm Grain Silo (${this.storage.getTotalStored()}/${this.storage.capacity} stored · Wheat 🪙 ${this.market.getPrice('crop')})`
       );
     } else if (this.world.isNearStore(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🏪 Press G to Open Supply Store');
@@ -1309,8 +1470,234 @@ export class Game {
     }
   }
 
+  _buildVehicleHudData() {
+    const totalMins = Math.floor(this.worldClockMinutes);
+    const day = Math.floor(totalMins / 1440) + 1;
+    const minsOfDay = totalMins % 1440;
+    const hh = String(Math.floor(minsOfDay / 60)).padStart(2, '0');
+    const mm = String(minsOfDay % 60).padStart(2, '0');
+    const clockStr = `${hh}:${mm}`;
+    const dateStr = `Day ${day}`;
+
+    const { forward } = this.input.getMoveAxes();
+    const handbrake = this.input.isDown('Space');
+    const fStats = this.farm.getStats();
+    const waveStatus = this.zombies.getSessionStatus();
+    const waveActive = waveStatus.phase === 'active';
+
+    const base = {
+      mode: this.drivingMode,
+      clockStr,
+      dateStr,
+      coins: this.coins,
+      waveActive,
+      throttle: forward !== 0,
+      handbrake,
+      driveSeconds: this.driveSeconds,
+      world: this.world,
+      farm: this.farm,
+      zombies: this.zombies,
+    };
+
+    if (this.drivingMode === 'tractor') {
+      const eq = this.tractor.attachedEquipment;
+      const nearEq = !eq ? this._findNearEquipment() : null;
+      let equipIcon = '🚜';
+      let equipName = 'Vintage Tractor';
+      let equipState = 'No Implement Attached';
+      let equipStateClass = 'is-warn';
+      let equipBarPct = 100;
+      let equipRows = [
+        ['Hitch Status', 'Empty (Press T near tool)'],
+        ['Road / Work Spd', `${Math.round(this.tractor.maxRoadSpeed * 3.6)} / ${Math.round(this.tractor.maxRoadSpeed * 0.62 * 3.6)} km/h`],
+        ['Farm Plots', `${fStats.total} total · ${fStats.ripe} ripe`, true],
+      ];
+
+      let alert2Title = 'No Tool';
+      let alert2Sub = nearEq ? `Press T to attach ${nearEq.name}` : 'Drive near farm tool';
+      let alert3Title = waveActive ? `Zombie Wave ${waveStatus.waveNumber}!` : '';
+      let alert3Sub = waveActive ? `${waveStatus.aliveCount} zombies active` : '';
+
+      if (eq) {
+        const workingNow = this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25;
+        if (eq.type === 'seeder') {
+          const pct = Math.round((eq.supply / eq.maxSupply) * 100);
+          equipIcon = '🌱';
+          equipName = 'Seed Drill';
+          equipState =
+            eq.supply <= 0
+              ? 'Seeds Empty — Press R'
+              : workingNow
+                ? 'Seeding'
+                : this.tractor.toolActive
+                  ? 'Active (Drive to Plant)'
+                  : 'Standby (Press N)';
+          equipStateClass = eq.supply <= 0 ? 'is-empty' : workingNow ? '' : 'is-warn';
+          equipBarPct = pct;
+          equipRows = [
+            ['Seed Level', `${pct}%`, pct > 20],
+            ['Remaining Seeds', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
+            ['Working Width', '1.15 m'],
+            ['Seed Rate', '1 unit / tile'],
+            ['Farm Plots', `${fStats.tilled} tilled · ${fStats.growing} growing`],
+          ];
+          alert2Title = eq.name;
+          alert2Sub = workingNow ? 'Seeding...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Paused (N)';
+          if (eq.supply <= 4) {
+            alert3Title = eq.supply === 0 ? 'Seed Hopper Empty' : 'Seeds Low';
+            alert3Sub = 'Press R with Wheat Seeds to refill';
+          }
+        } else if (eq.type === 'pump') {
+          const pct = Math.round((eq.supply / eq.maxSupply) * 100);
+          equipIcon = '💧';
+          equipName = 'Water Sprayer';
+          equipState =
+            eq.supply <= 0
+              ? 'Water Empty — Refill (R)'
+              : workingNow
+                ? 'Irrigating'
+                : this.tractor.toolActive
+                  ? 'Active (Drive to Spray)'
+                  : 'Standby (Press N)';
+          equipStateClass = eq.supply <= 0 ? 'is-empty' : workingNow ? '' : 'is-warn';
+          equipBarPct = pct;
+          equipRows = [
+            ['Water Level', `${pct}%`, pct > 20],
+            ['Remaining Water', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
+            ['Working Width', '1.15 m'],
+            ['Spray Rate', '1 unit / tile'],
+            ['Farm Plots', `${fStats.growing} growing · ${fStats.ripe} ripe`],
+          ];
+          alert2Title = eq.name;
+          alert2Sub = workingNow ? 'Spraying...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Paused (N)';
+          if (eq.supply <= 4) {
+            alert3Title = eq.supply === 0 ? 'Water Tank Empty' : 'Water Low';
+            alert3Sub = 'Refill at Oasis Pool / Ocean (R)';
+          }
+        } else if (eq.type === 'trailer') {
+          const pct = Math.round((eq.supply / eq.maxSupply) * 100);
+          const cropPrice = this.market.getPrice('crop');
+          const trolleyUnit = Math.round(cropPrice * 1.1);
+          const estValue = eq.supply * trolleyUnit;
+          const nearStore = this.world.isNearStore(this.tractor.mesh.position, 3.2);
+          const nearSilo = this.storage.isNear(this.tractor.mesh.position, 5.5);
+
+          equipIcon = '🛺';
+          equipName = 'Crop Trolley';
+          equipState = nearStore && eq.supply > 0
+            ? 'At Store — Press G to Sell!'
+            : workingNow
+              ? 'Auto-Harvesting Ripe Wheat'
+              : `Hauling (${eq.supply}/${eq.maxSupply})`;
+          equipStateClass = eq.supply === 0 ? 'is-warn' : '';
+          equipBarPct = pct;
+          equipRows = [
+            ['Cargo Fill', `${pct}% (${eq.supply}/${eq.maxSupply})`, eq.supply > 0],
+            ['Market Price', `🪙 ${trolleyUnit}/crop (+10%)`],
+            ['Cargo Value', `🪙 ${estValue}`, estValue > 0],
+            ['Actions', 'R Load Silo/Bag · G Sell Store'],
+          ];
+          if (nearStore && eq.supply > 0) {
+            alert3Title = `Sell ${eq.supply} Wheat (+🪙 ${estValue})`;
+            alert3Sub = 'Press G to unload & sell at Store!';
+          } else if (nearSilo && this.storage.getCount('crop') > 0 && eq.supply < eq.maxSupply) {
+            alert3Title = `Silo Has ${this.storage.getCount('crop')} Wheat`;
+            alert3Sub = 'Press R or G to load Trolley!';
+          }
+        } else {
+          equipIcon = '🌾';
+          equipName = 'Tractor Plow';
+          equipState = workingNow
+            ? 'Plowing Furrows'
+            : this.tractor.toolActive
+              ? 'Lowered (Drive to Till)'
+              : 'Raised (Press N)';
+          equipStateClass = workingNow ? '' : 'is-warn';
+          equipBarPct = 100;
+          equipRows = [
+            ['Working Width', '1.15 m (3 Shares)'],
+            ['Soil Pattern', '3 Furrow Ridges'],
+            ['Tilled Plots', `${fStats.tilled} plots`],
+            ['Total Farm Area', `${fStats.total} plots`, true],
+          ];
+          alert2Title = eq.name;
+          alert2Sub = workingNow ? 'Tilling soil...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Raised (N)';
+        }
+      }
+
+      return {
+        ...base,
+        attachedType: eq?.type || null,
+        speedMs: this.tractor.speed,
+        maxSpeedMs: this.tractor.maxRoadSpeed,
+        gearLabel: this.tractor.getGearLabel(this.input),
+        pos: this.tractor.mesh.position,
+        yaw: this.tractor.yaw,
+        equipIcon,
+        equipName,
+        equipState,
+        equipStateClass,
+        equipBarPct,
+        equipRows,
+        alert1Title: nearEq ? `Press T to Attach ${nearEq.name}` : '',
+        alert1Sub: nearEq ? 'Hitch tool to tractor' : '',
+        alert3Title,
+        alert3Sub,
+      };
+    }
+
+    if (this.drivingMode === 'tank') {
+      return {
+        ...base,
+        speedMs: this.tank.speed,
+        maxSpeedMs: this.tank.maxForwardSpeed,
+        gearLabel: 'Armored Treads',
+        pos: this.tank.mesh.position,
+        yaw: this.tank.yaw,
+        equipIcon: '🛡️',
+        equipName: 'Armored Tank',
+        equipState: '120mm Cannon Ready',
+        equipStateClass: '',
+        equipBarPct: 100,
+        equipRows: [
+          ['Main Gun', '120mm HE (120 DMG)', true],
+          ['Ammunition', 'Unlimited HE'],
+          ['Top Speed', `${Math.round(this.tank.maxForwardSpeed * 3.6)} km/h`],
+        ],
+        alert1Title: '',
+        alert1Sub: '',
+        alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : '',
+        alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : '',
+      };
+    }
+
+    return {
+      ...base,
+      speedMs: this.vehicle.speed,
+      maxSpeedMs: this.vehicle.maxForwardSpeed,
+      gearLabel: 'Off-Road 4x4',
+      pos: this.vehicle.mesh.position,
+      yaw: this.vehicle.yaw,
+      equipIcon: '🚙',
+      equipName: 'Off-Road Buggy',
+      equipState: 'All-Terrain Drive',
+      equipStateClass: '',
+      equipBarPct: 100,
+      equipRows: [
+        ['Drivetrain', '4x4 Off-Road'],
+        ['Top Speed', `${Math.round(this.vehicle.maxForwardSpeed * 3.6)} km/h`, true],
+        ['Farm Status', `${fStats.ripe} ripe crops`],
+      ],
+      alert1Title: '',
+      alert1Sub: '',
+      alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : '',
+      alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : '',
+    };
+  }
+
   _checkVehicleZombieImpact(vehPos, speed, dmg, minSpeed = 3.8) {
     if (Math.abs(speed) < minSpeed) return;
+
     for (const z of this.zombies.zombies) {
       if (z.dead) continue;
       const dx = z.mesh.position.x - vehPos.x;
@@ -1351,6 +1738,19 @@ export class Game {
         } else {
           this.hud.showBanner(`Harvested ${res.dropId}! Pick up the drop.`, 1400);
         }
+      }
+      return;
+    }
+
+    const nearFence = this.world.findNearestFence(pos, 3.2);
+    if (nearFence) {
+      const dmg = toolId === 'axe' ? 50 : 30;
+      this.sound.playChopWood();
+      this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.7, nearFence.z), 0x8b5a2b);
+      const fRes = this.world.damageFence(nearFence.id, dmg);
+      if (fRes?.destroyed) {
+        this.world.spawnDrop('wood', 1, nearFence.x, nearFence.z);
+        this.hud.showBanner('🪵 Broke Wooden Fence!', 1400);
       }
       return;
     }
@@ -1406,7 +1806,7 @@ export class Game {
     if (this.player) {
       this.player.setEquippedWeapon(this.drivingMode ? null : weaponId || toolId);
     }
-    if (!weaponId) {
+    if (!weaponId || this.drivingMode) {
       this.hud.setWeaponHUD(null);
       return;
     }

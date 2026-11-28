@@ -213,7 +213,7 @@ export class WeaponSystem {
 
     this.wasTriggerDown = triggerDown;
 
-    const hitResult = this._updateBullets(dt, zombieMeshes, worldMeshes);
+    const { hitResult, fenceHits } = this._updateBullets(dt, zombieMeshes, worldMeshes);
     this._updateSparks(dt);
 
     return {
@@ -221,6 +221,7 @@ export class WeaponSystem {
       recoilPitch,
       recoilYaw,
       hitResult,
+      fenceHits,
       reloadCompleted,
       spreadRatio: this._computeCrosshairRatio(spec, adsActive, moving),
     };
@@ -288,6 +289,7 @@ export class WeaponSystem {
 
   _updateBullets(dt, zombieMeshes = [], worldMeshes = []) {
     let latestHit = null;
+    const fenceHits = [];
     const hitables = [...zombieMeshes, ...worldMeshes.filter(isVisibleInHierarchy)];
 
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
@@ -310,6 +312,7 @@ export class WeaponSystem {
           const hitObj = intersects[0];
           this.spawnSparks(hitObj.point);
           const zombie = hitObj.object.userData?.zombie;
+          const fenceId = hitObj.object.userData?.fenceId;
           if (zombie) {
             const res = zombie.takeDamage(
               b.damage,
@@ -327,6 +330,14 @@ export class WeaponSystem {
               if (res.killed) this.sound?.playZombieDeath();
               else this.sound?.playZombieHit();
             }
+          } else if (fenceId) {
+            fenceHits.push({
+              fenceId,
+              damage: b.damage,
+              x: hitObj.point.x,
+              y: hitObj.point.y,
+              z: hitObj.point.z,
+            });
           }
           hit = true;
         }
@@ -346,7 +357,7 @@ export class WeaponSystem {
       }
     }
 
-    return latestHit;
+    return { hitResult: latestHit, fenceHits };
   }
 
   spawnSparks(point, colorHex = 0xfb923c) {

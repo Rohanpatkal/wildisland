@@ -60,18 +60,6 @@ make prices more like player need to play more to collect like collect more wood
 after cutting wood he place saplings to grow tree aga also he can buy stone's from store if he want for decoration
 after cutting tree he get random count of saplinges between (0-2) and wood
 
-
-task --
-lets make this game can play android gamars and touch screen players 
-
-lets make this game multiplayer
-
-
-player can break fences by exe or shooting on fence
-
-
-more farm look real farm's and animation's whene tractor working dist particles 
-
 make wheecle ui like this showing proper values and wheecle info and keybord key 
 take image reference
 It includes the important systems for your game:
@@ -83,15 +71,14 @@ It includes the important systems for your game:
 
 saparate farming code's in folder it's diffrentely we can scale more itresting fun
 
-
-
-task 8 
-player can save game
-also player can save game in files and want to play then import and start progress 
-
-
-
-task 9 market
 player can store there farm exports in there storage wait for market price get high and he got more mony
 player can sell in tractor by trally in store
 in game two parking make one and make that little big
+
+
+
+
+
+player can break fences by exe or shooting on fence
+more farm look real farm's and animation's whene tractor working dist particles 
+

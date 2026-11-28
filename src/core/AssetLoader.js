@@ -22,6 +22,8 @@ const MODEL_MANIFEST = {
   tractorPump: './assets/models/tractor_pump.glb',
   sandCollector: './assets/models/sand_collector.glb',
   woodenFence: './assets/models/wooden_fence.glb',
+  tractorTrailer: './assets/models/tractor_trailer.glb',
+  storageSilo: './assets/models/storage_silo.glb',
 };
 
 /**

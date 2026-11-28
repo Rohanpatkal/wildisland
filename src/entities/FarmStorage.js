@@ -1,0 +1,73 @@
+export const STORAGE_SPOT = {
+  x: -11.5,
+  z: 11.2,
+  yaw: -Math.PI * 0.5,
+  interactRadius: 4.5,
+};
+
+/**
+ * Farm Grain Silo & Export Storage where harvested Wheat crops and island resources
+ * are stored safely while waiting for high market prices.
+ */
+export class FarmStorage {
+  constructor(capacity = 200) {
+    this.capacity = capacity;
+    this.stored = {
+      crop: 0,
+      wood: 0,
+      stone: 0,
+      gold: 0,
+    };
+  }
+
+  isNear(pos, maxDist = STORAGE_SPOT.interactRadius) {
+    const dx = pos.x - STORAGE_SPOT.x;
+    const dz = pos.z - STORAGE_SPOT.z;
+    return dx * dx + dz * dz <= maxDist * maxDist;
+  }
+
+  getCount(id) {
+    return this.stored[id] || 0;
+  }
+
+  getTotalStored() {
+    return Object.values(this.stored).reduce((sum, n) => sum + n, 0);
+  }
+
+  getRemainingCapacity() {
+    return Math.max(0, this.capacity - this.getTotalStored());
+  }
+
+  depositFromInventory(inventory, id, requested = Infinity) {
+    if (!(id in this.stored) || !inventory) return 0;
+    const available = inventory.getItemCount(id);
+    const space = this.getRemainingCapacity();
+    const qty = Math.min(available, space, requested);
+    if (qty <= 0) return 0;
+    inventory.consumeItem(id, qty);
+    this.stored[id] += qty;
+    return qty;
+  }
+
+  withdrawToInventory(inventory, id, requested = Infinity) {
+    if (!(id in this.stored) || !inventory) return 0;
+    const available = this.stored[id];
+    const qty = Math.min(available, requested);
+    if (qty <= 0) return 0;
+    const leftover = inventory.addItem(id, qty);
+    const added = qty - leftover;
+    this.stored[id] -= added;
+    return added;
+  }
+
+  takeDirect(id, requested = 1) {
+    if (!(id in this.stored)) return 0;
+    const qty = Math.min(this.stored[id], requested);
+    this.stored[id] -= qty;
+    return qty;
+  }
+
+  reset() {
+    this.stored = { crop: 0, wood: 0, stone: 0, gold: 0 };
+  }
+}

@@ -1654,6 +1654,100 @@ def build_wooden_fence():
     export_asset("wooden_fence")
 
 
+def build_tractor_trailer():
+    """Compact farm cargo trolley / tipping trailer for hauling crops to the Store."""
+    clear_scene()
+    root = create_collection_root("TrailerRoot")
+
+    frame_iron = make_material("TrailerIron", (0.18, 0.20, 0.22), roughness=0.55, metallic=0.6)
+    bed_red = make_material("TrailerRed", (0.72, 0.18, 0.15), roughness=0.48)
+    wood_mat = make_material("TrailerWood", (0.62, 0.42, 0.22), roughness=0.82)
+    wheat_mat = make_material("TrailerWheat", (0.94, 0.78, 0.18), roughness=0.7)
+    wheel_mat = make_material("TrailerTire", (0.08, 0.08, 0.10), roughness=0.9)
+
+    def add_box(name, loc, scale, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.34, 0.42), (0.12, 0.68, 0.07), frame_iron)
+    add_box("TrailerChassis", (0.0, -1.08, 0.34), (0.98, 1.26, 0.10), frame_iron)
+    add_box("TrailerFloor", (0.0, -1.08, 0.42), (0.94, 1.20, 0.06), wood_mat)
+
+    # Side & end cargo rails
+    for side in (-1, 1):
+        add_box(f"TrailerWall_{side}", (side * 0.46, -1.08, 0.66), (0.06, 1.20, 0.42), bed_red)
+        add_box(f"TrailerTopRail_{side}", (side * 0.46, -1.08, 0.88), (0.08, 1.22, 0.06), wood_mat)
+    add_box("TrailerFrontWall", (0.0, -0.50, 0.66), (0.96, 0.06, 0.42), bed_red)
+    add_box("TrailerBackWall", (0.0, -1.66, 0.64), (0.96, 0.06, 0.38), wood_mat)
+
+    # Golden wheat cargo mound inside bed (scaled dynamically in-game)
+    add_box("TrailerCropHeap", (0.0, -1.08, 0.62), (0.82, 1.04, 0.38), wheat_mat)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.24, depth=0.16, location=(side * 0.58, -1.08, 0.24), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"TrailerWheel_{side}"
+        assign_material(w, wheel_mat)
+        parent_to(w, root)
+
+    export_asset("tractor_trailer")
+
+
+def build_storage_silo():
+    """Farm Grain Silo & Harvest Storage Shed (+Y forward -> -Z in glTF)."""
+    clear_scene()
+    root = create_collection_root("StorageSiloRoot")
+
+    metal_mat = make_material("SiloMetal", (0.72, 0.76, 0.80), roughness=0.38, metallic=0.55)
+    roof_mat = make_material("SiloRoof", (0.68, 0.18, 0.16), roughness=0.45)
+    wood_mat = make_material("SiloWood", (0.56, 0.36, 0.18), roughness=0.84)
+    base_mat = make_material("SiloConcrete", (0.48, 0.50, 0.52), roughness=0.92)
+    gold_mat = make_material("SiloGrainSign", (0.96, 0.78, 0.16), roughness=0.4)
+
+    def add_box(name, loc, scale, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    # Concrete plinth
+    add_box("SiloPad", (0.0, 0.0, 0.10), (3.4, 2.8, 0.20), base_mat)
+
+    # Cylindrical grain tower
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=1.05, depth=2.9, location=(-0.35, 0.0, 1.65))
+    tower = bpy.context.active_object
+    tower.name = "SiloTower"
+    assign_material(tower, metal_mat)
+    set_smooth_shading(tower)
+    parent_to(tower, root)
+
+    bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=1.18, radius2=0.14, depth=0.95, location=(-0.35, 0.0, 3.55))
+    dome = bpy.context.active_object
+    dome.name = "SiloDome"
+    assign_material(dome, roof_mat)
+    parent_to(dome, root)
+
+    # Attached wooden storage depot & grain chute facing +Y
+    add_box("SiloShed", (0.75, 0.15, 1.05), (1.45, 1.65, 1.70), roof_mat)
+    add_box("SiloShedRoof", (0.75, 0.15, 2.02), (1.65, 1.85, 0.24), wood_mat)
+    add_box("SiloDoor", (0.75, 0.99, 0.85), (0.82, 0.08, 1.30), wood_mat)
+    add_box("SiloSign", (0.0, 1.02, 2.25), (0.68, 0.08, 0.36), gold_mat)
+
+    export_asset("storage_silo")
+
+
 def main():
     build_player()
     build_pine_tree()
@@ -1675,6 +1769,8 @@ def main():
     build_tractor_pump()
     build_sand_collector()
     build_wooden_fence()
+    build_tractor_trailer()
+    build_storage_silo()
 
 
 if __name__ == "__main__":

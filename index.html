@@ -11,53 +11,62 @@
       <canvas id="game-canvas" aria-label="WildLand 3D game viewport"></canvas>
 
       <header class="hud" aria-label="Game status">
-        <div class="hud-group">
-          <div class="hud-pill" id="kills-display" aria-live="polite">
-            🧟 <strong id="kills-value">0</strong>
+        <div class="hud-group hud-left">
+          <button
+            id="resources-toggle"
+            class="hud-button hud-icon-pill"
+            type="button"
+            title="Show / Hide Resources &amp; Kills (U)"
+            aria-expanded="false"
+            aria-controls="hud-stats-drawer"
+          >
+            📊 U
+          </button>
+          <div class="hud-stats-drawer" id="hud-stats-drawer" hidden>
+            <div class="hud-pill" id="kills-display" aria-live="polite">
+              🧟 <strong id="kills-value">0</strong>
+            </div>
+            <div class="hud-pill" id="resources-display" aria-live="polite">
+              🪵 <strong id="wood-value">0</strong> · 🪨 <strong id="stone-value">0</strong> · ✨ <strong id="gold-value">0</strong> · 🌾 <strong id="crop-value">0</strong>
+            </div>
           </div>
           <div class="hud-pill wave-pill" id="wave-display" aria-live="polite">
             <span id="wave-text">☀️ Calm 10:00</span>
-          </div>
-          <div class="hud-pill" id="resources-display" aria-live="polite">
-            🪵 <strong id="wood-value">0</strong> · 🪨 <strong id="stone-value">0</strong> · ✨ <strong id="gold-value">0</strong> · 🌾 <strong id="crop-value">0</strong>
-          </div>
-          <div class="hud-pill" id="coins-display" aria-live="polite">
-            🪙 <strong id="coins-value">150</strong>
           </div>
           <div class="hud-pill hud-accent" id="freelook-badge" aria-live="polite" hidden>
             Free Look (Alt)
           </div>
         </div>
 
-        <div class="compass-bar" id="compass-bar" aria-hidden="true">
-          <span class="compass-dir" id="compass-text">N · 0°</span>
-          <span class="compass-hint">W: Store · E: Pool · S: Farm · Coast: Sand Expander</span>
+        <div class="hud-center">
+          <div class="hud-pill coins-center-pill" id="coins-display" aria-live="polite">
+            🪙 <strong id="coins-value">150</strong>
+          </div>
         </div>
 
-        <div class="hud-group">
-          <button id="admin-toggle" class="hud-button" type="button" aria-expanded="false" aria-controls="admin-menu">
-            ⚙️ Admin
-          </button>
-          <button id="sound-toggle" class="hud-button" type="button" aria-pressed="false">
-            🔊 SFX
-          </button>
+        <div class="hud-group hud-right">
+          <div class="hud-pill compass-dir" id="compass-bar" aria-hidden="true">
+            🧭 <span id="compass-text">N · 0°</span>
+          </div>
           <button
             id="bag-toggle"
             class="hud-button"
             type="button"
+            title="Inventory (I)"
             aria-expanded="false"
             aria-controls="inventory-menu"
           >
-            Bag (I)
+            🎒 Bag
           </button>
           <button
             id="menu-toggle"
             class="hud-button"
             type="button"
+            title="Menu (Esc)"
             aria-expanded="false"
             aria-controls="pause-menu"
           >
-            Menu (Esc)
+            ☰ Menu
           </button>
         </div>
       </header>
@@ -95,7 +104,7 @@
         </div>
       </aside>
 
-      <!-- Bottom-right Tractor & Farming / Sand Machine Status Card -->
+      <!-- Bottom-right Tractor & Farming / Sand Machine Status Card (Foot mode near Sand Collector) -->
       <aside id="farm-hud" class="weapon-hud farm-hud" aria-label="Farming and expansion status" hidden>
         <div class="weapon-top">
           <strong id="farm-title">🚜 Tractor</strong>
@@ -103,6 +112,107 @@
         </div>
         <div class="farm-sub" id="farm-sub">Attach Plow → Seeder → Water Pump</div>
       </aside>
+
+      <!-- In-Vehicle FS25-Inspired HUD Overlay -->
+      <section id="vehicle-hud" class="veh-hud" aria-label="Vehicle dashboard" hidden>
+        <!-- Top-left Controls Panel -->
+        <aside class="veh-controls-card" id="veh-controls-card" aria-label="Vehicle driving controls">
+          <div class="veh-card-title">
+            <span>CONTROLS</span>
+            <span class="veh-controls-hint">[H]</span>
+          </div>
+          <ul class="veh-controls-list" id="veh-controls-list"></ul>
+        </aside>
+
+        <!-- Top-right Clock / Date / Coins + Equipment & Seeding Card -->
+        <div class="veh-topright-stack">
+          <div class="veh-status-bar" id="veh-status-bar">
+            <span id="veh-weather-icon">☀️</span>
+            <strong id="veh-clock">08:00</strong>
+            <span class="veh-sep">|</span>
+            <span>📅 <strong id="veh-date">Day 1</strong></span>
+          </div>
+
+          <aside class="veh-equip-card" id="veh-equip-card">
+            <div class="veh-equip-head">
+              <div class="veh-equip-icon" id="veh-equip-icon">🚜</div>
+              <div>
+                <div class="veh-equip-name" id="veh-equip-name">Vintage Tractor</div>
+                <div class="veh-equip-state" id="veh-equip-state">Standby</div>
+              </div>
+            </div>
+            <div class="veh-equip-bar">
+              <div class="veh-equip-fill" id="veh-equip-fill" style="width: 100%"></div>
+            </div>
+            <div class="veh-equip-rows" id="veh-equip-rows"></div>
+          </aside>
+        </div>
+
+        <!-- Bottom-left Live Island Mini-Map -->
+        <aside class="veh-minimap-card" aria-label="Island radar map">
+          <canvas id="veh-minimap" width="168" height="168"></canvas>
+          <div class="veh-minimap-coords" id="veh-minimap-coords">0° · 0, 0</div>
+        </aside>
+
+        <!-- Bottom-center Status Alerts Strip -->
+        <div class="veh-alerts-strip" id="veh-alerts-strip">
+          <div class="veh-alert-pill is-info" id="veh-alert-1">
+            <span>ℹ️</span>
+            <div>
+              <strong id="veh-alert-1-title">Farm Plots</strong>
+              <span id="veh-alert-1-sub">0 tilled</span>
+            </div>
+          </div>
+          <div class="veh-alert-pill is-ok" id="veh-alert-2">
+            <span>✅</span>
+            <div>
+              <strong id="veh-alert-2-title">Tool Status</strong>
+              <span id="veh-alert-2-sub">Ready</span>
+            </div>
+          </div>
+          <div class="veh-alert-pill is-warn" id="veh-alert-3" hidden>
+            <span>⚠️</span>
+            <div>
+              <strong id="veh-alert-3-title">Notice</strong>
+              <span id="veh-alert-3-sub">Check supply</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-right Circular Speedometer & Gear Gauge -->
+        <aside class="veh-speedo-card" aria-label="Vehicle speedometer">
+          <div class="veh-speedo-main">
+            <svg class="veh-speedo-svg" viewBox="0 0 150 150" aria-hidden="true">
+              <circle class="speedo-bg-arc" cx="75" cy="75" r="58" stroke-dasharray="273 365" />
+              <circle
+                id="veh-speedo-arc"
+                class="speedo-fill-arc"
+                cx="75"
+                cy="75"
+                r="58"
+                stroke-dasharray="273 365"
+                stroke-dashoffset="273"
+              />
+            </svg>
+            <div class="veh-speedo-center">
+              <div class="veh-kph-num" id="veh-kph">0</div>
+              <div class="veh-kph-unit">KPH</div>
+              <div class="veh-rpm-text" id="veh-rpm">850 RPM</div>
+              <div class="veh-hrs-text" id="veh-hrs">⏱️ 0.0 h</div>
+            </div>
+          </div>
+
+          <div class="veh-gear-rail" aria-label="Transmission gear">
+            <span id="veh-gear-d" class="veh-gear-letter">D</span>
+            <span id="veh-gear-n" class="veh-gear-letter is-active">N</span>
+            <span id="veh-gear-r" class="veh-gear-letter">R</span>
+          </div>
+
+          <div class="veh-speedo-footer">
+            <span class="veh-gear-pill" id="veh-gear-label">Road Gear</span>
+          </div>
+        </aside>
+      </section>
 
       <!-- Bottom-center PUBG-style Oxygen + Boost + Health & Minecraft-style Hotbar -->
       <section class="bottom-hud" aria-label="Player vitals and hotbar">
@@ -299,6 +409,43 @@
         </div>
       </div>
 
+      <!-- Farm Storage Silo Modal (Store exports until Market Price surges) -->
+      <div
+        id="storage-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="storage-title"
+        hidden
+      >
+        <div class="panel shop-panel admin-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="storage-title">🏛️ Farm Grain Silo &amp; Export Storage</h2>
+              <p class="inventory-hint">
+                Store Wheat &amp; resources safely here, wait for a Market Surge, then haul by Tractor Trolley to Store!
+              </p>
+            </div>
+            <div class="hud-pill" id="storage-cap-pill">0 / 200</div>
+          </div>
+
+          <div class="fs-sell-strip" id="storage-market-strip"></div>
+          <div class="admin-grid" id="storage-grid"></div>
+
+          <div class="actions">
+            <button id="storage-deposit-all" class="primary-button" type="button">
+              📥 Deposit All Exports
+            </button>
+            <button id="storage-withdraw-all" class="secondary-button" type="button">
+              📤 Withdraw Wheat to Bag
+            </button>
+            <button id="storage-close" class="secondary-button" type="button">
+              Close (G / Esc)
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- Admin Tuning Panel Modal -->
       <div
         id="admin-menu"
@@ -444,6 +591,7 @@
               <li><kbd>T</kbd> — Attach / Detach Plow, Seeder, or Water Pump</li>
               <li><kbd>N</kbd> — Start / Stop attached Tractor farming tool</li>
               <li><kbd>F9</kbd> or <kbd>`</kbd> — Open Admin Tuning Panel</li>
+              <li><kbd>U</kbd> — Show / Hide Resources &amp; Kills</li>
               <li><kbd>I</kbd> or <kbd>Tab</kbd> — Open Inventory</li>
               <li><kbd>C</kbd> — Celebrate / Cheer</li>
               <li><kbd>Mouse</kbd> or <kbd>Q</kbd> / <kbd>E</kbd> — Look / Orbit camera</li>
@@ -451,6 +599,24 @@
               <li><kbd>Scroll</kbd> — Zoom camera</li>
               <li><kbd>Esc</kbd> or <kbd>P</kbd> — Pause / Menu</li>
             </ul>
+          </section>
+
+          <section class="settings" aria-labelledby="menu-tools-heading">
+            <h2 id="menu-tools-heading">Audio &amp; Admin</h2>
+            <div class="menu-tools-row">
+              <button id="sound-toggle" class="secondary-button menu-opt-btn" type="button" aria-pressed="false">
+                🔊 Sound Effects: ON
+              </button>
+              <button
+                id="admin-toggle"
+                class="secondary-button menu-opt-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="admin-menu"
+              >
+                ⚙️ Admin Tuning (F9)
+              </button>
+            </div>
           </section>
 
           <section class="settings" aria-labelledby="accessibility-heading">

@@ -4,7 +4,9 @@ import path from 'node:path';
 import * as THREE from 'three';
 
 import { GAME_SETTINGS } from '../src/config/settings.js';
+import { FarmStorage } from '../src/entities/FarmStorage.js';
 import { Inventory } from '../src/entities/Inventory.js';
+import { MarketSystem } from '../src/entities/MarketSystem.js';
 import { Player } from '../src/entities/Player.js';
 import { ResourceNode } from '../src/entities/ResourceNode.js';
 import { SandCollector } from '../src/entities/SandCollector.js';
@@ -13,7 +15,7 @@ import { FarmEquipment, Tractor } from '../src/entities/Tractor.js';
 import { Zombie, ZombieManager } from '../src/entities/Zombie.js';
 import { FarmSystem } from '../src/world/FarmSystem.js';
 import { createIslandTerrainMesh, createOceanVisuals, getCoastRadius } from '../src/world/IslandTerrain.js';
-import { World } from '../src/world/World.js';
+import { UNIFIED_PARKING, World } from '../src/world/World.js';
 
 // 1. Clean start: empty inventory & expected catalog
 const inv = new Inventory();
@@ -29,6 +31,7 @@ assert.ok(SHOP_CATALOG.some((i) => i.id === 'tractor'), 'Store should sell Tract
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'plow' && i.id), 'Store should sell Plow');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'seeder'), 'Store should sell Seeder');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'pump'), 'Store should sell Water Sprayer');
+assert.ok(SHOP_CATALOG.some((i) => i.id === 'trailer'), 'Store should sell Crop Trolley');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'fence'), 'Store should sell Wooden Fence');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'wheatseed'), 'Store should sell Wheat Seed Bag');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'sapling'), 'Store should sell Pine Sapling');
@@ -280,15 +283,61 @@ const expectedGlbs = [
   'player.glb', 'pine_tree.glb', 'rock.glb', 'gold_rock.glb', 'rifle.glb', 'pistol.glb',
   'axe.glb', 'pickaxe.glb', 'store_house.glb', 'vehicle.glb', 'tank.glb', 'water_pool.glb',
   'zombie.glb', 'tractor.glb', 'tractor_plow.glb', 'tractor_seeder.glb', 'tractor_pump.glb',
-  'sand_collector.glb', 'wooden_fence.glb',
+  'tractor_trailer.glb', 'storage_silo.glb', 'sand_collector.glb', 'wooden_fence.glb',
 ];
 for (const file of expectedGlbs) {
   const full = path.join('public', 'assets', 'models', file);
   assert.ok(fs.existsSync(full) && fs.statSync(full).size > 1000, `Missing or empty GLB: ${file}`);
 }
 
-console.log('ALL 7 TASK VERIFICATIONS PASSED:', {
+// 8. MarketSystem surge, FarmStorage Silo, Crop Trolley hauling, unified parking, fence breaking & dust FX
+const market = new MarketSystem();
+assert.equal(market.getPrice('crop'), SELL_VALUES.crop, 'Initial crop market price matches base value');
+const shift = market.advanceMarket();
+assert.equal(shift.changed, true);
+assert.ok(market.getMultiplier('crop') >= 1.55, 'First market shift should guarantee a wheat boom');
+assert.equal(market.getTrend('crop'), 'boom');
+assert.ok(market.getPrice('crop') > SELL_VALUES.crop, 'Wheat boom price must exceed base value');
+
+const silo = new FarmStorage(50);
+const storageInv = new Inventory();
+storageInv.addItem('crop', 12);
+assert.equal(silo.depositFromInventory(storageInv, 'crop', 12), 12, 'Silo should accept wheat from bag');
+assert.equal(storageInv.getItemCount('crop'), 0);
+assert.equal(silo.getCount('crop'), 12);
+assert.equal(silo.withdrawToInventory(storageInv, 'crop', 4), 4, 'Silo should withdraw wheat back to bag');
+assert.equal(silo.getCount('crop'), 8);
+assert.equal(silo.takeDirect('crop', 5), 5, 'Trolley direct load should pull from Silo');
+assert.equal(silo.getCount('crop'), 3);
+
+const trolley = new FarmEquipment('trailer', 'Crop Trolley', 0, 0, 0);
+assert.equal(trolley.supply, 0, 'Crop Trolley must start empty');
+assert.equal(trolley.maxSupply, 24);
+assert.equal(trolley.loadCargo(10), 10);
+assert.equal(trolley.unloadAllCargo(), 10);
+assert.equal(trolley.supply, 0);
+
+assert.ok(UNIFIED_PARKING.width >= 10 && UNIFIED_PARKING.length >= 6, 'Unified parking lot should be spacious');
+
+const fenceWorld = new World(new THREE.Scene(), null);
+const placedFence = fenceWorld.placeFence(3, 3, 0);
+assert.ok(placedFence, 'Fence placement should succeed');
+const foundFence = fenceWorld.findNearestFence({ x: 3.5, z: 3.2 }, 3.2);
+assert.equal(foundFence?.id, placedFence.id, 'findNearestFence should locate placed fence for player break');
+const playerBreakRes = fenceWorld.damageFence(placedFence.id, 999);
+assert.equal(playerBreakRes.destroyed, true, 'Player axe/gun damage should destroy fence');
+
+farm.spawnTireDust(4, 0, 4);
+farm.spawnWorkDust('plow', 4, 0, 4);
+assert.ok(farm.particles.length >= 4, 'Tractor tire & work dust should spawn particles');
+farm.applyEquipment('seeder', 4, 4, mockWorld, 0);
+farm.applyEquipment('pump', 4, 4, mockWorld, 0);
+farm.update(8.5, null, true);
+assert.equal(farm.harvestRipeAt(4, 4), 1, 'Trolley auto-harvest should harvest ripe plot');
+
+console.log('ALL 8 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,
   islandExpandedDelta: +(rAfter - rBefore).toFixed(2),
   farmStatsAfterHarvest: farm.getStats(),
+  marketBoomCropPrice: market.getPrice('crop'),
 });

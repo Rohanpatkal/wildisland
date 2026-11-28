@@ -1,0 +1,10 @@
+
+
+task --
+lets make this game can play android gamars and touch screen players 
+lets make this game multiplayer
+
+
+task 8 
+player can save game
+also player can save game in files and want to play then import and start progress 

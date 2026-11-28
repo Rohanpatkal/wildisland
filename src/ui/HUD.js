@@ -12,9 +12,12 @@ export class HUD {
     onToggleInventory,
     onToggleShop,
     onToggleAdmin,
+    onToggleStorage,
     onPurchaseItem,
     onSellResource,
     onSellAll,
+    onDepositStorage,
+    onWithdrawStorage,
     onToggleMute,
     onRespawn,
     onReset,
@@ -29,6 +32,9 @@ export class HUD {
     onGiveCoins,
     onResetTuning,
   }) {
+    this.resourcesToggleBtn = document.getElementById('resources-toggle');
+    this.statsDrawerEl = document.getElementById('hud-stats-drawer');
+    this.statsVisible = false;
     this.killsValueEl = document.getElementById('kills-value');
     this.waveDisplayEl = document.getElementById('wave-display');
     this.waveTextEl = document.getElementById('wave-text');
@@ -41,6 +47,40 @@ export class HUD {
     this.farmTitleEl = document.getElementById('farm-title');
     this.farmBadgeEl = document.getElementById('farm-badge');
     this.farmSubEl = document.getElementById('farm-sub');
+    this.vehicleHudEl = document.getElementById('vehicle-hud');
+    this.vehControlsCardEl = document.getElementById('veh-controls-card');
+    this.vehControlsCollapsed = false;
+    this.vehControlsListEl = document.getElementById('veh-controls-list');
+    this.vehWeatherIconEl = document.getElementById('veh-weather-icon');
+    this.vehClockEl = document.getElementById('veh-clock');
+    this.vehDateEl = document.getElementById('veh-date');
+    this.vehCoinsEl = document.getElementById('veh-coins');
+    this.vehEquipIconEl = document.getElementById('veh-equip-icon');
+    this.vehEquipNameEl = document.getElementById('veh-equip-name');
+    this.vehEquipStateEl = document.getElementById('veh-equip-state');
+    this.vehEquipFillEl = document.getElementById('veh-equip-fill');
+    this.vehEquipRowsEl = document.getElementById('veh-equip-rows');
+    this.vehMinimapCanvas = document.getElementById('veh-minimap');
+    this.vehMinimapCtx = this.vehMinimapCanvas?.getContext('2d') || null;
+    this.vehMinimapCoordsEl = document.getElementById('veh-minimap-coords');
+    this.vehAlert1El = document.getElementById('veh-alert-1');
+    this.vehAlert1TitleEl = document.getElementById('veh-alert-1-title');
+    this.vehAlert1SubEl = document.getElementById('veh-alert-1-sub');
+    this.vehAlert2El = document.getElementById('veh-alert-2');
+    this.vehAlert2TitleEl = document.getElementById('veh-alert-2-title');
+    this.vehAlert2SubEl = document.getElementById('veh-alert-2-sub');
+    this.vehAlert3El = document.getElementById('veh-alert-3');
+    this.vehAlert3TitleEl = document.getElementById('veh-alert-3-title');
+    this.vehAlert3SubEl = document.getElementById('veh-alert-3-sub');
+    this.vehSpeedoArcEl = document.getElementById('veh-speedo-arc');
+    this.vehKphEl = document.getElementById('veh-kph');
+    this.vehRpmEl = document.getElementById('veh-rpm');
+    this.vehHrsEl = document.getElementById('veh-hrs');
+    this.vehGearDEl = document.getElementById('veh-gear-d');
+    this.vehGearNEl = document.getElementById('veh-gear-n');
+    this.vehGearREl = document.getElementById('veh-gear-r');
+    this.vehGearLabelEl = document.getElementById('veh-gear-label');
+    this.lastVehControlKey = null;
     this.coinsValueEl = document.getElementById('coins-value');
     this.shopCoinsEl = document.getElementById('shop-coins');
     this.shopSellBarEl = document.getElementById('shop-sell-bar');
@@ -54,6 +94,13 @@ export class HUD {
     this.shopInspSpecsEl = document.getElementById('shop-insp-specs');
     this.shopInspPriceEl = document.getElementById('shop-insp-price');
     this.shopInspBuyBtn = document.getElementById('shop-insp-buy');
+    this.storageMenuEl = document.getElementById('storage-menu');
+    this.storageCapPillEl = document.getElementById('storage-cap-pill');
+    this.storageMarketStripEl = document.getElementById('storage-market-strip');
+    this.storageGridEl = document.getElementById('storage-grid');
+    this.storageDepositAllBtn = document.getElementById('storage-deposit-all');
+    this.storageWithdrawAllBtn = document.getElementById('storage-withdraw-all');
+    this.storageCloseBtn = document.getElementById('storage-close');
     this.soundToggleBtn = document.getElementById('sound-toggle');
     this.adminToggleBtn = document.getElementById('admin-toggle');
     this.interactPromptEl = document.getElementById('interact-prompt');
@@ -139,7 +186,10 @@ export class HUD {
     this.onPurchaseItem = onPurchaseItem;
     this.onSellResource = onSellResource;
     this.onSellAll = onSellAll;
+    this.onDepositStorage = onDepositStorage;
+    this.onWithdrawStorage = onWithdrawStorage;
     this.onAdminChange = onAdminChange;
+    this.market = null;
 
     this.storePreview = new StorePreview();
     this.activeTopTab = 'store'; // 'store' | 'garage' | 'sell'
@@ -149,19 +199,23 @@ export class HUD {
     this.pickedSlotIndex = null;
     this.bannerTimer = null;
 
+    this.resourcesToggleBtn?.addEventListener('click', () => this.toggleStatsDrawer());
     this.menuToggleBtn.addEventListener('click', onTogglePause);
     this.resumeBtn.addEventListener('click', onTogglePause);
     this.resetBtn.addEventListener('click', onReset);
     this.bagToggleBtn.addEventListener('click', onToggleInventory);
     this.inventoryCloseBtn.addEventListener('click', onToggleInventory);
     this.shopCloseBtn.addEventListener('click', onToggleShop);
+    this.storageCloseBtn?.addEventListener('click', () => onToggleStorage?.());
+    this.storageDepositAllBtn?.addEventListener('click', () => onDepositStorage?.('all'));
+    this.storageWithdrawAllBtn?.addEventListener('click', () => onWithdrawStorage?.('crop'));
     this.adminToggleBtn?.addEventListener('click', () => onToggleAdmin?.());
     this.adminCloseBtn?.addEventListener('click', () => onToggleAdmin?.());
     this.useItemBtn.addEventListener('click', onUseSelectedItem);
     this.respawnBtn?.addEventListener('click', onRespawn);
     this.soundToggleBtn?.addEventListener('click', () => {
       const muted = onToggleMute?.();
-      this.soundToggleBtn.textContent = muted ? '🔇 Muted' : '🔊 SFX';
+      this.soundToggleBtn.textContent = muted ? '🔇 Sound Effects: OFF' : '🔊 Sound Effects: ON';
       this.soundToggleBtn.setAttribute('aria-pressed', String(Boolean(muted)));
     });
 
@@ -203,6 +257,90 @@ export class HUD {
 
   setStoreAssets(assets) {
     this.storePreview.setAssets(assets);
+  }
+
+  setMarket(market) {
+    this.market = market;
+  }
+
+  _getSellPrice(id) {
+    return this.market ? this.market.getPrice(id) : SELL_VALUES[id] || 0;
+  }
+
+  _getTrendLabel(id) {
+    if (!this.market) return '➖ Normal';
+    const t = this.market.getTrend(id);
+    if (t === 'boom') return '🔥 SURGE!';
+    if (t === 'high') return '📈 High';
+    if (t === 'low') return '📉 Low';
+    return '➖ Normal';
+  }
+
+  setStorageOpen(open, storage = null, inventory = null) {
+    if (!this.storageMenuEl) return;
+    this.storageMenuEl.hidden = !open;
+    if (open && storage) {
+      this.renderStorage(storage, inventory);
+      this.storageCloseBtn?.focus();
+    }
+  }
+
+  renderStorage(storage, inventory) {
+    if (!this.storageGridEl || !storage) return;
+    if (this.storageCapPillEl) {
+      this.storageCapPillEl.textContent = `${storage.getTotalStored()} / ${storage.capacity}`;
+    }
+
+    const specs = [
+      { id: 'crop', icon: '🌾', label: 'Wheat Exports' },
+      { id: 'wood', icon: '🪵', label: 'Wood Logs' },
+      { id: 'stone', icon: '🪨', label: 'Stone' },
+      { id: 'gold', icon: '✨', label: 'Gold Ore' },
+    ];
+
+    if (this.storageMarketStripEl) {
+      this.storageMarketStripEl.innerHTML = '';
+      for (const s of specs) {
+        const pill = document.createElement('div');
+        pill.className = 'sell-btn';
+        pill.textContent = `${s.icon} 🪙 ${this._getSellPrice(s.id)} (${this._getTrendLabel(s.id)})`;
+        this.storageMarketStripEl.appendChild(pill);
+      }
+    }
+
+    this.storageGridEl.innerHTML = '';
+    for (const s of specs) {
+      const storedCount = storage.getCount(s.id);
+      const bagCount = inventory ? inventory.getItemCount(s.id) : 0;
+      const card = document.createElement('div');
+      card.className = 'fs-sell-card';
+      card.innerHTML = `
+        <h4>${s.icon} ${s.label}</h4>
+        <div class="fs-spec-row"><span>In Silo Storage:</span><strong>${storedCount}</strong></div>
+        <div class="fs-spec-row"><span>In Your Bag:</span><strong>${bagCount}</strong></div>
+        <div class="fs-spec-row"><span>Market Price:</span><strong>🪙 ${this._getSellPrice(s.id)} ${this._getTrendLabel(s.id)}</strong></div>
+      `;
+      const row = document.createElement('div');
+      row.className = 'menu-tools-row';
+
+      const depBtn = document.createElement('button');
+      depBtn.type = 'button';
+      depBtn.className = 'shop-buy-btn';
+      depBtn.disabled = bagCount <= 0 || storage.getRemainingCapacity() <= 0;
+      depBtn.textContent = `📥 Store (${bagCount})`;
+      depBtn.addEventListener('click', () => this.onDepositStorage?.(s.id));
+
+      const wdrBtn = document.createElement('button');
+      wdrBtn.type = 'button';
+      wdrBtn.className = 'shop-buy-btn';
+      wdrBtn.disabled = storedCount <= 0;
+      wdrBtn.textContent = `📤 Take (${storedCount})`;
+      wdrBtn.addEventListener('click', () => this.onWithdrawStorage?.(s.id));
+
+      row.append(depBtn, wdrBtn);
+      card.appendChild(row);
+      this.storageGridEl.appendChild(card);
+    }
   }
 
   _bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning }) {
@@ -271,6 +409,17 @@ export class HUD {
     }
   }
 
+  toggleStatsDrawer() {
+    this.statsVisible = !this.statsVisible;
+    if (this.statsDrawerEl) {
+      this.statsDrawerEl.hidden = !this.statsVisible;
+    }
+    if (this.resourcesToggleBtn) {
+      this.resourcesToggleBtn.setAttribute('aria-expanded', String(this.statsVisible));
+      this.resourcesToggleBtn.classList.toggle('is-active', this.statsVisible);
+    }
+  }
+
   setWaveStatus({ phase, remainingSeconds, waveNumber, aliveCount }) {
     if (!this.waveDisplayEl || !this.waveTextEl) return;
     const total = Math.max(0, Math.ceil(remainingSeconds));
@@ -315,6 +464,229 @@ export class HUD {
     this.farmTitleEl.textContent = info.title;
     this.farmBadgeEl.textContent = info.badge;
     this.farmSubEl.textContent = info.sub;
+  }
+
+  toggleVehicleControls() {
+    this.vehControlsCollapsed = !this.vehControlsCollapsed;
+    if (this.vehControlsCardEl) {
+      this.vehControlsCardEl.hidden = this.vehControlsCollapsed;
+    }
+  }
+
+  setVehicleHUD(data) {
+    if (!this.vehicleHudEl) return;
+    document.body.classList.toggle('is-driving', Boolean(data));
+    if (!data) {
+      this.vehicleHudEl.hidden = true;
+      return;
+    }
+    this.vehicleHudEl.hidden = false;
+    if (this.vehControlsCardEl) {
+      this.vehControlsCardEl.hidden = this.vehControlsCollapsed;
+    }
+
+    // 1. Compact essential Controls list
+    const controlKey = `${data.mode}:${data.attachedType || 'none'}`;
+    if (this.vehControlsListEl && this.lastVehControlKey !== controlKey) {
+      this.lastVehControlKey = controlKey;
+      const rows = [
+        ['W / S', 'Drive / Reverse'],
+        ['A / D', 'Steer Left / Right'],
+        ['SPACE', 'Hand Brake'],
+      ];
+      if (data.mode === 'tractor') {
+        rows.push(['SHIFT', 'Creep Gear']);
+        rows.push(['T / N', 'Hitch / Start Tool']);
+        rows.push(['R', 'Refill Seeds / Water']);
+      } else if (data.mode === 'tank') {
+        rows.push(['LMB', 'Fire 120mm Cannon']);
+      }
+      rows.push(['V / H', 'Exit / Hide Help']);
+      this.vehControlsListEl.innerHTML = '';
+      for (const [key, label] of rows) {
+        const li = document.createElement('li');
+        li.innerHTML = `<kbd>${key}</kbd><span>${label}</span>`;
+        this.vehControlsListEl.appendChild(li);
+      }
+    }
+
+    // 2. Game status bar: weather/wave, time, date
+    if (this.vehWeatherIconEl) this.vehWeatherIconEl.textContent = data.waveActive ? '🧟' : '☀️';
+    if (this.vehClockEl) this.vehClockEl.textContent = data.clockStr;
+    if (this.vehDateEl) this.vehDateEl.textContent = data.dateStr;
+
+    // 3. Equipment & Seeding Info Card
+    if (this.vehEquipIconEl) this.vehEquipIconEl.textContent = data.equipIcon;
+    if (this.vehEquipNameEl) this.vehEquipNameEl.textContent = data.equipName;
+    if (this.vehEquipStateEl) {
+      this.vehEquipStateEl.textContent = data.equipState;
+      this.vehEquipStateEl.className = `veh-equip-state ${data.equipStateClass || ''}`.trim();
+    }
+    if (this.vehEquipFillEl) {
+      const pct = Math.max(0, Math.min(100, Math.round(data.equipBarPct)));
+      this.vehEquipFillEl.style.width = `${pct}%`;
+      this.vehEquipFillEl.classList.toggle('is-low', pct <= 20);
+    }
+    if (this.vehEquipRowsEl) {
+      this.vehEquipRowsEl.innerHTML = '';
+      for (const [label, value, accent] of data.equipRows || []) {
+        const row = document.createElement('div');
+        row.className = 'veh-equip-row';
+        row.innerHTML = `<span>${label}</span><strong class="${accent ? 'is-accent' : ''}">${value}</strong>`;
+        this.vehEquipRowsEl.appendChild(row);
+      }
+    }
+
+    // 4. Speedometer (KPH, RPM, Engine Hours, D/N/R)
+    const absSpeed = Math.abs(data.speedMs);
+    const kph = Math.round(absSpeed * 3.6);
+    const ratio = Math.min(1, absSpeed / Math.max(1, data.maxSpeedMs));
+    const rpm = Math.round(850 + ratio * 1500 + (data.throttle ? 160 : 0));
+    const hours = (data.driveSeconds / 360).toFixed(1);
+
+    if (this.vehKphEl) this.vehKphEl.textContent = String(kph);
+    if (this.vehRpmEl) this.vehRpmEl.textContent = `${rpm} RPM`;
+    if (this.vehHrsEl) this.vehHrsEl.textContent = `⏱️ ${hours} h`;
+    if (this.vehSpeedoArcEl) {
+      const arcTotal = 273;
+      this.vehSpeedoArcEl.style.strokeDashoffset = String(Math.round(arcTotal * (1 - ratio)));
+      this.vehSpeedoArcEl.style.stroke = ratio > 0.85 ? '#facc15' : '#84cc16';
+    }
+
+    const gear = data.speedMs > 0.15 ? 'D' : data.speedMs < -0.15 ? 'R' : 'N';
+    this.vehGearDEl?.classList.toggle('is-active', gear === 'D');
+    this.vehGearNEl?.classList.toggle('is-active', gear === 'N');
+    this.vehGearREl?.classList.toggle('is-active', gear === 'R');
+    if (this.vehGearLabelEl) {
+      this.vehGearLabelEl.textContent = data.handbrake ? 'HAND BRAKE' : data.gearLabel;
+    }
+
+    // 5. Action-only Bottom Alerts Strip (avoid repeating top-right panel info)
+    if (this.vehAlert1El) {
+      if (data.alert1Title) {
+        this.vehAlert1El.hidden = false;
+        this.vehAlert1TitleEl.textContent = data.alert1Title;
+        this.vehAlert1SubEl.textContent = data.alert1Sub;
+      } else {
+        this.vehAlert1El.hidden = true;
+      }
+    }
+    if (this.vehAlert2El) {
+      this.vehAlert2El.hidden = true;
+    }
+    if (this.vehAlert3El) {
+      if (data.alert3Title) {
+        this.vehAlert3El.hidden = false;
+        this.vehAlert3TitleEl.textContent = data.alert3Title;
+        this.vehAlert3SubEl.textContent = data.alert3Sub;
+      } else {
+        this.vehAlert3El.hidden = true;
+      }
+    }
+
+    // 6. Live Mini-Map
+    this._renderVehicleMinimap(data);
+  }
+
+  _renderVehicleMinimap(data) {
+    const ctx = this.vehMinimapCtx;
+    if (!ctx || !data.world) return;
+
+    const w = 168;
+    const h = 168;
+    const cx = w / 2;
+    const cy = h / 2;
+    const scale = 2.15; // pixels per world meter
+
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(0, 0, w, h);
+
+    const worldToMap = (wx, wz) => [
+      cx + (wx - data.pos.x) * scale,
+      cy + (wz - data.pos.z) * scale,
+    ];
+
+    // Island shoreline polygon (tracks live Sand Collector expansions!)
+    ctx.beginPath();
+    for (let i = 0; i <= 36; i += 1) {
+      const a = (i / 36) * Math.PI * 2;
+      const r = data.world.getCoastRadiusAt(a);
+      const [mx, my] = worldToMap(Math.cos(a) * r, Math.sin(a) * r);
+      if (i === 0) ctx.moveTo(mx, my);
+      else ctx.lineTo(mx, my);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#3f6212';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#d6c38d';
+    ctx.stroke();
+
+    // Oasis Water Pool (east)
+    const [poolX, poolY] = worldToMap(19, 7);
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.ellipse(poolX, poolY, 4.6 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Supply Store marker (west)
+    const [storeX, storeY] = worldToMap(-20, -6);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(storeX - 4, storeY - 4, 8, 8);
+
+    // Farm plots
+    if (data.farm?.plots) {
+      for (const plot of data.farm.plots.values()) {
+        const [px, py] = worldToMap(plot.gx, plot.gz);
+        ctx.fillStyle =
+          plot.stage === 'ripe'
+            ? '#facc15'
+            : plot.stage === 'watered' || plot.stage === 'seeded'
+              ? '#4ade80'
+              : '#78350f';
+        ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+      }
+    }
+
+    // Wooden Fences
+    ctx.fillStyle = '#d97706';
+    for (const f of data.world.fences || []) {
+      const [fx, fy] = worldToMap(f.x, f.z);
+      ctx.fillRect(fx - 2, fy - 2, 4, 4);
+    }
+
+    // Active Zombies
+    ctx.fillStyle = '#ef4444';
+    for (const z of data.zombies?.zombies || []) {
+      if (z.dead) continue;
+      const [zx, zy] = worldToMap(z.mesh.position.x, z.mesh.position.z);
+      ctx.beginPath();
+      ctx.arc(zx, zy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Centered Vehicle Arrow (-sin(yaw), -cos(yaw) matches world heading)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-data.yaw);
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5, 6);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+    ctx.restore();
+
+    if (this.vehMinimapCoordsEl) {
+      let deg = Math.round((-data.yaw * 180) / Math.PI) % 360;
+      if (deg < 0) deg += 360;
+      this.vehMinimapCoordsEl.textContent = `${deg}° · ${Math.round(data.pos.x)}, ${Math.round(data.pos.z)}`;
+    }
   }
 
   setCoins(coins) {
@@ -372,14 +744,14 @@ export class HUD {
     let totalValue = 0;
     for (const spec of sellSpecs) {
       const count = inventory.getItemCount(spec.id);
-      const val = count * SELL_VALUES[spec.id];
+      const val = count * this._getSellPrice(spec.id);
       totalValue += val;
       if (this.activeTopTab === 'store') {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sell-btn';
         btn.disabled = count <= 0;
-        btn.textContent = `${spec.icon} ${count} (+🪙 ${val})`;
+        btn.textContent = `${spec.icon} ${count} (+🪙 ${val}) ${this._getTrendLabel(spec.id)}`;
         btn.addEventListener('click', () => this.onSellResource?.(spec.id));
         this.shopSellBarEl.appendChild(btn);
       }
@@ -442,14 +814,15 @@ export class HUD {
       ];
       for (const spec of sellSpecs) {
         const count = inventory ? inventory.getItemCount(spec.id) : 0;
-        const unit = SELL_VALUES[spec.id];
+        const unit = this._getSellPrice(spec.id);
+        const trend = this._getTrendLabel(spec.id);
         const card = document.createElement('div');
         card.className = 'fs-sell-card';
         card.innerHTML = `
           <h4>${spec.icon} ${spec.label}</h4>
           <p>${spec.desc}</p>
           <div class="fs-spec-row"><span>In Inventory:</span><strong>${count}</strong></div>
-          <div class="fs-spec-row"><span>Unit Price:</span><strong>🪙 ${unit}</strong></div>
+          <div class="fs-spec-row"><span>Live Market:</span><strong>🪙 ${unit} · ${trend}</strong></div>
         `;
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -726,12 +1099,14 @@ export class HUD {
 
     const selected = inventory.getSelectedItem();
     if (selected?.meta) {
-      const consumable = selected.meta.heal || selected.meta.energy;
-      this.selectedItemLabelEl.textContent = consumable
-        ? `${selected.meta.name} — ${selected.meta.description} (F)`
-        : `${selected.meta.name} — ${selected.meta.description}`;
+      this.selectedItemLabelEl.hidden = false;
+      this.selectedItemLabelEl.textContent =
+        selected.meta.heal || selected.meta.energy
+          ? `${selected.meta.name} (F to Use)`
+          : selected.meta.name;
     } else {
-      this.selectedItemLabelEl.textContent = 'Empty Slot';
+      this.selectedItemLabelEl.hidden = true;
+      this.selectedItemLabelEl.textContent = '';
     }
   }
 
