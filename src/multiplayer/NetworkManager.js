@@ -197,28 +197,35 @@ export class NetworkManager {
 
   async _openMqttRelay(roomCode) {
     if (typeof WebSocket === 'undefined') return false;
-    try {
-      const mqtt = new MqttRelay('wss://broker.emqx.io:8084/mqtt');
-      this.mqtt = mqtt;
-      await mqtt.connect({ clientId: `wl_${roomCode}_${this.localPeerId}` });
-      if (this.mode === 'solo' || this.roomCode !== roomCode) {
-        mqtt.close();
-        return false;
-      }
+    const brokers = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://test.mosquitto.org:8081/mqtt',
+    ];
+    for (const url of brokers) {
+      if (this.mode === 'solo' || this.roomCode !== roomCode) return false;
+      try {
+        const mqtt = new MqttRelay(url);
+        this.mqtt = mqtt;
+        await mqtt.connect({ clientId: `wl_${roomCode}_${this.localPeerId}` });
+        if (this.mode === 'solo' || this.roomCode !== roomCode) {
+          mqtt.close();
+          return false;
+        }
 
-      this.mqttReady = true;
-      mqtt.subscribe(this._mqttTopic(roomCode), (_topic, msg) => {
-        this._handleRelayMessage(msg, 'wss');
-      });
+        this.mqttReady = true;
+        mqtt.subscribe(this._mqttTopic(roomCode), (_topic, msg) => {
+          this._handleRelayMessage(msg, 'wss');
+        });
 
-      if (this.mode === 'host') {
-        this._setStatus('connected', `🌐 Online Room Ready: ${roomCode}`);
+        if (this.mode === 'host') {
+          this._setStatus('connected', `🌐 Online Room Ready: ${roomCode}`);
+        }
+        return true;
+      } catch {
+        this.mqttReady = false;
       }
-      return true;
-    } catch {
-      this.mqttReady = false;
-      return false;
     }
+    return false;
   }
 
   _sendMqtt(packet) {
