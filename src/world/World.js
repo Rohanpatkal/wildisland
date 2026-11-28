@@ -149,6 +149,12 @@ export class World {
     }
   }
 
+  setShadowEnabled(enabled) {
+    if (this.sunLight) {
+      this.sunLight.castShadow = Boolean(enabled);
+    }
+  }
+
   _rebuildTerrainMeshes() {
     for (const oldMesh of [this.islandMesh, this.seabedMesh, this.oceanMesh, this.foamMesh]) {
       if (oldMesh) {

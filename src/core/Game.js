@@ -4,6 +4,7 @@ import { AssetLoader } from './AssetLoader.js';
 import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
+import { SettingsManager } from './SettingsManager.js';
 import { SoundManager } from './SoundManager.js';
 import { WeaponSystem } from './WeaponSystem.js';
 import { FarmStorage } from '../entities/FarmStorage.js';
@@ -32,15 +33,20 @@ export class Game {
     this.shopOpen = false;
     this.adminOpen = false;
     this.controlsOpen = false;
+    this.settingsOpen = false;
+    this.layoutEditOpen = false;
     this.saveOpen = false;
     this.storageOpen = false;
     this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor'
     this.input = new InputManager(canvas, {
       canLockPointer: () =>
-        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead,
+        !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead,
     });
     this.assets = new AssetLoader();
     this.saves = new SaveSystem();
+    this.settingsManager = new SettingsManager();
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
     this.activeWorldId = null;
     this.activeWorldName = 'My WildLand Farm';
     this.autoSaveTimer = 12;
@@ -100,6 +106,18 @@ export class Game {
         this.paused = true;
         this.hud.setPaused(true);
       },
+      onToggleSettings: () => this.toggleSettings(),
+      onBackToMenuFromSettings: () => {
+        if (this.settingsOpen) {
+          this.settingsOpen = false;
+          this.hud.setSettingsOpen(false);
+        }
+        this.paused = true;
+        this.hud.setPaused(true);
+      },
+      onOpenLayoutEditor: () => this.openLayoutEditor(),
+      onCloseLayoutEditor: () => this.closeLayoutEditor(),
+      onApplySettingsAction: (action) => this._handleSettingsAction(action),
       onToggleSave: () => this.openWorldsScreen(),
       onBackToMenuFromSave: () => {
         if (!this.activeWorldId) return;
@@ -184,6 +202,7 @@ export class Game {
     this.hud.setMarket(this.market);
 
     this.world = new World(this.engine.scene, this.assets);
+    this.applyUserSettings(this.settingsManager.data);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
 
     const { model, animations } = this.assets.createInstance('player');
@@ -265,6 +284,14 @@ export class Game {
       this.toggleStorage();
       return;
     }
+    if (this.layoutEditOpen) {
+      this.closeLayoutEditor();
+      return;
+    }
+    if (this.settingsOpen) {
+      this.toggleSettings();
+      return;
+    }
     if (this.saveOpen) {
       if (!this.activeWorldId) return; // Require a world before entering play
       this.toggleSave();
@@ -299,7 +326,7 @@ export class Game {
   }
 
   toggleStorage() {
-    if (this.paused || this.inventoryOpen || this.shopOpen || this.adminOpen || this.controlsOpen || this.saveOpen) return;
+    if (this.paused || this.inventoryOpen || this.shopOpen || this.adminOpen || this.controlsOpen || this.settingsOpen || this.layoutEditOpen || this.saveOpen) return;
     this.storageOpen = !this.storageOpen;
     if (this.storageOpen) {
       this.input.exitPointerLock();
@@ -341,7 +368,7 @@ export class Game {
   }
 
   toggleAdmin() {
-    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.controlsOpen || this.saveOpen) return;
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.controlsOpen || this.settingsOpen || this.layoutEditOpen || this.saveOpen) return;
     if (this.paused) {
       this.paused = false;
       this.hud.setPaused(false);
@@ -356,7 +383,7 @@ export class Game {
   }
 
   toggleControls() {
-    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.saveOpen) return;
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.saveOpen || this.settingsOpen) return;
     if (this.paused) {
       this.paused = false;
       this.hud.setPaused(false);
@@ -368,6 +395,76 @@ export class Game {
       this.hud.setFreeLook(false);
     }
     this.hud.setControlsOpen(this.controlsOpen);
+  }
+
+  toggleSettings() {
+    if (this.inventoryOpen || this.shopOpen || this.storageOpen || this.adminOpen || this.saveOpen || this.controlsOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.settingsOpen = !this.settingsOpen;
+    if (this.settingsOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+    }
+    this.hud.setSettingsOpen(this.settingsOpen, this.settingsManager.data);
+  }
+
+  openLayoutEditor() {
+    if (this.settingsOpen) {
+      this.settingsOpen = false;
+      this.hud.setSettingsOpen(false);
+    }
+    this.layoutEditOpen = true;
+    this.input.exitPointerLock();
+    this.sound.updateEngineSound(false);
+    this.hud.setLayoutEditMode(true);
+  }
+
+  closeLayoutEditor() {
+    this.layoutEditOpen = false;
+    this.hud.setLayoutEditMode(false);
+    this.settingsManager.save();
+    this.settingsOpen = true;
+    this.hud.setSettingsOpen(true, this.settingsManager.data);
+    this.hud.showBanner('💾 Control layout & alignment saved!', 1800);
+  }
+
+  _handleSettingsAction(action) {
+    if (!action) return;
+    if (action.type === 'gfxPreset') {
+      this.settingsManager.applyGraphicsPreset(action.value);
+    } else if (action.type === 'sensPreset') {
+      this.settingsManager.applySensitivityPreset(action.value);
+    } else if (action.type === 'layoutPreset') {
+      this.settingsManager.applyControlPreset(action.value);
+    } else if (action.type === 'graphics') {
+      this.settingsManager.data.graphics[action.key] = action.value;
+      this.settingsManager.save();
+    } else if (action.type === 'sensitivity') {
+      this.settingsManager.data.sensitivity[action.key] = action.value;
+      if (action.key !== 'invertY') this.settingsManager.data.sensitivity.preset = 'custom';
+      this.settingsManager.save();
+    } else if (action.type === 'controls') {
+      this.settingsManager.data.controls[action.key] = action.value;
+      this.settingsManager.save();
+    } else if (action.type === 'offset') {
+      this.settingsManager.setOffset(action.key, action.x, action.y);
+    } else if (action.type === 'resetAll') {
+      this.settingsManager.resetAll();
+      this.hud.showBanner('↺ Reset all Graphics, Sensitivity & Layout settings.', 1800);
+    }
+    this.applyUserSettings(this.settingsManager.data);
+  }
+
+  applyUserSettings(data) {
+    if (!data) return;
+    this.reducedMotion = Boolean(data.graphics.reducedMotion);
+    this.engine.applyGraphics(data.graphics);
+    this.world?.setShadowEnabled(data.graphics.shadows);
+    this.hud.syncSettingsUI(data);
   }
 
   toggleSave() {
@@ -1142,6 +1239,8 @@ export class Game {
       this.saveOpen = false;
       this.hud.setSaveOpen(false, null, this.activeWorldId);
     }
+    if (this.layoutEditOpen) this.closeLayoutEditor();
+    if (this.settingsOpen) this.toggleSettings();
     if (this.controlsOpen) this.toggleControls();
     if (this.adminOpen) this.toggleAdmin();
     if (this.shopOpen) this.toggleShop();
@@ -1181,7 +1280,17 @@ export class Game {
       this.useSelectedItem();
     }
 
-    if (this.activeWorldId && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead) {
+    if (this.settingsManager?.data?.graphics?.showFps) {
+      this._fpsFrames += 1;
+      this._fpsAccum += dt;
+      if (this._fpsAccum >= 0.45) {
+        this.hud.setFPS(this._fpsFrames / this._fpsAccum);
+        this._fpsFrames = 0;
+        this._fpsAccum = 0;
+      }
+    }
+
+    if (this.activeWorldId && !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.player?.dead) {
       this.elapsed += dt;
       this._update(dt);
     } else {
@@ -1211,8 +1320,15 @@ export class Game {
     const turn = this.input.getCameraTurn();
     const freeLook = this.input.isFreeLookActive();
 
-    const yawDelta = -mouseX * cam.mouseSensitivity + turn * cam.rotateSpeed * dt;
-    const pitchDelta = mouseY * cam.mouseSensitivity;
+    const sens = this.settingsManager?.data?.sensitivity || { camera: 1, ads: 0.72, firing: 0.88, invertY: false };
+    const equippedWep = this._getEquippedWeaponId();
+    const isAdsCheck = Boolean(equippedWep) && !freeLook && this.input.isAiming();
+    const isFireCheck = Boolean(equippedWep) && !freeLook && this.input.isFiring();
+    const sensMult = isFireCheck && !this.drivingMode ? sens.firing : isAdsCheck ? sens.ads : sens.camera;
+    const invertSign = sens.invertY ? -1 : 1;
+
+    const yawDelta = -mouseX * cam.mouseSensitivity * sensMult + turn * cam.rotateSpeed * dt;
+    const pitchDelta = mouseY * cam.mouseSensitivity * sensMult * invertSign;
     this.cameraDistance = THREE.MathUtils.clamp(
       this.cameraDistance + zoomDelta * 0.01,
       cam.minDistance,
@@ -2272,7 +2388,8 @@ export class Game {
       maxPitch
     );
 
-    const targetFov = adsActive ? 42 : 60;
+    const baseFov = this.settingsManager?.data?.graphics?.fov || 60;
+    const targetFov = adsActive ? Math.max(32, baseFov - 18) : baseFov;
     const fovAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
     this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, fovAlpha);
     if (Math.abs(this.engine.camera.fov - this.currentFov) > 0.05) {

@@ -143,6 +143,37 @@ export class Engine {
     return this.sunDir;
   }
 
+  applyGraphics({ quality = 'high', resolutionScale = 1.0, shadows = true, fov = 62 } = {}) {
+    if (this.renderer) {
+      const cap = quality === 'ultra' ? 2 : quality === 'high' ? 1.75 : quality === 'medium' ? 1.35 : 1.0;
+      const dpr = Math.min(window.devicePixelRatio || 1, cap);
+      this.renderer.setPixelRatio(Math.max(0.5, dpr * resolutionScale));
+      this.renderer.shadowMap.enabled = Boolean(shadows);
+      this.renderer.shadowMap.type =
+        quality === 'low' || quality === 'medium' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (this.scene?.fog) {
+      const fogFarMap = { low: 115, medium: 160, high: 215, ultra: 265 };
+      const fogNearMap = { low: 45, medium: 55, high: 65, ultra: 75 };
+      this.scene.fog.near = fogNearMap[quality] ?? 65;
+      this.scene.fog.far = fogFarMap[quality] ?? 215;
+    }
+
+    if (Array.isArray(this.clouds)) {
+      const limit = quality === 'low' ? 3 : quality === 'medium' ? 6 : this.clouds.length;
+      this.clouds.forEach((c, idx) => {
+        c.group.visible = idx < limit;
+      });
+    }
+
+    if (this.camera && Number.isFinite(fov)) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   resize() {
     const width = window.innerWidth;
     const height = window.innerHeight;

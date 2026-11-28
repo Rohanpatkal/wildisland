@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GAME_SETTINGS } from '../src/config/settings.js';
 import { InputManager } from '../src/core/InputManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from '../src/core/SaveSystem.js';
+import { SettingsManager } from '../src/core/SettingsManager.js';
 import { FarmStorage } from '../src/entities/FarmStorage.js';
 import { Inventory } from '../src/entities/Inventory.js';
 import { MarketSystem } from '../src/entities/MarketSystem.js';
@@ -556,7 +557,44 @@ try {
   else globalThis.window = prevWindow;
 }
 
-console.log('ALL 11 TASK VERIFICATIONS PASSED:', {
+// 12. PUBG-style SettingsManager (Graphics presets, Aim Sensitivity curves, Custom Button Alignments)
+const settingsMem = new Map();
+const settingsStorage = {
+  getItem: (k) => (settingsMem.has(k) ? settingsMem.get(k) : null),
+  setItem: (k, v) => settingsMem.set(k, String(v)),
+};
+const sm = new SettingsManager(settingsStorage);
+assert.equal(sm.data.graphics.quality, 'high');
+sm.applyGraphicsPreset('low');
+assert.equal(sm.data.graphics.shadows, false, 'Low graphics preset should disable shadows for FPS');
+assert.equal(sm.data.graphics.resolutionScale, 0.75);
+
+sm.applySensitivityPreset('pro');
+assert.equal(sm.data.sensitivity.camera, 1.9);
+assert.ok(sm.data.sensitivity.ads > 1.0 && sm.data.sensitivity.firing > 1.2);
+
+sm.applyControlPreset('claw');
+assert.equal(sm.data.controls.preset, 'claw');
+assert.equal(sm.data.controls.offsets.fireLeft.y, -120, 'Claw preset should raise Left Quick Fire');
+
+sm.setOffset('fireRight', -28, -42);
+assert.equal(sm.data.controls.preset, 'custom');
+assert.deepEqual(sm.data.controls.offsets.fireRight, { x: -28, y: -42 });
+
+// Reload from persisted JSON to confirm values survive restarts
+const smReloaded = new SettingsManager(settingsStorage);
+assert.equal(smReloaded.data.graphics.quality, 'low');
+assert.equal(smReloaded.data.sensitivity.camera, 1.9);
+assert.deepEqual(smReloaded.data.controls.offsets.fireRight, { x: -28, y: -42 });
+
+smReloaded.applyControlPreset('lefthanded');
+assert.equal(smReloaded.data.controls.leftHanded, true);
+
+smReloaded.resetAll();
+assert.equal(smReloaded.data.graphics.quality, 'high');
+assert.equal(smReloaded.data.sensitivity.preset, 'medium');
+
+console.log('ALL 12 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,
   islandExpandedDelta: +(rAfter - rBefore).toFixed(2),
   farmStatsAfterHarvest: farm.getStats(),

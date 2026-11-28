@@ -14,6 +14,11 @@ export class HUD {
     onToggleAdmin,
     onToggleControls,
     onBackToMenuFromControls,
+    onToggleSettings,
+    onBackToMenuFromSettings,
+    onOpenLayoutEditor,
+    onCloseLayoutEditor,
+    onApplySettingsAction,
     onToggleSave,
     onBackToMenuFromSave,
     onCreateWorld,
@@ -141,6 +146,51 @@ export class HUD {
     this.shopGridEl = document.getElementById('shop-grid');
     this.shopCloseBtn = document.getElementById('shop-close');
     this.freeLookBadgeEl = document.getElementById('freelook-badge');
+    this.fpsBadgeEl = document.getElementById('fps-badge');
+
+    // PUBG-Style Settings & Layout Alignment Elements
+    this.settingsToggleBtn = document.getElementById('settings-toggle');
+    this.settingsMenuEl = document.getElementById('settings-menu');
+    this.settingsBackBtn = document.getElementById('settings-back');
+    this.settingsCloseBtn = document.getElementById('settings-close');
+    this.settingsTabsEl = document.getElementById('settings-tabs');
+    this.settingsTabPanes = {
+      graphics: document.getElementById('settings-tab-graphics'),
+      sensitivity: document.getElementById('settings-tab-sensitivity'),
+      controls: document.getElementById('settings-tab-controls'),
+    };
+    this.gfxQualityPillsEl = document.getElementById('gfx-quality-pills');
+    this.setResInput = document.getElementById('set-res-input');
+    this.setResVal = document.getElementById('set-res-val');
+    this.setFovInput = document.getElementById('set-fov-input');
+    this.setFovVal = document.getElementById('set-fov-val');
+    this.setShadowsToggle = document.getElementById('set-shadows-toggle');
+    this.setFpsToggle = document.getElementById('set-fps-toggle');
+    this.setReducedMotionToggle = document.getElementById('set-reduced-motion');
+    this.setHighContrastToggle = document.getElementById('set-high-contrast');
+
+    this.sensPresetPillsEl = document.getElementById('sens-preset-pills');
+    this.setSensCamInput = document.getElementById('set-sens-cam-input');
+    this.setSensCamVal = document.getElementById('set-sens-cam-val');
+    this.setSensAdsInput = document.getElementById('set-sens-ads-input');
+    this.setSensAdsVal = document.getElementById('set-sens-ads-val');
+    this.setSensFireInput = document.getElementById('set-sens-fire-input');
+    this.setSensFireVal = document.getElementById('set-sens-fire-val');
+    this.setInvertYToggle = document.getElementById('set-invert-y');
+
+    this.touchModePillsEl = document.getElementById('touch-mode-pills');
+    this.layoutPresetPillsEl = document.getElementById('layout-preset-pills');
+    this.setBtnScaleInput = document.getElementById('set-btn-scale-input');
+    this.setBtnScaleVal = document.getElementById('set-btn-scale-val');
+    this.setBtnOpacityInput = document.getElementById('set-btn-opacity-input');
+    this.setBtnOpacityVal = document.getElementById('set-btn-opacity-val');
+    this.openLayoutEditorBtn = document.getElementById('open-layout-editor-btn');
+    this.settingsResetBtn = document.getElementById('settings-reset-btn');
+    this.layoutEditorBarEl = document.getElementById('layout-editor-bar');
+    this.layoutSelectedLabelEl = document.getElementById('layout-selected-label');
+    this.layoutResetBtn = document.getElementById('layout-reset-btn');
+    this.layoutDoneBtn = document.getElementById('layout-done-btn');
+    this.editingLayout = false;
 
     // Admin modal controls
     this.adminMenuEl = document.getElementById('admin-menu');
@@ -287,6 +337,14 @@ export class HUD {
     this.controlsToggleBtn?.addEventListener('click', () => onToggleControls?.());
     this.controlsCloseBtn?.addEventListener('click', () => onToggleControls?.());
     this.controlsBackBtn?.addEventListener('click', () => onBackToMenuFromControls?.());
+    this.settingsToggleBtn?.addEventListener('click', () => onToggleSettings?.());
+    this.settingsCloseBtn?.addEventListener('click', () => onToggleSettings?.());
+    this.settingsBackBtn?.addEventListener('click', () => onBackToMenuFromSettings?.());
+    this.openLayoutEditorBtn?.addEventListener('click', () => onOpenLayoutEditor?.());
+    this.layoutDoneBtn?.addEventListener('click', () => onCloseLayoutEditor?.());
+    this.layoutResetBtn?.addEventListener('click', () => onApplySettingsAction?.({ type: 'layoutPreset', value: 'classic' }));
+    this.onApplySettingsAction = onApplySettingsAction;
+    this._bindSettingsUI();
     this.saveToggleBtn?.addEventListener('click', () => onToggleSave?.());
     this.menuExportBtn?.addEventListener('click', () => this.onExportSaveFile?.(null));
     this.saveCloseBtn?.addEventListener('click', () => onToggleSave?.());
@@ -468,6 +526,7 @@ export class HUD {
       this.touchJoyBaseEl.addEventListener(
         'touchstart',
         (e) => {
+          if (this.editingLayout) return;
           if (e.cancelable) e.preventDefault();
           if (joyTouchId === null && e.changedTouches.length > 0) {
             const t = e.changedTouches[0];
@@ -480,6 +539,7 @@ export class HUD {
       this.touchJoyBaseEl.addEventListener(
         'touchmove',
         (e) => {
+          if (this.editingLayout) return;
           for (const t of e.changedTouches) {
             if (t.identifier === joyTouchId) {
               if (e.cancelable) e.preventDefault();
@@ -506,11 +566,13 @@ export class HUD {
     const bindHold = (btn, holdName) => {
       if (!btn) return;
       const onStart = (e) => {
+        if (this.editingLayout) return;
         if (e.cancelable) e.preventDefault();
         btn.classList.add('is-active');
         input.setTouchHold(holdName, true);
       };
       const onEnd = (e) => {
+        if (this.editingLayout) return;
         if (e.cancelable) e.preventDefault();
         btn.classList.remove('is-active');
         input.setTouchHold(holdName, false);
@@ -526,11 +588,13 @@ export class HUD {
     const bindTap = (btn, keyCode) => {
       if (!btn) return;
       const fireTap = (e) => {
+        if (this.editingLayout) return;
         if (e.cancelable) e.preventDefault();
         input.triggerTouchKey(keyCode);
       };
       btn.addEventListener('touchstart', fireTap, { passive: false });
       btn.addEventListener('click', (e) => {
+        if (this.editingLayout) return;
         // Touchstart already pulses key on touch devices; allow mouse clicks when previewing on desktop
         if (e.detail > 0) input.triggerTouchKey(keyCode);
       });
@@ -553,6 +617,7 @@ export class HUD {
       this.touchFireBtn.addEventListener(
         'touchstart',
         (e) => {
+          if (this.editingLayout) return;
           if (e.cancelable) e.preventDefault();
           if (fireTouchId === null && e.changedTouches.length > 0) {
             const t = e.changedTouches[0];
@@ -568,6 +633,7 @@ export class HUD {
       this.touchFireBtn.addEventListener(
         'touchmove',
         (e) => {
+          if (this.editingLayout) return;
           for (const t of e.changedTouches) {
             if (t.identifier === fireTouchId) {
               if (e.cancelable) e.preventDefault();
@@ -594,6 +660,7 @@ export class HUD {
       this.touchFireBtn.addEventListener('touchend', endFire, { passive: false });
       this.touchFireBtn.addEventListener('touchcancel', endFire, { passive: false });
       this.touchFireBtn.addEventListener('mousedown', (e) => {
+        if (this.editingLayout) return;
         e.preventDefault();
         this.touchFireBtn.classList.add('is-active');
         input.setTouchHold('fire', true);
@@ -608,6 +675,7 @@ export class HUD {
 
     if (this.touchAimBtn) {
       const onAimToggle = (e) => {
+        if (this.editingLayout) return;
         if (e.cancelable) e.preventDefault();
         const active = input.toggleTouchAim();
         this.touchAimBtn.classList.toggle('is-active', active);
@@ -703,6 +771,283 @@ export class HUD {
           if (state.vehInteractLabel) this.touchVehInteractBtn.textContent = state.vehInteractLabel;
         }
       }
+    }
+  }
+
+  _bindSettingsUI() {
+    this.settingsTabsEl?.querySelectorAll('[data-stab]').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const key = tabBtn.dataset.stab;
+        this.settingsTabsEl.querySelectorAll('[data-stab]').forEach((b) => {
+          const active = b.dataset.stab === key;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        for (const [k, pane] of Object.entries(this.settingsTabPanes)) {
+          if (pane) pane.hidden = k !== key;
+        }
+      });
+    });
+
+    this.gfxQualityPillsEl?.querySelectorAll('[data-gfx-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onApplySettingsAction?.({ type: 'gfxPreset', value: btn.dataset.gfxPreset });
+      });
+    });
+
+    this.setResInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'resolutionScale', value: Number(this.setResInput.value) / 100 });
+    });
+    this.setFovInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'fov', value: Number(this.setFovInput.value) });
+    });
+    this.setShadowsToggle?.addEventListener('change', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'shadows', value: this.setShadowsToggle.checked });
+    });
+    this.setFpsToggle?.addEventListener('change', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'showFps', value: this.setFpsToggle.checked });
+    });
+    this.setReducedMotionToggle?.addEventListener('change', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'reducedMotion', value: this.setReducedMotionToggle.checked });
+    });
+    this.setHighContrastToggle?.addEventListener('change', () => {
+      this.onApplySettingsAction?.({ type: 'graphics', key: 'highContrast', value: this.setHighContrastToggle.checked });
+    });
+
+    this.sensPresetPillsEl?.querySelectorAll('[data-sens-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onApplySettingsAction?.({ type: 'sensPreset', value: btn.dataset.sensPreset });
+      });
+    });
+    this.setSensCamInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'sensitivity', key: 'camera', value: Number(this.setSensCamInput.value) / 100 });
+    });
+    this.setSensAdsInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'sensitivity', key: 'ads', value: Number(this.setSensAdsInput.value) / 100 });
+    });
+    this.setSensFireInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'sensitivity', key: 'firing', value: Number(this.setSensFireInput.value) / 100 });
+    });
+    this.setInvertYToggle?.addEventListener('change', () => {
+      this.onApplySettingsAction?.({ type: 'sensitivity', key: 'invertY', value: this.setInvertYToggle.checked });
+    });
+
+    this.touchModePillsEl?.querySelectorAll('[data-touch-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onApplySettingsAction?.({ type: 'controls', key: 'touchMode', value: btn.dataset.touchMode });
+      });
+    });
+    this.layoutPresetPillsEl?.querySelectorAll('[data-layout-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onApplySettingsAction?.({ type: 'layoutPreset', value: btn.dataset.layoutPreset });
+      });
+    });
+    this.setBtnScaleInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'controls', key: 'buttonScale', value: Number(this.setBtnScaleInput.value) / 100 });
+    });
+    this.setBtnOpacityInput?.addEventListener('input', () => {
+      this.onApplySettingsAction?.({ type: 'controls', key: 'buttonOpacity', value: Number(this.setBtnOpacityInput.value) / 100 });
+    });
+    this.settingsResetBtn?.addEventListener('click', () => {
+      this.onApplySettingsAction?.({ type: 'resetAll' });
+    });
+
+    this._bindDragAlignEditor();
+  }
+
+  _bindDragAlignEditor() {
+    const items = [
+      { el: this.touchJoyBaseEl, key: 'joy', name: 'Move Joystick' },
+      { el: this.touchFireLeftBtn, key: 'fireLeft', name: 'Left Quick Fire' },
+      { el: this.touchFireBtn, key: 'fireRight', name: 'Right Fire Trigger' },
+      { el: this.touchAimBtn, key: 'aim', name: 'Scope / Aim' },
+      { el: this.touchJumpBtn, key: 'jump', name: 'Jump' },
+      { el: this.touchReloadBtn, key: 'reload', name: 'Reload' },
+    ];
+    this.currentOffsets = {
+      joy: { x: 0, y: 0 },
+      fireLeft: { x: 0, y: 0 },
+      fireRight: { x: 0, y: 0 },
+      aim: { x: 0, y: 0 },
+      jump: { x: 0, y: 0 },
+      reload: { x: 0, y: 0 },
+    };
+
+    for (const item of items) {
+      if (!item.el) continue;
+      let startX = 0;
+      let startY = 0;
+      let baseOffX = 0;
+      let baseOffY = 0;
+      let dragging = false;
+
+      const begin = (clientX, clientY) => {
+        if (!this.editingLayout) return;
+        dragging = true;
+        startX = clientX;
+        startY = clientY;
+        const cur = this.currentOffsets[item.key] || { x: 0, y: 0 };
+        baseOffX = cur.x;
+        baseOffY = cur.y;
+        item.el.classList.add('is-dragging');
+        if (this.layoutSelectedLabelEl) {
+          this.layoutSelectedLabelEl.textContent = `Aligning: ${item.name} (${baseOffX}px, ${baseOffY}px)`;
+        }
+      };
+
+      const move = (clientX, clientY) => {
+        if (!dragging || !this.editingLayout) return;
+        const nx = Math.round(Math.max(-340, Math.min(340, baseOffX + (clientX - startX))));
+        const ny = Math.round(Math.max(-300, Math.min(200, baseOffY + (clientY - startY))));
+        this.currentOffsets[item.key] = { x: nx, y: ny };
+        if (this.layoutSelectedLabelEl) {
+          this.layoutSelectedLabelEl.textContent = `Aligning: ${item.name} (${nx}px, ${ny}px)`;
+        }
+        this.onApplySettingsAction?.({ type: 'offset', key: item.key, x: nx, y: ny });
+      };
+
+      const end = () => {
+        if (!dragging) return;
+        dragging = false;
+        item.el.classList.remove('is-dragging');
+      };
+
+      item.el.addEventListener('mousedown', (e) => {
+        if (!this.editingLayout) return;
+        e.preventDefault();
+        begin(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => move(e.clientX, e.clientY));
+      window.addEventListener('mouseup', end);
+
+      item.el.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!this.editingLayout || e.changedTouches.length === 0) return;
+          if (e.cancelable) e.preventDefault();
+          const t = e.changedTouches[0];
+          begin(t.clientX, t.clientY);
+        },
+        { passive: false }
+      );
+      window.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!dragging || !this.editingLayout || e.changedTouches.length === 0) return;
+          const t = e.changedTouches[0];
+          move(t.clientX, t.clientY);
+        },
+        { passive: false }
+      );
+      window.addEventListener('touchend', end);
+      window.addEventListener('touchcancel', end);
+    }
+  }
+
+  setSettingsOpen(open, settingsData = null) {
+    if (!this.settingsMenuEl) return;
+    this.settingsMenuEl.hidden = !open;
+    this.settingsToggleBtn?.setAttribute('aria-expanded', String(open));
+    if (open && settingsData) {
+      this.syncSettingsUI(settingsData);
+      this.settingsCloseBtn?.focus();
+    }
+  }
+
+  setLayoutEditMode(active) {
+    this.editingLayout = Boolean(active);
+    document.body.classList.toggle('is-editing-layout', this.editingLayout);
+    if (this.layoutEditorBarEl) this.layoutEditorBarEl.hidden = !this.editingLayout;
+    for (const el of [
+      this.touchJoyBaseEl,
+      this.touchFireLeftBtn,
+      this.touchFireBtn,
+      this.touchAimBtn,
+      this.touchJumpBtn,
+      this.touchReloadBtn,
+    ]) {
+      el?.classList.toggle('layout-editable', this.editingLayout);
+    }
+  }
+
+  setFPS(fps) {
+    if (this.fpsBadgeEl && !this.fpsBadgeEl.hidden) {
+      this.fpsBadgeEl.textContent = `${Math.round(fps)} FPS`;
+    }
+  }
+
+  syncSettingsUI(data) {
+    if (!data) return;
+    const { graphics: g, sensitivity: s, controls: c } = data;
+
+    // 1. Graphics UI & CSS
+    this.gfxQualityPillsEl?.querySelectorAll('[data-gfx-preset]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.gfxPreset === g.quality);
+    });
+    if (this.setResInput) this.setResInput.value = String(Math.round(g.resolutionScale * 100));
+    if (this.setResVal) this.setResVal.textContent = `${Math.round(g.resolutionScale * 100)}%`;
+    if (this.setFovInput) this.setFovInput.value = String(Math.round(g.fov));
+    if (this.setFovVal) this.setFovVal.textContent = `${Math.round(g.fov)}°`;
+    if (this.setShadowsToggle) this.setShadowsToggle.checked = Boolean(g.shadows);
+    if (this.setFpsToggle) this.setFpsToggle.checked = Boolean(g.showFps);
+    if (this.fpsBadgeEl) this.fpsBadgeEl.hidden = !g.showFps;
+    if (this.setReducedMotionToggle) this.setReducedMotionToggle.checked = Boolean(g.reducedMotion);
+    if (this.reducedMotionToggle) this.reducedMotionToggle.checked = Boolean(g.reducedMotion);
+    if (this.setHighContrastToggle) this.setHighContrastToggle.checked = Boolean(g.highContrast);
+    if (this.highContrastToggle) this.highContrastToggle.checked = Boolean(g.highContrast);
+    document.body.classList.toggle('high-contrast', Boolean(g.highContrast));
+
+    // 2. Sensitivity UI
+    this.sensPresetPillsEl?.querySelectorAll('[data-sens-preset]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.sensPreset === s.preset);
+    });
+    if (this.setSensCamInput) this.setSensCamInput.value = String(Math.round(s.camera * 100));
+    if (this.setSensCamVal) this.setSensCamVal.textContent = `${Math.round(s.camera * 100)}%`;
+    if (this.setSensAdsInput) this.setSensAdsInput.value = String(Math.round(s.ads * 100));
+    if (this.setSensAdsVal) this.setSensAdsVal.textContent = `${Math.round(s.ads * 100)}%`;
+    if (this.setSensFireInput) this.setSensFireInput.value = String(Math.round(s.firing * 100));
+    if (this.setSensFireVal) this.setSensFireVal.textContent = `${Math.round(s.firing * 100)}%`;
+    if (this.setInvertYToggle) this.setInvertYToggle.checked = Boolean(s.invertY);
+
+    // 3. Control Layout & Button Alignment CSS Variables
+    this.touchModePillsEl?.querySelectorAll('[data-touch-mode]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.touchMode === c.touchMode);
+    });
+    this.layoutPresetPillsEl?.querySelectorAll('[data-layout-preset]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.layoutPreset === c.preset);
+    });
+    if (this.setBtnScaleInput) this.setBtnScaleInput.value = String(Math.round(c.buttonScale * 100));
+    if (this.setBtnScaleVal) this.setBtnScaleVal.textContent = `${Math.round(c.buttonScale * 100)}%`;
+    if (this.setBtnOpacityInput) this.setBtnOpacityInput.value = String(Math.round(c.buttonOpacity * 100));
+    if (this.setBtnOpacityVal) this.setBtnOpacityVal.textContent = `${Math.round(c.buttonOpacity * 100)}%`;
+
+    const autoTouch =
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window ||
+        (navigator && navigator.maxTouchPoints > 0) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches);
+    const shouldTouch = c.touchMode === 'on' ? true : c.touchMode === 'off' ? false : Boolean(autoTouch);
+    this.setTouchEnabled(shouldTouch);
+
+    document.body.classList.toggle('is-left-handed', Boolean(c.leftHanded));
+    const rootStyle = document.documentElement?.style;
+    if (rootStyle) {
+      rootStyle.setProperty('--touch-btn-scale', String(c.buttonScale));
+      rootStyle.setProperty('--touch-btn-opacity', String(c.buttonOpacity));
+      const o = c.offsets || {};
+      this.currentOffsets = { ...o };
+      rootStyle.setProperty('--joy-off-x', `${o.joy?.x || 0}px`);
+      rootStyle.setProperty('--joy-off-y', `${o.joy?.y || 0}px`);
+      rootStyle.setProperty('--fire-left-off-x', `${o.fireLeft?.x || 0}px`);
+      rootStyle.setProperty('--fire-left-off-y', `${o.fireLeft?.y || 0}px`);
+      rootStyle.setProperty('--fire-right-off-x', `${o.fireRight?.x || 0}px`);
+      rootStyle.setProperty('--fire-right-off-y', `${o.fireRight?.y || 0}px`);
+      rootStyle.setProperty('--aim-off-x', `${o.aim?.x || 0}px`);
+      rootStyle.setProperty('--aim-off-y', `${o.aim?.y || 0}px`);
+      rootStyle.setProperty('--jump-off-x', `${o.jump?.x || 0}px`);
+      rootStyle.setProperty('--jump-off-y', `${o.jump?.y || 0}px`);
+      rootStyle.setProperty('--reload-off-x', `${o.reload?.x || 0}px`);
+      rootStyle.setProperty('--reload-off-y', `${o.reload?.y || 0}px`);
     }
   }
 

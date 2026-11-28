@@ -47,6 +47,7 @@
           <div class="hud-pill hud-accent" id="freelook-badge" aria-live="polite" hidden>
             Free Look (Alt)
           </div>
+          <div class="hud-pill hud-fps-pill" id="fps-badge" hidden>60 FPS</div>
         </div>
 
         <div class="hud-center">
@@ -827,7 +828,17 @@
               aria-expanded="false"
               aria-controls="controls-menu"
             >
-              <span>🎮 Controls</span>
+              <span>🎮 Keybinds</span>
+              <span class="game-menu-arrow">›</span>
+            </button>
+            <button
+              id="settings-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="settings-menu"
+            >
+              <span>🛠️ Graphics, Sensitivity &amp; Layout</span>
               <span class="game-menu-arrow">›</span>
             </button>
             <button
@@ -865,6 +876,199 @@
               <span>High contrast HUD</span>
             </label>
           </section>
+        </div>
+      </div>
+
+      <!-- PUBG-Style Settings Modal (Graphics, Sensitivity, Control Alignment) -->
+      <div
+        id="settings-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        hidden
+      >
+        <div class="panel settings-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="settings-modal-title">🛠️ Game Settings</h2>
+              <p class="inventory-hint">
+                Tune Graphics FPS, PUBG Aim Sensitivity, and Custom Touch Button Alignment.
+              </p>
+            </div>
+            <div class="controls-header-actions">
+              <button id="settings-back" class="secondary-button menu-opt-btn" type="button">← Menu</button>
+              <button id="settings-close" class="hud-button" type="button">Close</button>
+            </div>
+          </div>
+
+          <div class="settings-tabs" id="settings-tabs" role="tablist">
+            <button type="button" class="settings-tab is-active" data-stab="graphics" role="tab" aria-selected="true">
+              🎨 Graphics
+            </button>
+            <button type="button" class="settings-tab" data-stab="sensitivity" role="tab" aria-selected="false">
+              🎯 Sensitivity
+            </button>
+            <button type="button" class="settings-tab" data-stab="controls" role="tab" aria-selected="false">
+              🎮 Control Layout
+            </button>
+          </div>
+
+          <!-- Graphics Tab -->
+          <section id="settings-tab-graphics" class="settings-pane">
+            <div class="settings-preset-row">
+              <span>Graphics Quality</span>
+              <div class="settings-pills" id="gfx-quality-pills">
+                <button type="button" class="settings-pill" data-gfx-preset="low">Low</button>
+                <button type="button" class="settings-pill" data-gfx-preset="medium">Medium</button>
+                <button type="button" class="settings-pill is-active" data-gfx-preset="high">High</button>
+                <button type="button" class="settings-pill" data-gfx-preset="ultra">Ultra</button>
+              </div>
+            </div>
+
+            <div class="admin-grid">
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>🖥️ Resolution Scale</span>
+                  <strong id="set-res-val">100%</strong>
+                </div>
+                <input id="set-res-input" type="range" min="50" max="100" step="5" value="100" />
+              </label>
+
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>🔭 Camera FOV</span>
+                  <strong id="set-fov-val">62°</strong>
+                </div>
+                <input id="set-fov-input" type="range" min="55" max="80" step="1" value="62" />
+              </label>
+            </div>
+
+            <div class="settings-toggles-grid">
+              <label class="toggle-row">
+                <input type="checkbox" id="set-shadows-toggle" checked />
+                <span>☀️ Dynamic Shadows</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="set-fps-toggle" />
+                <span>⚡ Show FPS Counter</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="set-reduced-motion" />
+                <span>🌿 Reduced Motion</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="set-high-contrast" />
+                <span>🌓 High Contrast HUD</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Sensitivity Tab -->
+          <section id="settings-tab-sensitivity" class="settings-pane" hidden>
+            <div class="settings-preset-row">
+              <span>Sensitivity Preset</span>
+              <div class="settings-pills" id="sens-preset-pills">
+                <button type="button" class="settings-pill" data-sens-preset="low">Low</button>
+                <button type="button" class="settings-pill is-active" data-sens-preset="medium">Medium</button>
+                <button type="button" class="settings-pill" data-sens-preset="high">High</button>
+                <button type="button" class="settings-pill" data-sens-preset="pro">Pro</button>
+              </div>
+            </div>
+
+            <div class="admin-grid">
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>👁️ Camera Look</span>
+                  <strong id="set-sens-cam-val">100%</strong>
+                </div>
+                <input id="set-sens-cam-input" type="range" min="40" max="250" step="5" value="100" />
+              </label>
+
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>🎯 Scope / ADS Aim</span>
+                  <strong id="set-sens-ads-val">72%</strong>
+                </div>
+                <input id="set-sens-ads-input" type="range" min="25" max="200" step="5" value="72" />
+              </label>
+
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>🔥 Spray / While Firing</span>
+                  <strong id="set-sens-fire-val">88%</strong>
+                </div>
+                <input id="set-sens-fire-input" type="range" min="25" max="200" step="5" value="88" />
+              </label>
+
+              <div class="admin-control">
+                <label class="toggle-row" style="margin-top: 2px">
+                  <input type="checkbox" id="set-invert-y" />
+                  <span>↕️ Invert Vertical Look (Y)</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Controls & Button Alignment Tab -->
+          <section id="settings-tab-controls" class="settings-pane" hidden>
+            <div class="settings-preset-row">
+              <span>Touch Screen UI</span>
+              <div class="settings-pills" id="touch-mode-pills">
+                <button type="button" class="settings-pill is-active" data-touch-mode="auto">Auto</button>
+                <button type="button" class="settings-pill" data-touch-mode="on">Always On</button>
+                <button type="button" class="settings-pill" data-touch-mode="off">Off</button>
+              </div>
+            </div>
+
+            <div class="settings-preset-row">
+              <span>Layout Preset</span>
+              <div class="settings-pills" id="layout-preset-pills">
+                <button type="button" class="settings-pill is-active" data-layout-preset="classic">Classic</button>
+                <button type="button" class="settings-pill" data-layout-preset="claw">3-Finger Claw</button>
+                <button type="button" class="settings-pill" data-layout-preset="lefthanded">Left-Handed</button>
+              </div>
+            </div>
+
+            <div class="admin-grid">
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>📐 Button Scale</span>
+                  <strong id="set-btn-scale-val">100%</strong>
+                </div>
+                <input id="set-btn-scale-input" type="range" min="75" max="135" step="5" value="100" />
+              </label>
+
+              <label class="admin-control">
+                <div class="admin-label-row">
+                  <span>💧 Button Opacity</span>
+                  <strong id="set-btn-opacity-val">92%</strong>
+                </div>
+                <input id="set-btn-opacity-input" type="range" min="35" max="100" step="5" value="92" />
+              </label>
+            </div>
+
+            <div class="actions" style="margin-top: 14px">
+              <button id="open-layout-editor-btn" class="primary-button" type="button">
+                ✋ Customize &amp; Drag Button Positions
+              </button>
+              <button id="settings-reset-btn" class="secondary-button" type="button">
+                ↺ Reset All Settings
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Interactive Floating PUBG Control Alignment Toolbar -->
+      <div id="layout-editor-bar" class="layout-editor-bar" hidden>
+        <div class="layout-editor-info">
+          <strong>✋ Drag any button or joystick to align</strong>
+          <span id="layout-selected-label">Selected: Drag a control</span>
+        </div>
+        <div class="layout-editor-actions">
+          <button id="layout-reset-btn" class="secondary-button menu-opt-btn" type="button">↺ Reset Positions</button>
+          <button id="layout-done-btn" class="primary-button menu-opt-btn" type="button">💾 Save &amp; Done</button>
         </div>
       </div>
 
