@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:assets": "blender --background --python scripts/build_blender_assets.py"
+    "build:assets": "blender --background --python scripts/build_blender_assets.py",
+    "test": "node scripts/verify_game.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

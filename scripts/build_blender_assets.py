@@ -1290,6 +1290,370 @@ def build_gold_rock():
     export_asset("gold_rock")
 
 
+def build_tractor():
+    """Old-style small vintage farm tractor (+Y forward -> -Z in glTF) with rear TractorHitch."""
+    clear_scene()
+    root = create_collection_root("TractorRoot")
+
+    paint_red = make_material("TractorRed", (0.76, 0.16, 0.14), roughness=0.45, metallic=0.15)
+    chassis_dark = make_material("TractorIron", (0.16, 0.18, 0.20), roughness=0.55, metallic=0.65)
+    rim_cream = make_material("TractorRimCream", (0.92, 0.86, 0.70), roughness=0.45)
+    tire_black = make_material("TractorTire", (0.07, 0.07, 0.08), roughness=0.92)
+    seat_tan = make_material("TractorSeat", (0.45, 0.28, 0.14), roughness=0.8)
+    brass_mat = make_material("TractorBrass", (0.85, 0.68, 0.24), roughness=0.3, metallic=0.8)
+    light_mat = make_material(
+        "TractorLight", (1.0, 0.94, 0.7), roughness=0.15, emission=(1.0, 0.9, 0.6), emission_strength=1.0
+    )
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True, rotation=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    # Vintage rounded hood, front radiator grille, chassis frame, rear fenders & seat
+    add_box("Chassis", (0.0, 0.0, 0.56), (0.76, 2.25, 0.34), chassis_dark)
+    add_box("EngineHood", (0.0, 0.42, 0.98), (0.68, 1.38, 0.52), paint_red)
+    add_box("RadiatorGrille", (0.0, 1.12, 0.95), (0.62, 0.08, 0.48), rim_cream)
+    add_box("Footrest", (0.0, -0.45, 0.66), (1.05, 0.55, 0.08), chassis_dark)
+    add_box("SeatBase", (0.0, -0.78, 1.05), (0.52, 0.44, 0.14), seat_tan)
+    add_box("SeatBack", (0.0, -0.98, 1.24), (0.48, 0.12, 0.32), seat_tan)
+
+    # Steering column + wheel
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=10, radius=0.04, depth=0.62, location=(0.0, -0.35, 1.16), rotation=(-0.45, 0.0, 0.0)
+    )
+    col = bpy.context.active_object
+    col.name = "SteeringColumn"
+    assign_material(col, chassis_dark)
+    parent_to(col, root)
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_segments=16, minor_segments=8, major_radius=0.22, minor_radius=0.03, location=(0.0, -0.48, 1.40), rotation=(-0.45, 0.0, 0.0)
+    )
+    wheel = bpy.context.active_object
+    wheel.name = "SteeringWheel"
+    assign_material(wheel, tire_black)
+    parent_to(wheel, root)
+
+    # Spokes so steering wheel turning is clearly visible
+    for s_idx, s_rot in enumerate(((-0.45, 0.0, 0.0), (-0.45, 0.0, math.pi / 2))):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.48, 1.40), rotation=s_rot)
+        spoke = bpy.context.active_object
+        spoke.name = f"SteeringSpoke_{s_idx}"
+        spoke.scale = (0.40, 0.035, 0.025)
+        bpy.ops.object.transform_apply(scale=True)
+        assign_material(spoke, chassis_dark)
+        parent_to(spoke, root)
+
+    # Tall old-style vertical exhaust stack
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.045, depth=0.82, location=(0.24, 0.68, 1.56))
+    stack = bpy.context.active_object
+    stack.name = "ExhaustPipe"
+    assign_material(stack, chassis_dark)
+    set_smooth_shading(stack)
+    parent_to(stack, root)
+
+    # Rear mudguard fenders + headlights + brass cap
+    for side in (-1, 1):
+        add_box(f"Fender_{side}", (side * 0.68, -0.68, 1.10), (0.34, 0.92, 0.10), paint_red)
+        add_box(f"Headlight_{side}", (side * 0.40, 1.04, 1.02), (0.14, 0.10, 0.14), light_mat)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.06, depth=0.08, location=(0.0, 0.96, 1.27))
+    cap = bpy.context.active_object
+    cap.name = "RadiatorCap"
+    assign_material(cap, brass_mat)
+    parent_to(cap, root)
+
+    # Large rear tractor wheels & smaller front wheels
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=18, radius=0.58, depth=0.34, location=(side * 0.72, -0.68, 0.58), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        rt = bpy.context.active_object
+        rt.name = f"RearTire_{side}"
+        assign_material(rt, tire_black)
+        set_smooth_shading(rt)
+        parent_to(rt, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.34, depth=0.36, location=(side * 0.72, -0.68, 0.58), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        rr = bpy.context.active_object
+        rr.name = f"RearRim_{side}"
+        assign_material(rr, rim_cream)
+        set_smooth_shading(rr)
+        parent_to(rr, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=16, radius=0.34, depth=0.22, location=(side * 0.62, 0.92, 0.34), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        ft = bpy.context.active_object
+        ft.name = f"FrontTire_{side}"
+        assign_material(ft, tire_black)
+        set_smooth_shading(ft)
+        parent_to(ft, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=12, radius=0.19, depth=0.24, location=(side * 0.62, 0.92, 0.34), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        fr = bpy.context.active_object
+        fr.name = f"FrontRim_{side}"
+        assign_material(fr, rim_cream)
+        set_smooth_shading(fr)
+        parent_to(fr, root)
+
+    # Rear tow hitch bar + empty attachment point
+    add_box("TowBar", (0.0, -1.28, 0.42), (0.28, 0.42, 0.08), chassis_dark)
+    hitch = bpy.data.objects.new("TractorHitch", None)
+    hitch.location = (0.0, -1.52, 0.42)
+    bpy.context.scene.collection.objects.link(hitch)
+    hitch.parent = root
+
+    export_asset("tractor")
+
+
+def build_tractor_plow():
+    """Compact low-poly 3-share farming plow attachment fitting cleanly behind the vintage tractor."""
+    clear_scene()
+    root = create_collection_root("PlowRoot")
+
+    frame_red = make_material("PlowRed", (0.72, 0.22, 0.16), roughness=0.55)
+    blade_steel = make_material("PlowSteel", (0.70, 0.74, 0.78), roughness=0.28, metallic=0.86)
+    wheel_mat = make_material("PlowWheel", (0.10, 0.10, 0.12), roughness=0.9)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True, rotation=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.34, 0.42), (0.12, 0.68, 0.07), frame_red)
+    add_box("CrossBeam", (0.0, -0.70, 0.42), (1.02, 0.14, 0.10), frame_red)
+    add_box("DepthBrace", (0.0, -0.52, 0.56), (0.52, 0.07, 0.07), frame_red)
+
+    for idx, bx in enumerate((-0.34, 0.0, 0.34)):
+        add_box(f"PlowShank_{idx}", (bx, -0.82, 0.24), (0.06, 0.16, 0.32), frame_red)
+        add_box(f"PlowShare_{idx}", (bx, -0.92, 0.11), (0.20, 0.28, 0.12), blade_steel, rot=(0.24, 0.0, 0.32))
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=12, radius=0.15, depth=0.10, location=(side * 0.56, -0.70, 0.15), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"PlowWheel_{side}"
+        assign_material(w, wheel_mat)
+        parent_to(w, root)
+
+    export_asset("tractor_plow")
+
+
+def build_tractor_seeder():
+    """Compact low-poly seed drill hopper trailer attachment."""
+    clear_scene()
+    root = create_collection_root("SeederRoot")
+
+    green_mat = make_material("SeederGreen", (0.18, 0.56, 0.24), roughness=0.52)
+    iron_mat = make_material("SeederIron", (0.20, 0.22, 0.24), roughness=0.55, metallic=0.6)
+    wood_mat = make_material("SeederBox", (0.62, 0.46, 0.26), roughness=0.8)
+    wheel_mat = make_material("SeederTire", (0.08, 0.08, 0.10), roughness=0.9)
+
+    def add_box(name, loc, scale, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.34, 0.42), (0.12, 0.68, 0.07), iron_mat)
+    add_box("HopperBody", (0.0, -0.86, 0.64), (1.02, 0.50, 0.44), green_mat)
+    add_box("HopperLid", (0.0, -0.86, 0.89), (1.08, 0.56, 0.07), wood_mat)
+
+    for idx, sx in enumerate((-0.32, 0.0, 0.32)):
+        add_box(f"SeedTube_{idx}", (sx, -0.88, 0.24), (0.07, 0.09, 0.32), iron_mat)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.22, depth=0.13, location=(side * 0.58, -0.86, 0.22), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"SeederWheel_{side}"
+        assign_material(w, wheel_mat)
+        parent_to(w, root)
+
+    export_asset("tractor_seeder")
+
+
+def build_tractor_pump():
+    """Compact low-poly water bowser & irrigation sprayer bar attachment."""
+    clear_scene()
+    root = create_collection_root("PumpRoot")
+
+    tank_blue = make_material("WaterTankBlue", (0.12, 0.56, 0.84), roughness=0.35, metallic=0.15)
+    iron_mat = make_material("PumpFrame", (0.20, 0.22, 0.25), roughness=0.55, metallic=0.65)
+    brass_mat = make_material("PumpNozzle", (0.85, 0.68, 0.22), roughness=0.32, metallic=0.8)
+    wheel_mat = make_material("PumpTire", (0.08, 0.08, 0.10), roughness=0.9)
+
+    def add_box(name, loc, scale, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.34, 0.42), (0.12, 0.68, 0.07), iron_mat)
+    add_box("TrailerBed", (0.0, -0.86, 0.34), (0.90, 0.84, 0.10), iron_mat)
+
+    # Compact cylindrical water tank on trailer
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=16, radius=0.33, depth=0.74, location=(0.0, -0.85, 0.72), rotation=(math.pi / 2, 0.0, 0.0)
+    )
+    wt = bpy.context.active_object
+    wt.name = "WaterTank"
+    assign_material(wt, tank_blue)
+    set_smooth_shading(wt)
+    parent_to(wt, root)
+
+    # Compact rear irrigation pump & narrow precision sprayer bar
+    add_box("PumpMotor", (0.0, -1.26, 0.52), (0.28, 0.22, 0.26), brass_mat)
+    add_box("SprayBoom", (0.0, -1.40, 0.48), (1.24, 0.07, 0.07), iron_mat)
+    for idx, nx in enumerate((-0.42, 0.0, 0.42)):
+        add_box(f"SprayNozzle_{idx}", (nx, -1.40, 0.39), (0.05, 0.05, 0.12), brass_mat)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.22, depth=0.14, location=(side * 0.54, -0.86, 0.22), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"PumpWheel_{side}"
+        assign_material(w, wheel_mat)
+        parent_to(w, root)
+
+    export_asset("tractor_pump")
+
+
+def build_sand_collector():
+    """Coastal ocean sand dredger & island expander machine (+Y faces ocean)."""
+    clear_scene()
+    root = create_collection_root("SandCollectorRoot")
+
+    steel_mat = make_material("DredgerSteel", (0.22, 0.26, 0.30), roughness=0.5, metallic=0.65)
+    yellow_mat = make_material("DredgerYellow", (0.92, 0.68, 0.14), roughness=0.42, metallic=0.2)
+    pipe_mat = make_material("DredgerPipe", (0.36, 0.42, 0.46), roughness=0.38, metallic=0.75)
+    sand_pile_mat = make_material("DredgerSandPile", (0.89, 0.82, 0.64), roughness=0.92)
+    beacon_mat = make_material(
+        "DredgerBeacon", (0.14, 0.88, 0.62), roughness=0.2, emission=(0.12, 0.85, 0.58), emission_strength=1.1
+    )
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True, rotation=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    # Base skids & main housing
+    add_box("SkidLeft", (-0.85, 0.0, 0.14), (0.28, 2.5, 0.24), steel_mat)
+    add_box("SkidRight", (0.85, 0.0, 0.14), (0.28, 2.5, 0.24), steel_mat)
+    add_box("Deck", (0.0, 0.0, 0.32), (1.95, 2.2, 0.14), steel_mat)
+    add_box("EngineCab", (0.0, -0.35, 0.92), (1.45, 1.15, 1.05), yellow_mat)
+
+    # Rotating sand drum & sand pile
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=14, radius=0.48, depth=1.1, location=(0.0, 0.52, 0.82), rotation=(0.0, math.pi / 2, 0.0)
+    )
+    drum = bpy.context.active_object
+    drum.name = "CollectorDrum"
+    assign_material(drum, steel_mat)
+    set_smooth_shading(drum)
+    parent_to(drum, root)
+
+    # Ocean suction intake pipe dipping forward (+Y -> -Z toward ocean)
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=10, radius=0.14, depth=2.1, location=(0.0, 1.55, 0.22), rotation=(1.05, 0.0, 0.0)
+    )
+    intake = bpy.context.active_object
+    intake.name = "IntakePipe"
+    assign_material(intake, pipe_mat)
+    set_smooth_shading(intake)
+    parent_to(intake, root)
+
+    # Rear chute pouring sand onto the island (-Y)
+    add_box("SandChute", (0.0, -1.25, 0.55), (0.72, 1.25, 0.14), steel_mat, rot=(0.28, 0.0, 0.0))
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.65, radius2=0.12, depth=0.45, location=(0.0, -1.85, 0.22))
+    pile = bpy.context.active_object
+    pile.name = "SandHeap"
+    assign_material(pile, sand_pile_mat)
+    parent_to(pile, root)
+
+    # Beacon light on cab roof
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.14, depth=0.22, location=(0.0, -0.35, 1.56))
+    beacon = bpy.context.active_object
+    beacon.name = "CollectorBeacon"
+    assign_material(beacon, beacon_mat)
+    parent_to(beacon, root)
+
+    export_asset("sand_collector")
+
+
+def build_wooden_fence():
+    """Defensive wooden barricade fence (2.4m wide along X, 1.35m tall) to block zombies."""
+    clear_scene()
+    root = create_collection_root("WoodenFenceRoot")
+
+    timber_mat = make_material("FenceTimber", (0.48, 0.31, 0.16), roughness=0.88)
+    plank_mat = make_material("FencePlank", (0.58, 0.40, 0.22), roughness=0.84)
+    iron_mat = make_material("FenceBracket", (0.20, 0.22, 0.25), roughness=0.5, metallic=0.7)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = scale
+        bpy.ops.object.transform_apply(scale=True, rotation=True)
+        assign_material(obj, mat)
+        parent_to(obj, root)
+        return obj
+
+    for idx, px in enumerate((-1.05, 0.0, 1.05)):
+        add_box(f"FencePost_{idx}", (px, 0.0, 0.65), (0.18, 0.18, 1.30), timber_mat)
+        bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=0.14, radius2=0.02, depth=0.22, location=(px, 0.0, 1.41), rotation=(0.0, 0.0, math.pi * 0.25))
+        cap = bpy.context.active_object
+        cap.name = f"PostCap_{idx}"
+        assign_material(cap, timber_mat)
+        parent_to(cap, root)
+
+    # Heavy horizontal rails + vertical picket slats
+    add_box("TopRail", (0.0, 0.08, 1.02), (2.36, 0.08, 0.15), plank_mat)
+    add_box("MidRail", (0.0, 0.08, 0.56), (2.36, 0.08, 0.15), plank_mat)
+    add_box("BaseBeam", (0.0, -0.06, 0.16), (2.32, 0.12, 0.20), timber_mat)
+
+    for idx, sx in enumerate((-0.72, -0.36, 0.36, 0.72)):
+        add_box(f"FenceSlat_{idx}", (sx, -0.06, 0.66), (0.16, 0.06, 1.15), plank_mat)
+
+    for side in (-1, 1):
+        add_box(f"IronStrap_{side}", (side * 0.52, 0.13, 0.78), (0.08, 0.03, 0.68), iron_mat, rot=(0.0, 0.65 * side, 0.0))
+
+    export_asset("wooden_fence")
+
+
 def main():
     build_player()
     build_pine_tree()
@@ -1305,6 +1669,12 @@ def main():
     build_axe()
     build_pickaxe()
     build_gold_rock()
+    build_tractor()
+    build_tractor_plow()
+    build_tractor_seeder()
+    build_tractor_pump()
+    build_sand_collector()
+    build_wooden_fence()
 
 
 if __name__ == "__main__":

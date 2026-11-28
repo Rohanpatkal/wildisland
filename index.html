@@ -13,10 +13,13 @@
       <header class="hud" aria-label="Game status">
         <div class="hud-group">
           <div class="hud-pill" id="kills-display" aria-live="polite">
-            🧟 Kills: <strong id="kills-value">0</strong>
+            🧟 <strong id="kills-value">0</strong>
+          </div>
+          <div class="hud-pill wave-pill" id="wave-display" aria-live="polite">
+            <span id="wave-text">☀️ Calm 10:00</span>
           </div>
           <div class="hud-pill" id="resources-display" aria-live="polite">
-            🪵 <strong id="wood-value">0</strong> · 🪨 <strong id="stone-value">0</strong> · ✨ <strong id="gold-value">0</strong>
+            🪵 <strong id="wood-value">0</strong> · 🪨 <strong id="stone-value">0</strong> · ✨ <strong id="gold-value">0</strong> · 🌾 <strong id="crop-value">0</strong>
           </div>
           <div class="hud-pill" id="coins-display" aria-live="polite">
             🪙 <strong id="coins-value">150</strong>
@@ -25,7 +28,16 @@
             Free Look (Alt)
           </div>
         </div>
+
+        <div class="compass-bar" id="compass-bar" aria-hidden="true">
+          <span class="compass-dir" id="compass-text">N · 0°</span>
+          <span class="compass-hint">W: Store · E: Pool · S: Farm · Coast: Sand Expander</span>
+        </div>
+
         <div class="hud-group">
+          <button id="admin-toggle" class="hud-button" type="button" aria-expanded="false" aria-controls="admin-menu">
+            ⚙️ Admin
+          </button>
           <button id="sound-toggle" class="hud-button" type="button" aria-pressed="false">
             🔊 SFX
           </button>
@@ -81,6 +93,15 @@
         <div id="reload-track" class="reload-track" hidden>
           <div id="reload-fill" class="reload-fill"></div>
         </div>
+      </aside>
+
+      <!-- Bottom-right Tractor & Farming / Sand Machine Status Card -->
+      <aside id="farm-hud" class="weapon-hud farm-hud" aria-label="Farming and expansion status" hidden>
+        <div class="weapon-top">
+          <strong id="farm-title">🚜 Tractor</strong>
+          <span id="farm-badge" class="weapon-mode">No Hitch (T)</span>
+        </div>
+        <div class="farm-sub" id="farm-sub">Attach Plow → Seeder → Water Pump</div>
       </aside>
 
       <!-- Bottom-center PUBG-style Oxygen + Boost + Health & Minecraft-style Hotbar -->
@@ -203,18 +224,114 @@
             <div>
               <h2 id="shop-title">🏪 WildLand Supply Store</h2>
               <p class="inventory-hint">
-                Buy tools, weapons, supplies &amp; vehicles — or sell Wood, Stone, and Gold for Coins.
+                Browse Vehicles, Farm Tools, Weapons &amp; Supplies — or sell harvested resources below.
               </p>
             </div>
             <div class="hud-pill">🪙 <strong id="shop-coins">150</strong></div>
           </div>
 
           <div class="sell-bar" id="shop-sell-bar"></div>
-          <div class="shop-grid" id="shop-grid"></div>
+          <div class="shop-tabs" id="shop-tabs" role="tablist" aria-label="Store categories"></div>
+          <div class="shop-sections" id="shop-grid"></div>
 
           <div class="actions">
             <button id="shop-close" class="secondary-button" type="button">
-              Close Shop (G / Esc)
+              Close Store (G / Esc)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin Tuning Panel Modal -->
+      <div
+        id="admin-menu"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-title"
+        hidden
+      >
+        <div class="panel admin-panel">
+          <div class="inventory-header">
+            <div>
+              <h2 id="admin-title">⚙️ Game Tuning &amp; Admin Panel</h2>
+              <p class="inventory-hint">
+                Adjust crop growth speed, vehicle speeds, and zombie wave intervals live.
+              </p>
+            </div>
+            <button id="admin-close" class="hud-button" type="button">Close (F9 / Esc)</button>
+          </div>
+
+          <div class="admin-grid">
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🌾 Wheat Growth Time</span>
+                <strong id="admin-wheat-val">45 s</strong>
+              </div>
+              <input id="admin-wheat-input" type="range" min="5" max="180" step="5" value="45" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🚜 Tractor Speed</span>
+                <strong id="admin-tractor-val">4.6 m/s</strong>
+              </div>
+              <input id="admin-tractor-input" type="range" min="1.5" max="12" step="0.2" value="4.6" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🚙 Buggy Speed</span>
+                <strong id="admin-buggy-val">20 m/s</strong>
+              </div>
+              <input id="admin-buggy-input" type="range" min="6" max="35" step="1" value="20" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🛡️ Tank Speed</span>
+                <strong id="admin-tank-val">13 m/s</strong>
+              </div>
+              <input id="admin-tank-input" type="range" min="4" max="25" step="1" value="13" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>⏳ Zombie Wave Min Delay</span>
+                <strong id="admin-zmin-val">5 min</strong>
+              </div>
+              <input id="admin-zmin-input" type="range" min="1" max="20" step="1" value="5" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>⏳ Zombie Wave Max Delay</span>
+                <strong id="admin-zmax-val">15 min</strong>
+              </div>
+              <input id="admin-zmax-input" type="range" min="1" max="30" step="1" value="15" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🧟 Zombie Wave Duration</span>
+                <strong id="admin-zwave-val">120 s</strong>
+              </div>
+              <input id="admin-zwave-input" type="range" min="30" max="300" step="15" value="120" />
+            </label>
+          </div>
+
+          <div class="admin-actions-row">
+            <button id="admin-trigger-wave" class="primary-button" type="button">
+              🧟 Start Zombie Wave Now
+            </button>
+            <button id="admin-end-wave" class="secondary-button" type="button">
+              ☀️ End Current Wave
+            </button>
+            <button id="admin-give-coins" class="secondary-button" type="button">
+              🪙 +500 Coins
+            </button>
+            <button id="admin-reset-tuning" class="secondary-button" type="button">
+              ↺ Reset Defaults
             </button>
           </div>
         </div>
@@ -262,10 +379,14 @@
               <li><kbd>1</kbd>–<kbd>9</kbd> — Select hotbar slot / weapon</li>
               <li><kbd>Left Click</kbd> or <kbd>J</kbd> — Fire weapon</li>
               <li><kbd>Right Click</kbd> or <kbd>K</kbd> — Aim (ADS)</li>
-              <li><kbd>R</kbd> — Reload · <kbd>B</kbd> — Switch Auto / Single</li>
+              <li><kbd>R</kbd> — Reload weapon / Refill Tractor Seeder &amp; Water Sprayer</li>
+              <li><kbd>B</kbd> — Switch Auto / Single fire mode</li>
               <li><kbd>F</kbd> — Use selected medical / boost item</li>
-              <li><kbd>G</kbd> — Open Supply Store (at Store House)</li>
-              <li><kbd>V</kbd> — Enter / Exit Vehicle (near Buggy)</li>
+              <li><kbd>G</kbd> — Open Store (at Shop) / Expand Island (at Sand Machine)</li>
+              <li><kbd>V</kbd> — Enter / Exit Tractor, Buggy, or Tank</li>
+              <li><kbd>T</kbd> — Attach / Detach Plow, Seeder, or Water Pump</li>
+              <li><kbd>N</kbd> — Start / Stop attached Tractor farming tool</li>
+              <li><kbd>F9</kbd> or <kbd>`</kbd> — Open Admin Tuning Panel</li>
               <li><kbd>I</kbd> or <kbd>Tab</kbd> — Open Inventory</li>
               <li><kbd>C</kbd> — Celebrate / Cheer</li>
               <li><kbd>Mouse</kbd> or <kbd>Q</kbd> / <kbd>E</kbd> — Look / Orbit camera</li>

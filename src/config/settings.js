@@ -48,6 +48,15 @@ export const GAME_SETTINGS = {
     reducedMotion: false,
     highContrast: false,
   },
+  tuning: {
+    tractorSpeed: 4.6,
+    buggySpeed: 20,
+    tankSpeed: 13,
+    wheatGrowthSeconds: 45,
+    zombieMinDelayMin: 5,
+    zombieMaxDelayMin: 15,
+    zombieWaveSeconds: 120,
+  },
 };
 
 /**

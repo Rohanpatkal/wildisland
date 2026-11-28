@@ -23,6 +23,11 @@ export class Tank {
     this.yaw = 0;
     this.turretWorldYaw = 0;
     this.radius = 2.15;
+    this.maxForwardSpeed = GAME_SETTINGS.tuning.tankSpeed;
+  }
+
+  setMaxSpeed(speed) {
+    this.maxForwardSpeed = Math.max(3, Number(speed) || 13);
   }
 
   _createFallbackMesh() {
@@ -84,14 +89,13 @@ export class Tank {
     return dx * dx + dz * dz <= maxDist * maxDist;
   }
 
-  getExitPosition() {
+  getExitPosition(getMaxRadius = null) {
     const sideX = -Math.cos(this.yaw) * 2.8;
     const sideZ = Math.sin(this.yaw) * 2.8;
-    const clamped = clampToIsland(
-      this.mesh.position.x + sideX,
-      this.mesh.position.z + sideZ,
-      GAME_SETTINGS.world.playBoundary
-    );
+    const tx = this.mesh.position.x + sideX;
+    const tz = this.mesh.position.z + sideZ;
+    const maxR = getMaxRadius ? getMaxRadius(tx, tz, 0.8) : GAME_SETTINGS.world.playBoundary;
+    const clamped = clampToIsland(tx, tz, maxR);
     return new THREE.Vector3(clamped.x, 0, clamped.z);
   }
 
@@ -109,9 +113,9 @@ export class Tank {
     if (!this.owned) return;
 
     const { forward, right } = input.getMoveAxes();
-    const maxForward = 13;
-    const maxReverse = -7;
-    const accel = 18;
+    const maxForward = this.maxForwardSpeed;
+    const maxReverse = -Math.max(3, maxForward * 0.54);
+    const accel = maxForward * 1.38;
     const brake = 32;
     const drag = 14;
 
@@ -174,6 +178,7 @@ export class Tank {
 
   _collides(x, z, obstacles) {
     for (const obs of obstacles) {
+      if (obs.radius <= 0) continue;
       const dx = x - obs.x;
       const dz = z - obs.z;
       const minDist = this.radius + obs.radius;

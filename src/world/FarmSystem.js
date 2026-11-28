@@ -1,0 +1,266 @@
+import * as THREE from 'three';
+import { GAME_SETTINGS } from '../config/settings.js';
+
+const PLOT_SIZE = 1.15;
+
+/**
+ * Manages compact realistic furrowed farmland, seeded rows, irrigated soil,
+ * swaying wheat crops, particle bursts, and harvesting.
+ */
+export class FarmSystem {
+  constructor(scene) {
+    this.scene = scene;
+    this.plots = new Map();
+    this.particles = [];
+    this.growthDuration = GAME_SETTINGS.tuning.wheatGrowthSeconds;
+
+    this.soilPadGeo = new THREE.BoxGeometry(1.10, 0.035, 1.10);
+    this.ridgeGeo = new THREE.BoxGeometry(0.24, 0.055, 1.06);
+    this.tilledMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 });
+    this.wateredMat = new THREE.MeshStandardMaterial({ color: 0x361f0f, roughness: 0.48 });
+
+    this.seedMoundGeo = new THREE.SphereGeometry(0.06, 5, 4);
+    this.seedMoundMat = new THREE.MeshStandardMaterial({ color: 0x52341b, roughness: 0.9 });
+    this.sproutGeo = new THREE.ConeGeometry(0.055, 0.19, 5);
+    this.sproutMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.72 });
+
+    this.stalkGeo = new THREE.CylinderGeometry(0.022, 0.035, 0.62, 5);
+    this.stalkMat = new THREE.MeshStandardMaterial({ color: 0xd9a426, roughness: 0.68 });
+    this.earGeo = new THREE.ConeGeometry(0.052, 0.22, 5);
+    this.earMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.52 });
+
+    this.fxGeo = new THREE.BoxGeometry(0.075, 0.075, 0.075);
+    this.elapsed = 0;
+  }
+
+  _snap(val) {
+    return Math.round(val / PLOT_SIZE) * PLOT_SIZE;
+  }
+
+  _key(gx, gz) {
+    return `${gx.toFixed(2)},${gz.toFixed(2)}`;
+  }
+
+  applyEquipment(equipmentType, worldX, worldZ, world, tractorYaw = 0) {
+    const gx = this._snap(worldX);
+    const gz = this._snap(worldZ);
+
+    if (!world.canFarmAt(gx, gz)) return null;
+
+    const key = this._key(gx, gz);
+    let plot = this.plots.get(key);
+
+    if (equipmentType === 'plow') {
+      if (plot) return null;
+      const y = world.getFloorY(gx, gz);
+      const group = new THREE.Group();
+      group.position.set(gx, y + 0.015, gz);
+
+      // Snap furrow ridge orientation cleanly along the driving direction (N/S or E/W)
+      const alignEW = Math.abs(Math.sin(tractorYaw)) > Math.abs(Math.cos(tractorYaw));
+      const furrowGroup = new THREE.Group();
+      if (alignEW) furrowGroup.rotation.y = Math.PI * 0.5;
+      group.add(furrowGroup);
+
+      const soilPad = new THREE.Mesh(this.soilPadGeo, this.tilledMat);
+      soilPad.receiveShadow = true;
+      furrowGroup.add(soilPad);
+
+      const ridges = [];
+      for (const rx of [-0.34, 0, 0.34]) {
+        const ridge = new THREE.Mesh(this.ridgeGeo, this.tilledMat);
+        ridge.position.set(rx, 0.035, 0);
+        ridge.receiveShadow = true;
+        furrowGroup.add(ridge);
+        ridges.push(ridge);
+      }
+
+      const details = new THREE.Group();
+      furrowGroup.add(details);
+      this.scene.add(group);
+
+      plot = {
+        key,
+        gx,
+        gz,
+        y,
+        stage: 'tilled',
+        growth: 0,
+        group,
+        soilPad,
+        ridges,
+        details,
+      };
+      this.plots.set(key, plot);
+      this._spawnBurst(gx, y + 0.12, gz, 0x6b4423, 8, 2.2);
+      return 'tilled';
+    }
+
+    if (!plot) return null;
+
+    if (equipmentType === 'seeder' && plot.stage === 'tilled') {
+      plot.stage = 'seeded';
+      plot.growth = 0;
+      this._buildSprouts(plot.details);
+      this._spawnBurst(gx, plot.y + 0.25, gz, 0xfde047, 10, 1.8);
+      return 'seeded';
+    }
+
+    if (equipmentType === 'pump' && plot.stage === 'seeded') {
+      plot.stage = 'watered';
+      this._setSoilMaterial(plot, this.wateredMat);
+      this._spawnBurst(gx, plot.y + 0.38, gz, 0x38bdf8, 12, 2.0);
+      return 'watered';
+    }
+
+    return null;
+  }
+
+  _setSoilMaterial(plot, mat) {
+    plot.soilPad.material = mat;
+    for (const r of plot.ridges) {
+      r.material = mat;
+    }
+  }
+
+  _buildSprouts(container) {
+    container.clear();
+    for (const sx of [-0.34, 0, 0.34]) {
+      for (const sz of [-0.34, 0, 0.34]) {
+        const mound = new THREE.Mesh(this.seedMoundGeo, this.seedMoundMat);
+        mound.position.set(sx, 0.06, sz);
+        container.add(mound);
+
+        const sprout = new THREE.Mesh(this.sproutGeo, this.sproutMat);
+        sprout.position.set(sx, 0.16, sz);
+        container.add(sprout);
+      }
+    }
+  }
+
+  _buildRipeCrops(container) {
+    container.clear();
+    for (const sx of [-0.34, 0, 0.34]) {
+      for (const sz of [-0.34, 0, 0.34]) {
+        const jx = (Math.sin(sx * 19 + sz * 7) * 0.035);
+        const jz = (Math.cos(sx * 11 + sz * 23) * 0.035);
+
+        const stalk = new THREE.Mesh(this.stalkGeo, this.stalkMat);
+        stalk.position.set(sx + jx, 0.34, sz + jz);
+        stalk.castShadow = true;
+        container.add(stalk);
+
+        const ear = new THREE.Mesh(this.earGeo, this.earMat);
+        ear.position.set(sx + jx, 0.72, sz + jz);
+        ear.castShadow = true;
+        container.add(ear);
+      }
+    }
+  }
+
+  _spawnBurst(x, y, z, color, count, speed) {
+    const mat = new THREE.MeshBasicMaterial({ color });
+    for (let i = 0; i < count; i += 1) {
+      const p = new THREE.Mesh(this.fxGeo, mat);
+      p.position.set(
+        x + (Math.random() - 0.5) * 0.75,
+        y,
+        z + (Math.random() - 0.5) * 0.75
+      );
+      const a = Math.random() * Math.PI * 2;
+      const horiz = (0.4 + Math.random() * 0.8) * speed;
+      this.scene.add(p);
+      this.particles.push({
+        mesh: p,
+        vx: Math.cos(a) * horiz,
+        vy: 1.4 + Math.random() * 1.8,
+        vz: Math.sin(a) * horiz,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+      });
+    }
+  }
+
+  setGrowthDuration(seconds) {
+    this.growthDuration = Math.max(3, Number(seconds) || 45);
+  }
+
+  update(dt, playerPos, reducedMotion = false) {
+    this.elapsed += dt;
+    let newlyRipe = 0;
+    let harvested = 0;
+
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        this.scene.remove(pt.mesh);
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.vy -= 7.5 * dt;
+      pt.mesh.position.x += pt.vx * dt;
+      pt.mesh.position.y += pt.vy * dt;
+      pt.mesh.position.z += pt.vz * dt;
+      pt.mesh.scale.setScalar(Math.max(0.2, pt.life / pt.maxLife));
+    }
+
+    for (const plot of this.plots.values()) {
+      if (plot.stage === 'watered') {
+        plot.growth += dt;
+        const duration = Math.max(3, this.growthDuration);
+        const progress = Math.min(1, plot.growth / duration);
+        const scale = 1 + progress * 1.35;
+        plot.details.scale.set(1 + progress * 0.25, scale, 1 + progress * 0.25);
+        if (plot.growth >= duration) {
+          plot.stage = 'ripe';
+          plot.details.scale.set(1, 1, 1);
+          this._buildRipeCrops(plot.details);
+          newlyRipe += 1;
+        }
+      } else if (plot.stage === 'ripe') {
+        if (!reducedMotion) {
+          plot.details.rotation.z = Math.sin(this.elapsed * 2.5 + plot.gx * 0.9 + plot.gz * 0.7) * 0.055;
+        }
+        if (playerPos) {
+          const dx = playerPos.x - plot.gx;
+          const dz = playerPos.z - plot.gz;
+          if (dx * dx + dz * dz <= 1.05 * 1.05) {
+            plot.stage = 'tilled';
+            plot.growth = 0;
+            plot.details.rotation.z = 0;
+            this._setSoilMaterial(plot, this.tilledMat);
+            plot.details.clear();
+            this._spawnBurst(plot.gx, plot.y + 0.45, plot.gz, 0xfacc15, 9, 2.2);
+            harvested += 1;
+          }
+        }
+      }
+    }
+
+    return { newlyRipe, harvested };
+  }
+
+  getStats() {
+    let tilled = 0;
+    let growing = 0;
+    let ripe = 0;
+    for (const plot of this.plots.values()) {
+      if (plot.stage === 'tilled') tilled += 1;
+      else if (plot.stage === 'seeded' || plot.stage === 'watered') growing += 1;
+      else if (plot.stage === 'ripe') ripe += 1;
+    }
+    return { total: this.plots.size, tilled, growing, ripe };
+  }
+
+  reset() {
+    for (const plot of this.plots.values()) {
+      this.scene.remove(plot.group);
+    }
+    this.plots.clear();
+    for (const pt of this.particles) {
+      this.scene.remove(pt.mesh);
+    }
+    this.particles = [];
+  }
+}

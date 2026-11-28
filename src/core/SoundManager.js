@@ -121,6 +121,25 @@ export class SoundManager {
     this._tone(170, 75, 0.16, 'sawtooth', 0.18);
   }
 
+  playExplosion() {
+    this._tone(125, 26, 0.55, 'sawtooth', 0.34);
+    this._noiseBurst(0.48, 280, 0.36);
+  }
+
+  playFuseHiss() {
+    this._tone(680, 1180, 0.22, 'triangle', 0.12);
+    this._noiseBurst(0.18, 2800, 0.11);
+  }
+
+  playArrowShoot() {
+    this._tone(340, 160, 0.11, 'triangle', 0.14);
+    this._noiseBurst(0.08, 2200, 0.1);
+  }
+
+  playArrowHit() {
+    this._tone(210, 95, 0.08, 'triangle', 0.15);
+  }
+
   playHarvestCrop() {
     this._tone(520, 780, 0.12, 'triangle', 0.11);
   }
@@ -149,8 +168,9 @@ export class SoundManager {
       this.engineOsc.start();
     }
 
-    const baseFreq = mode === 'tank' ? 38 : mode === 'tractor' ? 44 : 55;
-    const targetFreq = baseFreq + Math.min(1, Math.abs(speedRatio)) * (mode === 'vehicle' ? 75 : 45);
+    const baseFreq = mode === 'tank' ? 38 : mode === 'tractor' ? 31 : 55;
+    const pitchRange = mode === 'vehicle' ? 75 : mode === 'tractor' ? 28 : 45;
+    const targetFreq = baseFreq + Math.min(1, Math.abs(speedRatio)) * pitchRange;
     const targetVol = 0.035 + Math.min(1, Math.abs(speedRatio)) * 0.045;
     this.engineOsc.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.08);
     this.engineGain.gain.setTargetAtTime(targetVol, ctx.currentTime, 0.08);

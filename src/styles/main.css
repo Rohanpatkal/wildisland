@@ -687,14 +687,112 @@ kbd {
 }
 
 .shop-panel {
-  width: min(640px, 100%);
+  width: min(860px, 100%);
+}
+
+.shop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 6px;
+}
+
+.shop-tab {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--hud-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--hud-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shop-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+
+.shop-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.shop-section-title {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 0.03em;
 }
 
 .shop-grid {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shop-card-badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.wave-pill.is-wave {
+  background: rgba(220, 38, 38, 0.86);
+  border-color: #fca5a5;
+  color: #fff;
+  animation: pubg-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.admin-panel {
+  width: min(640px, 100%);
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.admin-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hud-border);
+  font-size: 0.86rem;
+}
+
+.admin-control input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.admin-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-actions-row {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 12px;
+  margin-top: 16px;
 }
 
 .shop-card {
@@ -808,8 +906,58 @@ kbd {
   cursor: not-allowed;
 }
 
-@media (max-width: 560px) {
+/* Top-center PUBG-style Compass Strip */
+.compass-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 16px;
+  background: rgba(12, 18, 26, 0.72);
+  border: 1px solid var(--hud-border);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.compass-dir {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde047;
+}
+
+.compass-hint {
+  font-size: 0.7rem;
+  opacity: 0.78;
+}
+
+.farm-hud {
+  min-width: 220px;
+}
+
+.farm-sub {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  opacity: 0.88;
+}
+
+@media (max-width: 960px) {
+  .compass-bar {
+    display: none;
+  }
+}
+
+@media (max-width: 780px) {
   .shop-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .shop-grid,
+  .admin-grid,
+  .admin-actions-row {
     grid-template-columns: 1fr;
   }
 }

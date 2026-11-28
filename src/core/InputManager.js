@@ -39,6 +39,8 @@ export class InputManager {
   }
 
   _onKeyDown(event) {
+    const tag = event.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (
       ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'AltLeft', 'AltRight', 'Tab'].includes(
         event.code
@@ -193,6 +195,18 @@ export class InputManager {
 
   isVehicleInteractPressed() {
     return this.wasPressed('KeyV');
+  }
+
+  isAttachPressed() {
+    return this.wasPressed('KeyT');
+  }
+
+  isToolTogglePressed() {
+    return this.wasPressed('KeyN');
+  }
+
+  isAdminPressed() {
+    return this.wasPressed('Backquote') || this.wasPressed('F9');
   }
 
   isInventoryPressed() {

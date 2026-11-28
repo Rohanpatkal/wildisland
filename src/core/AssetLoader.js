@@ -16,6 +16,12 @@ const MODEL_MANIFEST = {
   axe: './assets/models/axe.glb',
   pickaxe: './assets/models/pickaxe.glb',
   goldRock: './assets/models/gold_rock.glb',
+  tractor: './assets/models/tractor.glb',
+  tractorPlow: './assets/models/tractor_plow.glb',
+  tractorSeeder: './assets/models/tractor_seeder.glb',
+  tractorPump: './assets/models/tractor_pump.glb',
+  sandCollector: './assets/models/sand_collector.glb',
+  woodenFence: './assets/models/wooden_fence.glb',
 };
 
 /**

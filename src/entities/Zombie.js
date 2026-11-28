@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GAME_SETTINGS } from '../config/settings.js';
 
 function shortestAngleDiff(from, to) {
   let diff = (to - from + Math.PI) % (Math.PI * 2);
@@ -6,34 +7,83 @@ function shortestAngleDiff(from, to) {
   return diff - Math.PI;
 }
 
+const ZOMBIE_SPECS = {
+  normal: {
+    maxHealth: 100,
+    speedMin: 3.1,
+    speedVar: 0.7,
+    attackRange: 1.65,
+    damage: 12,
+  },
+  blast: {
+    maxHealth: 80,
+    speedMin: 3.55,
+    speedVar: 0.65,
+    triggerRange: 2.6,
+    blastRadius: 5.2,
+    maxDamage: 36,
+    fuseDuration: 1.15,
+  },
+  arrow: {
+    maxHealth: 75,
+    speedMin: 2.75,
+    speedVar: 0.5,
+    shootMaxRange: 17.0,
+    meleeRange: 2.2,
+    meleeDamage: 6,
+    arrowDamage: 10,
+    arrowRange: 18.5,
+    aimSpreadRad: 0.28,
+    fireInterval: 2.6,
+  },
+};
+
 /**
- * Animated Zombie enemy with chase, attack, hit-flash, 3D health bar, and death collapse.
+ * Animated Zombie enemy supporting 3 variants:
+ * - 'normal': melee shambler
+ * - 'blast': volatile runner that fuses near player and explodes with area radius damage
+ * - 'arrow': ranged archer zombie shooting limited-range, limited-aim arrows
  */
 export class Zombie {
-  constructor(x, z, model = null, animations = [], floorY = 0) {
+  constructor(x, z, model = null, animations = [], floorY = 0, type = 'normal') {
+    this.type = ZOMBIE_SPECS[type] ? type : 'normal';
+    this.spec = ZOMBIE_SPECS[this.type];
     this.mesh = model || this._createFallbackMesh();
     this.mesh.position.set(x, floorY, z);
 
-    this.maxHealth = 100;
+    this.maxHealth = this.spec.maxHealth;
     this.health = this.maxHealth;
     this.dead = false;
     this.deathTimer = 0;
     this.readyToRemove = false;
 
-    this.speed = 3.2 + Math.random() * 0.7;
-    this.attackRange = 1.65;
-    this.attackCooldown = 0;
+    this.speed = this.spec.speedMin + Math.random() * this.spec.speedVar;
+    this.attackRange = this.spec.attackRange || 1.65;
+    this.attackCooldown = this.type === 'arrow' ? 1.2 + Math.random() * 1.0 : 0;
     this.flashTimer = 0;
     this.knockback = new THREE.Vector3();
     this.radius = 0.55;
     this.yaw = Math.random() * Math.PI * 2;
     this.hitMeshes = [];
 
+    // Blast variant fuse state
+    this.fusing = false;
+    this.fuseTimer = this.spec.fuseDuration || 1.15;
+    this.fuseElapsed = 0;
+    this.exploded = false;
+    this.justStartedFuse = false;
+    this.blastEvent = null;
+    this.blastCoreMesh = null;
+
+    // Arrow variant projectile event
+    this.arrowEvent = null;
+
     this.mixer = null;
     this.actions = {};
     this.currentState = null;
 
     this._tagHitMeshes();
+    this._applyVariantVisuals();
     this._createHealthBar();
     this._setupAnimations(animations);
   }
@@ -44,6 +94,7 @@ export class Zombie {
       new THREE.CapsuleGeometry(0.4, 0.9, 6, 12),
       new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.8 })
     );
+    body.name = 'ZTorso';
     body.position.y = 0.85;
     body.castShadow = true;
     const head = new THREE.Mesh(
@@ -61,7 +112,6 @@ export class Zombie {
       if (child.isMesh) {
         child.castShadow = true;
         child.receiveShadow = true;
-        // Clone material per zombie so hit-flash only affects the struck zombie
         if (child.material) {
           child.material = child.material.clone();
         }
@@ -70,6 +120,70 @@ export class Zombie {
         this.hitMeshes.push(child);
       }
     });
+  }
+
+  _applyVariantVisuals() {
+    if (this.type === 'blast') {
+      for (const m of this.hitMeshes) {
+        if (!m.material) continue;
+        if (m.name.includes('ZTorso')) {
+          m.material.color.setHex(0xdc2626);
+          m.material.emissive?.setHex(0x9a3412);
+          m.material.emissiveIntensity = 0.45;
+        } else if (m.name.includes('ZEye')) {
+          m.material.color.setHex(0xfef08a);
+          m.material.emissive?.setHex(0xfacc15);
+          m.material.emissiveIntensity = 1.4;
+        } else if (m.name.includes('ZHead') || m.name.includes('ZArm')) {
+          m.material.color.setHex(0x7c2d12);
+        }
+      }
+
+      const pack = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 0.36, 8),
+        new THREE.MeshStandardMaterial({
+          color: 0xf97316,
+          emissive: 0xea580c,
+          emissiveIntensity: 0.75,
+          roughness: 0.35,
+        })
+      );
+      pack.position.set(0, 0.92, 0.24);
+      pack.rotation.x = Math.PI * 0.5;
+      this.blastCoreMesh = pack;
+      this.mesh.add(pack);
+    } else if (this.type === 'arrow') {
+      for (const m of this.hitMeshes) {
+        if (!m.material) continue;
+        if (m.name.includes('ZTorso')) {
+          m.material.color.setHex(0x334155);
+        } else if (m.name.includes('ZEye')) {
+          m.material.color.setHex(0x38bdf8);
+          m.material.emissive?.setHex(0x0ea5e9);
+          m.material.emissiveIntensity = 1.25;
+        } else if (m.name.includes('ZHead') || m.name.includes('ZArm')) {
+          m.material.color.setHex(0x64748b);
+        }
+      }
+
+      // Curved low-poly Bow held in front-left + quiver on back
+      const bowGroup = new THREE.Group();
+      bowGroup.position.set(-0.36, 0.98, -0.32);
+      const bowArc = new THREE.Mesh(
+        new THREE.TorusGeometry(0.32, 0.03, 6, 12, Math.PI * 1.15),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+      );
+      bowArc.rotation.y = Math.PI * 0.5;
+      bowArc.rotation.z = -Math.PI * 0.55;
+      const quiver = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.06, 0.42, 6),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 })
+      );
+      quiver.position.set(0.46, 0.04, 0.54);
+      quiver.rotation.z = 0.25;
+      bowGroup.add(bowArc, quiver);
+      this.mesh.add(bowGroup);
+    }
   }
 
   _createHealthBar() {
@@ -155,6 +269,8 @@ export class Zombie {
 
     if (this.health <= 0) {
       this.dead = true;
+      this.fusing = false;
+      this.mesh.scale.setScalar(1);
       this.deathTimer = 2.4;
       this.hpGroup.visible = false;
       this._playState('Death', 0.1, true);
@@ -164,16 +280,36 @@ export class Zombie {
     return { damage: finalDmg, isHead, killed: false };
   }
 
-  update(dt, playerPos, cameraPos, obstacles, getFloorY, otherZombies, reducedMotion = false) {
+  _resetHitEmissive() {
+    for (const m of this.hitMeshes) {
+      if (!m.material?.emissive) continue;
+      if (this.type === 'blast' && m.name.includes('ZTorso')) {
+        m.material.emissive.setHex(0x9a3412);
+        m.material.emissiveIntensity = 0.45;
+      } else if (m.name.includes('ZEye')) {
+        m.material.emissive.setHex(this.type === 'arrow' ? 0x0ea5e9 : 0xfacc15);
+        m.material.emissiveIntensity = 1.25;
+      } else {
+        m.material.emissive.setHex(0x000000);
+        m.material.emissiveIntensity = 0;
+      }
+    }
+  }
+
+  update(
+    dt,
+    playerPos,
+    cameraPos,
+    obstacles,
+    getFloorY,
+    otherZombies,
+    reducedMotion = false,
+    attackRangeOverride = null
+  ) {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
       if (this.flashTimer === 0) {
-        for (const m of this.hitMeshes) {
-          if (m.material?.emissive) {
-            m.material.emissive.setHex(0x000000);
-            m.material.emissiveIntensity = 0;
-          }
-        }
+        this._resetHitEmissive();
       }
     }
 
@@ -194,8 +330,8 @@ export class Zombie {
       this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     }
 
-    // Apply knockback decay
-    if (this.knockback.lengthSq() > 0.01) {
+    // Apply knockback decay (unless already fusing)
+    if (!this.fusing && this.knockback.lengthSq() > 0.01) {
       this.mesh.position.x += this.knockback.x * dt;
       this.mesh.position.z += this.knockback.z * dt;
       this.knockback.multiplyScalar(Math.exp(-10 * dt));
@@ -206,55 +342,48 @@ export class Zombie {
     const dist = Math.hypot(dx, dz);
 
     let dealtDamage = 0;
-    if (dist <= this.attackRange) {
-      const targetYaw = Math.atan2(-dx, -dz);
-      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
-      this.mesh.rotation.y = this.yaw;
 
-      if (this.attackCooldown <= 0) {
-        this.attackCooldown = 1.35;
-        this._playState('Attack', 0.08, true);
-        dealtDamage = 12;
-      } else if (this.currentState !== 'Attack') {
-        this._playState('Idle', 0.15);
-      }
-    } else if (dist < 42) {
-      const dirX = dx / dist;
-      const dirZ = dz / dist;
-
-      // Soft separation from other zombies
-      let sepX = 0;
-      let sepZ = 0;
-      for (const other of otherZombies) {
-        if (other === this || other.dead) continue;
-        const ox = this.mesh.position.x - other.mesh.position.x;
-        const oz = this.mesh.position.z - other.mesh.position.z;
-        const dSq = ox * ox + oz * oz;
-        if (dSq > 0.0001 && dSq < 1.6 * 1.6) {
-          const d = Math.sqrt(dSq);
-          sepX += (ox / d) * (1.6 - d);
-          sepZ += (oz / d) * (1.6 - d);
-        }
-      }
-
-      const moveX = dirX * this.speed + sepX * 2.5;
-      const moveZ = dirZ * this.speed + sepZ * 2.5;
-      const nextX = this.mesh.position.x + moveX * dt;
-      const nextZ = this.mesh.position.z + moveZ * dt;
-
-      if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
-        this.mesh.position.x = nextX;
-      }
-      if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
-        this.mesh.position.z = nextZ;
-      }
-
-      const targetYaw = Math.atan2(-dirX, -dirZ);
-      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
-      this.mesh.rotation.y = this.yaw;
-      this._playState('Walk', 0.15);
+    if (this.type === 'blast') {
+      dealtDamage = this._updateBlastBehavior(
+        dt,
+        dx,
+        dz,
+        dist,
+        obstacles,
+        otherZombies,
+        reducedMotion,
+        attackRangeOverride
+      );
+    } else if (this.type === 'arrow') {
+      dealtDamage = this._updateArrowBehavior(
+        dt,
+        dx,
+        dz,
+        dist,
+        playerPos,
+        obstacles,
+        otherZombies,
+        attackRangeOverride
+      );
     } else {
-      this._playState('Idle', 0.2);
+      const activeRange = attackRangeOverride ?? this.attackRange;
+      if (dist <= activeRange) {
+        const targetYaw = Math.atan2(-dx, -dz);
+        this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
+        this.mesh.rotation.y = this.yaw;
+
+        if (this.attackCooldown <= 0) {
+          this.attackCooldown = 1.35;
+          this._playState('Attack', 0.08, true);
+          dealtDamage = this.spec.damage;
+        } else if (this.currentState !== 'Attack') {
+          this._playState('Idle', 0.15);
+        }
+      } else if (dist < 42) {
+        this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+      } else {
+        this._playState('Idle', 0.2);
+      }
     }
 
     if (getFloorY) {
@@ -268,8 +397,159 @@ export class Zombie {
     return dealtDamage;
   }
 
+  _updateBlastBehavior(dt, dx, dz, dist, obstacles, otherZombies, reducedMotion, attackRangeOverride) {
+    const vehicleExtra = attackRangeOverride ? Math.max(0, attackRangeOverride - 1.65) : 0;
+    const triggerDist = this.spec.triggerRange + vehicleExtra;
+
+    if (!this.fusing && dist <= triggerDist) {
+      this.fusing = true;
+      this.justStartedFuse = true;
+      this.fuseTimer = this.spec.fuseDuration;
+      this.fuseElapsed = 0;
+      this._playState('Attack', 0.08, true);
+    }
+
+    if (this.fusing) {
+      this.fuseTimer -= dt;
+      this.fuseElapsed += dt;
+
+      if (!reducedMotion) {
+        const pulse = 1 + Math.abs(Math.sin(this.fuseElapsed * 16)) * 0.22;
+        this.mesh.scale.setScalar(pulse);
+        const flashWhite = Math.sin(this.fuseElapsed * 24) > 0;
+        if (this.blastCoreMesh?.material?.emissive) {
+          this.blastCoreMesh.material.emissive.setHex(flashWhite ? 0xfef08a : 0xef4444);
+          this.blastCoreMesh.material.emissiveIntensity = flashWhite ? 2.2 : 1.0;
+        }
+      }
+
+      if (this.fuseTimer <= 0) {
+        this.exploded = true;
+        this.dead = true;
+        this.fusing = false;
+        this.readyToRemove = true;
+        this.hpGroup.visible = false;
+        this.mesh.visible = false;
+        this.blastEvent = {
+          x: this.mesh.position.x,
+          y: this.mesh.position.y + 0.9,
+          z: this.mesh.position.z,
+          radius: this.spec.blastRadius,
+        };
+
+        // Area blast radius damage with linear falloff
+        const effRadius = this.spec.blastRadius + vehicleExtra * 0.5;
+        if (dist <= effRadius) {
+          const factor = Math.max(0.35, 1 - dist / effRadius);
+          return Math.round(this.spec.maxDamage * factor);
+        }
+      }
+      return 0;
+    }
+
+    if (dist < 44) {
+      this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+    } else {
+      this._playState('Idle', 0.2);
+    }
+    return 0;
+  }
+
+  _updateArrowBehavior(dt, dx, dz, dist, playerPos, obstacles, otherZombies, attackRangeOverride) {
+    const meleeReach = Math.max(this.spec.meleeRange, attackRangeOverride || 0);
+    if (dist <= meleeReach) {
+      const targetYaw = Math.atan2(-dx, -dz);
+      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
+      this.mesh.rotation.y = this.yaw;
+      if (this.attackCooldown <= 0) {
+        this.attackCooldown = 2.0;
+        this._playState('Attack', 0.08, true);
+        return this.spec.meleeDamage;
+      }
+      return 0;
+    }
+
+    // Limited shooting range: stops walking once inside shootMaxRange and aims inaccurately
+    if (dist <= this.spec.shootMaxRange) {
+      const targetYaw = Math.atan2(-dx, -dz);
+      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
+      this.mesh.rotation.y = this.yaw;
+
+      if (this.attackCooldown <= 0) {
+        this.attackCooldown = this.spec.fireInterval;
+        this._playState('Attack', 0.08, true);
+
+        const baseAngle = Math.atan2(dx, dz);
+        const spreadYaw = (Math.random() - 0.5) * this.spec.aimSpreadRad;
+        const aimAngle = baseAngle + spreadYaw;
+        const speed = 18.5;
+        const flightTime = dist / speed;
+        const aimYError = (Math.random() - 0.5) * 1.1;
+        const vy = (playerPos.y + 1.05 - (this.mesh.position.y + 1.28) + aimYError) / Math.max(0.25, flightTime) + 0.5 * 9.2 * flightTime;
+
+        this.arrowEvent = {
+          x: this.mesh.position.x + Math.sin(baseAngle) * 0.5,
+          y: this.mesh.position.y + 1.28,
+          z: this.mesh.position.z + Math.cos(baseAngle) * 0.5,
+          vx: Math.sin(aimAngle) * speed,
+          vy: Math.min(8.5, Math.max(-2.5, vy)),
+          vz: Math.cos(aimAngle) * speed,
+          maxRange: this.spec.arrowRange,
+          damage: this.spec.arrowDamage,
+        };
+      } else if (this.currentState !== 'Attack') {
+        this._playState('Idle', 0.15);
+      }
+      return 0;
+    }
+
+    if (dist < 44) {
+      this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+    } else {
+      this._playState('Idle', 0.2);
+    }
+    return 0;
+  }
+
+  _moveToward(dx, dz, dist, dt, obstacles, otherZombies) {
+    const dirX = dx / Math.max(0.001, dist);
+    const dirZ = dz / Math.max(0.001, dist);
+
+    let sepX = 0;
+    let sepZ = 0;
+    for (const other of otherZombies) {
+      if (other === this || other.dead) continue;
+      const ox = this.mesh.position.x - other.mesh.position.x;
+      const oz = this.mesh.position.z - other.mesh.position.z;
+      const dSq = ox * ox + oz * oz;
+      if (dSq > 0.0001 && dSq < 1.6 * 1.6) {
+        const d = Math.sqrt(dSq);
+        sepX += (ox / d) * (1.6 - d);
+        sepZ += (oz / d) * (1.6 - d);
+      }
+    }
+
+    const moveX = dirX * this.speed + sepX * 2.5;
+    const moveZ = dirZ * this.speed + sepZ * 2.5;
+    const nextX = this.mesh.position.x + moveX * dt;
+    const nextZ = this.mesh.position.z + moveZ * dt;
+
+    if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
+      this.mesh.position.x = nextX;
+    }
+    if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
+      this.mesh.position.z = nextZ;
+    }
+
+    const targetYaw = Math.atan2(-dirX, -dirZ);
+    this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
+    this.mesh.rotation.y = this.yaw;
+    this._playState('Walk', 0.15);
+  }
+
   _collides(x, z, obstacles) {
     for (const obs of obstacles) {
+      if (obs.radius <= 0) continue;
       const dx = x - obs.x;
       const dz = z - obs.z;
       const minDist = this.radius + obs.radius;
@@ -280,15 +560,70 @@ export class Zombie {
 }
 
 /**
- * Automatically spawns and manages zombies around the island.
+ * Spawns and manages timed Zombie Horde Waves across Normal, Blast, and Arrow variants,
+ * plus active blast animations and arrow projectiles.
  */
 export class ZombieManager {
   constructor(scene, assets) {
     this.scene = scene;
     this.assets = assets;
     this.zombies = [];
+    this.arrows = [];
+    this.blasts = [];
     this.kills = 0;
-    this.spawnTimer = 5.0; // Initial grace period
+    this.minDelayMinutes = GAME_SETTINGS.tuning.zombieMinDelayMin;
+    this.maxDelayMinutes = GAME_SETTINGS.tuning.zombieMaxDelayMin;
+    this.waveDurationSeconds = GAME_SETTINGS.tuning.zombieWaveSeconds;
+    this.wavePhase = 'waiting'; // 'waiting' | 'active'
+    this.waveNumber = 0;
+    this.phaseTimer = this._pickNextDelaySeconds();
+    this.spawnTimer = 1.5;
+    this.spawnIndex = 0;
+
+    this.arrowGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5);
+    this.arrowGeo.rotateX(Math.PI * 0.5);
+    this.arrowMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    this.blastGeo = new THREE.SphereGeometry(1, 14, 10);
+  }
+
+  _pickNextDelaySeconds() {
+    const minSec = Math.max(10, this.minDelayMinutes * 60);
+    const maxSec = Math.max(minSec, this.maxDelayMinutes * 60);
+    return minSec + Math.random() * (maxSec - minSec);
+  }
+
+  setWaveSettings({ minDelayMin, maxDelayMin, waveSeconds }) {
+    if (minDelayMin !== undefined) this.minDelayMinutes = Math.max(0.25, Number(minDelayMin));
+    if (maxDelayMin !== undefined) this.maxDelayMinutes = Math.max(this.minDelayMinutes, Number(maxDelayMin));
+    if (waveSeconds !== undefined) this.waveDurationSeconds = Math.max(15, Number(waveSeconds));
+
+    if (this.wavePhase === 'waiting') {
+      const maxSec = this.maxDelayMinutes * 60;
+      if (this.phaseTimer > maxSec) {
+        this.phaseTimer = this._pickNextDelaySeconds();
+      }
+    }
+  }
+
+  triggerWaveNow() {
+    this.wavePhase = 'active';
+    this.waveNumber += 1;
+    this.phaseTimer = this.waveDurationSeconds;
+    this.spawnTimer = 0.5;
+  }
+
+  endWaveNow() {
+    this.wavePhase = 'waiting';
+    this.phaseTimer = this._pickNextDelaySeconds();
+  }
+
+  getSessionStatus() {
+    return {
+      phase: this.wavePhase,
+      remainingSeconds: Math.max(0, this.phaseTimer),
+      waveNumber: this.waveNumber,
+      aliveCount: this.zombies.filter((z) => !z.dead).length,
+    };
   }
 
   getHitMeshes() {
@@ -303,17 +638,89 @@ export class ZombieManager {
     for (const z of this.zombies) {
       this.scene.remove(z.mesh);
     }
+    for (const a of this.arrows) {
+      this.scene.remove(a.mesh);
+    }
+    for (const b of this.blasts) {
+      this.scene.remove(b.mesh);
+    }
     this.zombies = [];
+    this.arrows = [];
+    this.blasts = [];
     this.kills = 0;
-    this.spawnTimer = 5.0;
+    this.wavePhase = 'waiting';
+    this.waveNumber = 0;
+    this.spawnIndex = 0;
+    this.phaseTimer = this._pickNextDelaySeconds();
+    this.spawnTimer = 1.5;
   }
 
-  update(dt, playerPos, cameraPos, world, reducedMotion = false) {
-    const maxAlive = Math.min(9, 4 + Math.floor(this.kills / 3));
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.zombies.filter((z) => !z.dead).length < maxAlive) {
-      this._spawnZombie(playerPos, world);
-      this.spawnTimer = Math.max(4.0, 8.5 - this.kills * 0.2);
+  _spawnBlastEffect(ev) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const sphere = new THREE.Mesh(this.blastGeo, mat);
+    sphere.position.set(ev.x, ev.y, ev.z);
+    sphere.scale.setScalar(0.35);
+    this.scene.add(sphere);
+    this.blasts.push({
+      mesh: sphere,
+      maxRadius: ev.radius,
+      life: 0.55,
+      maxLife: 0.55,
+    });
+  }
+
+  _spawnArrow(ev) {
+    const group = new THREE.Group();
+    const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.055, 0.16, 5),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.3 })
+    );
+    tip.rotation.x = Math.PI * 0.5;
+    tip.position.z = 0.4;
+    group.add(shaft, tip);
+    group.position.set(ev.x, ev.y, ev.z);
+    this.scene.add(group);
+    this.arrows.push({
+      mesh: group,
+      pos: new THREE.Vector3(ev.x, ev.y, ev.z),
+      vel: new THREE.Vector3(ev.vx, ev.vy, ev.vz),
+      traveled: 0,
+      maxRange: ev.maxRange,
+      damage: ev.damage,
+      life: 3.0,
+    });
+  }
+
+  update(dt, playerPos, cameraPos, world, reducedMotion = false, attackRangeOverride = null) {
+    let waveStarted = false;
+    let waveEnded = false;
+    let fuseStarted = false;
+    let blastTriggered = false;
+    let arrowFired = false;
+    let arrowHit = false;
+
+    this.phaseTimer -= dt;
+    if (this.wavePhase === 'waiting') {
+      if (this.phaseTimer <= 0) {
+        this.triggerWaveNow();
+        waveStarted = true;
+      }
+    } else {
+      const maxAlive = Math.min(12, 5 + this.waveNumber * 2);
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0 && this.zombies.filter((z) => !z.dead).length < maxAlive) {
+        this._spawnZombie(playerPos, world);
+        this.spawnTimer = Math.max(3.0, 7.0 - this.waveNumber * 0.4);
+      }
+      if (this.phaseTimer <= 0) {
+        this.endWaveNow();
+        waveEnded = true;
+      }
     }
 
     let playerDamage = 0;
@@ -326,9 +733,25 @@ export class ZombieManager {
         world.obstacles,
         (x, zz) => world.getFloorY(x, zz),
         this.zombies,
-        reducedMotion
+        reducedMotion,
+        attackRangeOverride
       );
       if (dmg > 0) playerDamage += dmg;
+
+      if (z.justStartedFuse) {
+        z.justStartedFuse = false;
+        fuseStarted = true;
+      }
+      if (z.blastEvent) {
+        this._spawnBlastEffect(z.blastEvent);
+        z.blastEvent = null;
+        blastTriggered = true;
+      }
+      if (z.arrowEvent) {
+        this._spawnArrow(z.arrowEvent);
+        z.arrowEvent = null;
+        arrowFired = true;
+      }
 
       if (z.readyToRemove) {
         this.scene.remove(z.mesh);
@@ -336,13 +759,84 @@ export class ZombieManager {
       }
     }
 
-    return playerDamage;
+    // Update animated blast spheres
+    for (let i = this.blasts.length - 1; i >= 0; i -= 1) {
+      const b = this.blasts[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.scene.remove(b.mesh);
+        this.blasts.splice(i, 1);
+        continue;
+      }
+      const p = 1 - b.life / b.maxLife;
+      const scale = 0.35 + Math.sin(p * Math.PI * 0.5) * b.maxRadius;
+      b.mesh.scale.setScalar(scale);
+      b.mesh.material.opacity = Math.max(0, 0.85 * (1 - p));
+      b.mesh.material.color.setHex(p < 0.35 ? 0xfacc15 : 0xea580c);
+    }
+
+    // Update arrow projectiles (blocked by obstacles/fences, limited range, player hit)
+    const hitPlayerRadius = attackRangeOverride ? Math.max(0.85, attackRangeOverride * 0.55) : 0.72;
+    for (let i = this.arrows.length - 1; i >= 0; i -= 1) {
+      const a = this.arrows[i];
+      a.life -= dt;
+      a.vel.y -= 9.2 * dt;
+      const step = a.vel.clone().multiplyScalar(dt);
+      a.pos.add(step);
+      a.traveled += step.length();
+      a.mesh.position.copy(a.pos);
+      a.mesh.lookAt(a.pos.clone().add(a.vel));
+
+      let removeArrow = a.life <= 0 || a.traveled >= a.maxRange;
+
+      // Ground collision
+      if (!removeArrow && world?.getFloorY) {
+        const floorY = world.getFloorY(a.pos.x, a.pos.z);
+        if (a.pos.y <= floorY + 0.05) removeArrow = true;
+      }
+
+      // Fence / Tree / Stone obstacle collision
+      if (!removeArrow && world?.obstacles) {
+        for (const obs of world.obstacles) {
+          if (obs.radius <= 0) continue;
+          const dx = a.pos.x - obs.x;
+          const dz = a.pos.z - obs.z;
+          if (dx * dx + dz * dz < obs.radius * obs.radius && a.pos.y < 1.8) {
+            removeArrow = true;
+            break;
+          }
+        }
+      }
+
+      // Player hit check
+      if (!removeArrow && playerPos) {
+        const dx = a.pos.x - playerPos.x;
+        const dz = a.pos.z - playerPos.z;
+        const dy = a.pos.y - (playerPos.y + 0.95);
+        if (dx * dx + dz * dz <= hitPlayerRadius * hitPlayerRadius && Math.abs(dy) <= 1.25) {
+          playerDamage += a.damage;
+          arrowHit = true;
+          removeArrow = true;
+        }
+      }
+
+      if (removeArrow) {
+        this.scene.remove(a.mesh);
+        this.arrows.splice(i, 1);
+      }
+    }
+
+    return { playerDamage, waveStarted, waveEnded, fuseStarted, blastTriggered, arrowFired, arrowHit };
   }
 
   _spawnZombie(playerPos, world) {
+    const types = ['normal', 'blast', 'arrow', 'normal', 'blast', 'arrow'];
+    const variant = types[this.spawnIndex % types.length];
+    this.spawnIndex += 1;
+
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const angle = Math.random() * Math.PI * 2;
-      const rad = 16 + Math.random() * (world.islandRadius - 18);
+      const rad = 16 + Math.random() * Math.max(4, world.islandRadius - 18);
       const x = Math.cos(angle) * rad;
       const z = Math.sin(angle) * rad;
 
@@ -351,7 +845,7 @@ export class ZombieManager {
 
       const { model, animations } = this.assets.createInstance('zombie');
       const floorY = world.getFloorY(x, z);
-      const zombie = new Zombie(x, z, model, animations, floorY);
+      const zombie = new Zombie(x, z, model, animations, floorY, variant);
       this.scene.add(zombie.mesh);
       this.zombies.push(zombie);
       return;

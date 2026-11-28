@@ -410,6 +410,7 @@ export class Player {
 
   _collides(x, z, playerRadius, obstacles) {
     for (const obstacle of obstacles) {
+      if (obstacle.radius <= 0) continue;
       const dx = x - obstacle.x;
       const dz = z - obstacle.z;
       const minDist = playerRadius + obstacle.radius;

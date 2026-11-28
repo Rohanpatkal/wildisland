@@ -12,6 +12,11 @@ export class Vehicle {
     this.speed = 0;
     this.yaw = 0;
     this.radius = 1.4;
+    this.maxForwardSpeed = GAME_SETTINGS.tuning.buggySpeed;
+  }
+
+  setMaxSpeed(speed) {
+    this.maxForwardSpeed = Math.max(4, Number(speed) || 20);
   }
 
   _createFallbackMesh() {
@@ -49,14 +54,13 @@ export class Vehicle {
     return dx * dx + dz * dz <= maxDist * maxDist;
   }
 
-  getExitPosition() {
+  getExitPosition(getMaxRadius = null) {
     const sideX = -Math.cos(this.yaw) * 2.0;
     const sideZ = Math.sin(this.yaw) * 2.0;
-    const clamped = clampToIsland(
-      this.mesh.position.x + sideX,
-      this.mesh.position.z + sideZ,
-      GAME_SETTINGS.world.playBoundary
-    );
+    const tx = this.mesh.position.x + sideX;
+    const tz = this.mesh.position.z + sideZ;
+    const maxR = getMaxRadius ? getMaxRadius(tx, tz, 0.8) : GAME_SETTINGS.world.playBoundary;
+    const clamped = clampToIsland(tx, tz, maxR);
     return new THREE.Vector3(clamped.x, 0, clamped.z);
   }
 
@@ -64,9 +68,9 @@ export class Vehicle {
     if (!this.owned) return;
 
     const { forward, right } = input.getMoveAxes();
-    const maxForward = 20;
-    const maxReverse = -9;
-    const accel = 26;
+    const maxForward = this.maxForwardSpeed;
+    const maxReverse = -Math.max(4, maxForward * 0.45);
+    const accel = maxForward * 1.3;
     const brake = 34;
     const drag = 10;
 
@@ -122,6 +126,7 @@ export class Vehicle {
 
   _collides(x, z, obstacles) {
     for (const obs of obstacles) {
+      if (obs.radius <= 0) continue;
       const dx = x - obs.x;
       const dz = z - obs.z;
       const minDist = this.radius + obs.radius;

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 const RESOURCE_SPECS = {
-  tree: { maxHealth: 60, dropId: 'wood', dropCount: 3, respawnTime: 25, tool: 'axe' },
-  stone: { maxHealth: 75, dropId: 'stone', dropCount: 3, respawnTime: 28, tool: 'pickaxe' },
-  gold: { maxHealth: 90, dropId: 'gold', dropCount: 2, respawnTime: 35, tool: 'pickaxe' },
+  tree: { maxHealth: 60, dropId: 'wood', dropCount: 3, respawnTime: null, tool: 'axe' },
+  stone: { maxHealth: 75, dropId: 'stone', dropCount: 3, respawnTime: null, tool: 'pickaxe' },
+  gold: { maxHealth: 90, dropId: 'gold', dropCount: 2, respawnTime: null, tool: 'pickaxe' },
 };
 
 /**
@@ -38,13 +38,15 @@ export class ResourceNode {
 
     if (this.health <= 0) {
       this.depleted = true;
-      this.respawnTimer = this.spec.respawnTime;
+      this.respawnTimer = this.spec.respawnTime ?? 0;
       this.mesh.visible = false;
       this.collider.radius = 0;
+      const saplingCount = this.type === 'tree' ? Math.floor(Math.random() * 3) : 0;
       return {
         destroyed: true,
         dropId: this.spec.dropId,
         dropCount: this.spec.dropCount,
+        saplingCount,
         x: this.x,
         y: this.y,
         z: this.z,
@@ -63,7 +65,7 @@ export class ResourceNode {
       }
     }
 
-    if (this.depleted) {
+    if (this.depleted && this.spec.respawnTime !== null) {
       this.respawnTimer -= dt;
       if (this.respawnTimer <= 0) {
         this.reset();
@@ -98,11 +100,14 @@ export class ResourceDrop {
       stone: 0x94a3b8,
       gold: 0xfacc15,
       coin: 0xfbbf24,
+      sapling: 0x22c55e,
     };
     const geo =
       itemId === 'wood'
         ? new THREE.CylinderGeometry(0.14, 0.14, 0.46, 7)
-        : new THREE.DodecahedronGeometry(0.24, 0);
+        : itemId === 'sapling'
+          ? new THREE.ConeGeometry(0.18, 0.44, 6)
+          : new THREE.DodecahedronGeometry(0.24, 0);
     const mat = new THREE.MeshStandardMaterial({
       color: colorMap[itemId] || 0xfacc15,
       emissive: itemId === 'gold' || itemId === 'coin' ? 0xb45309 : 0x000000,

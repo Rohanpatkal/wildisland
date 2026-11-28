@@ -59,6 +59,15 @@ export const WEAPONS = {
   },
 };
 
+function isVisibleInHierarchy(obj) {
+  let cur = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
 /**
  * Handles PUBG-style weapon state, firing, ADS spread, recoil, reload, ballistics, and zombie hits.
  */
@@ -243,7 +252,7 @@ export class WeaponSystem {
     this.raycaster.near = 3.2;
     this.raycaster.far = 140;
 
-    const hitables = [...zombieMeshes, ...worldMeshes];
+    const hitables = [...zombieMeshes, ...worldMeshes.filter(isVisibleInHierarchy)];
     const hits = hitables.length > 0 ? this.raycaster.intersectObjects(hitables, false) : [];
     const aimPoint =
       hits.length > 0
@@ -279,7 +288,7 @@ export class WeaponSystem {
 
   _updateBullets(dt, zombieMeshes = [], worldMeshes = []) {
     let latestHit = null;
-    const hitables = [...zombieMeshes, ...worldMeshes];
+    const hitables = [...zombieMeshes, ...worldMeshes.filter(isVisibleInHierarchy)];
 
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const b = this.bullets[i];

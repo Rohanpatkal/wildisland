@@ -6,14 +6,27 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * Computes an organic, wavy coastline radius (in meters) at a given angle.
+ * Computes an organic, wavy coastline radius (in meters) at a given angle,
+ * including directional Sand Collector expansions.
  */
-export function getCoastRadius(angle, baseRadius = 27) {
+export function getCoastRadius(angle, baseRadius = 27, expansions = []) {
   const wave =
     Math.sin(angle * 3 + 0.5) * 2.1 +
     Math.cos(angle * 5 - 0.9) * 1.3 +
     Math.sin(angle * 8 + 1.4) * 0.65;
-  return baseRadius + wave;
+  let total = baseRadius + wave;
+
+  if (expansions && expansions.length > 0) {
+    for (const exp of expansions) {
+      let diff = (angle - exp.angle + Math.PI) % (Math.PI * 2);
+      if (diff < 0) diff += Math.PI * 2;
+      diff -= Math.PI;
+      const w = exp.width || 0.48;
+      total += exp.boost * Math.exp(-(diff * diff) / (2 * w * w));
+    }
+  }
+
+  return total;
 }
 
 /**
@@ -38,7 +51,7 @@ function getFlatPadFactor(x, z, poolSpot) {
  * Natural height (y) at any world (x, z) including rolling meadow, sandy beach slope,
  * deep ocean seabed, and the freshwater pool basin.
  */
-export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot) {
+export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot, expansions = []) {
   const nx = (x - poolSpot.x) / poolSpot.radiusX;
   const nz = (z - poolSpot.z) / poolSpot.radiusZ;
   const rPool = Math.hypot(nx, nz);
@@ -49,7 +62,7 @@ export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot) {
 
   const dist = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
-  const coastR = getCoastRadius(angle, baseRadius);
+  const coastR = getCoastRadius(angle, baseRadius, expansions);
 
   // Rolling natural meadow interior
   const rawHills =
@@ -83,7 +96,7 @@ export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot) {
  * Builds the upward-facing (+Y) vertex-colored island mesh (lush grass -> dry grass -> natural sand)
  * with a cut-out hole for the recessed oasis water pool.
  */
-export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot) {
+export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expansions = []) {
   const angularSegs = 96;
   const radialSegs = 28;
 
@@ -102,12 +115,12 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot) {
     const rFrac = rIdx / radialSegs;
     for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
       const angle = (aIdx / angularSegs) * Math.PI * 2;
-      const coastR = getCoastRadius(angle, baseRadius);
+      const coastR = getCoastRadius(angle, baseRadius, expansions);
       const localMaxR = coastR + beachWidth;
       const rad = rFrac * localMaxR;
       const x = Math.cos(angle) * rad;
       const z = Math.sin(angle) * rad;
-      const y = getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot);
+      const y = getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot, expansions);
 
       positions.push(x, y, z);
       meta.push({ x, z, rad, coastR });
@@ -178,7 +191,7 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot) {
  * Builds a sloped underwater seabed, translucent multi-depth ocean surface (visible from above and below),
  * and a soft sea-foam shoreline ribbon.
  */
-export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLevel = -0.26) {
+export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLevel = -0.26, expansions = []) {
   const angularSegs = 96;
   const radialSegs = 22;
   const stride = angularSegs + 1;
@@ -196,7 +209,7 @@ export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLev
     const t = Math.pow(rIdx / radialSegs, 1.75);
     for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
       const angle = (aIdx / angularSegs) * Math.PI * 2;
-      const coastR = getCoastRadius(angle, baseRadius);
+      const coastR = getCoastRadius(angle, baseRadius, expansions);
       const startR = coastR + beachWidth - 0.4;
       const rad = THREE.MathUtils.lerp(startR, oceanRadius, t);
       const x = Math.cos(angle) * rad;
@@ -250,7 +263,7 @@ export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLev
     const t = Math.pow(rIdx / radialSegs, 1.85);
     for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
       const angle = (aIdx / angularSegs) * Math.PI * 2;
-      const coastR = getCoastRadius(angle, baseRadius);
+      const coastR = getCoastRadius(angle, baseRadius, expansions);
       const innerR = coastR + 0.6;
       const rad = THREE.MathUtils.lerp(innerR, oceanRadius, t);
       const x = Math.cos(angle) * rad;
@@ -305,7 +318,7 @@ export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLev
     const offset = ring === 0 ? 1.35 : 2.05;
     for (let aIdx = 0; aIdx <= angularSegs; aIdx += 1) {
       const angle = (aIdx / angularSegs) * Math.PI * 2;
-      const rad = getCoastRadius(angle, baseRadius) + offset;
+      const rad = getCoastRadius(angle, baseRadius, expansions) + offset;
       foamPositions.push(Math.cos(angle) * rad, 0, Math.sin(angle) * rad);
     }
   }

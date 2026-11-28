@@ -14,7 +14,7 @@ const TREE_SPOTS = [
   [9, -10, 1.2],
   [-14, 6, 1.0],
   [12, 8, 1.3],
-  [-5, 14, 0.95],
+  [-7, 18, 0.95],
   [16, -3, 1.15],
   [-18, -12, 1.25],
   [4, -18, 1.05],
@@ -22,7 +22,7 @@ const TREE_SPOTS = [
 ];
 
 const ROCK_SPOTS = [
-  [-6, 4, 0.9],
+  [15, -9, 0.9],
   [6, -4, 1.1],
   [11, 13, 1.0],
   [-12, -3, 1.2],
@@ -70,18 +70,26 @@ export class World {
     this.scene = scene;
     this.assets = assets;
     this.islandRadius = GAME_SETTINGS.world.islandRadius;
+    this.expansions = [];
     this.obstacles = [];
     this.obstacleMeshes = [];
     this.resourceNodes = [];
     this.drops = [];
+    this.fences = [];
+    this.saplings = [];
+    this.decoStones = [];
+    this.nextFenceId = 1;
+    this.nextDecoId = 1;
     this.waterMesh = null;
     this.waterBaseY = null;
+    this.islandMesh = null;
+    this.seabedMesh = null;
     this.oceanMesh = null;
     this.oceanBaseY = null;
+    this.foamMesh = null;
 
     this._addLights();
-    this._addGround();
-    this._addOcean();
+    this._rebuildTerrainMeshes();
     this._populateProps();
     this._populateStoreAndParking();
     this._populateWaterPool();
@@ -105,27 +113,41 @@ export class World {
     this.scene.add(sun);
   }
 
-  _addGround() {
-    const islandMesh = createIslandTerrainMesh(
+  _rebuildTerrainMeshes() {
+    for (const oldMesh of [this.islandMesh, this.seabedMesh, this.oceanMesh, this.foamMesh]) {
+      if (oldMesh) {
+        this.scene.remove(oldMesh);
+        oldMesh.geometry?.dispose();
+      }
+    }
+
+    this.islandMesh = createIslandTerrainMesh(
       this.islandRadius,
       GAME_SETTINGS.world.beachWidth,
-      WATER_POOL_SPOT
+      WATER_POOL_SPOT,
+      this.expansions
     );
-    this.scene.add(islandMesh);
-  }
+    this.scene.add(this.islandMesh);
 
-  _addOcean() {
     const { seabedMesh, oceanMesh, oceanBaseY, foamMesh } = createOceanVisuals(
       this.islandRadius,
       GAME_SETTINGS.world.beachWidth,
       GAME_SETTINGS.world.oceanRadius,
-      GAME_SETTINGS.world.oceanLevel
+      GAME_SETTINGS.world.oceanLevel,
+      this.expansions
     );
+    this.seabedMesh = seabedMesh;
     this.oceanMesh = oceanMesh;
     this.oceanBaseY = oceanBaseY;
+    this.foamMesh = foamMesh;
     this.scene.add(seabedMesh);
     this.scene.add(oceanMesh);
     this.scene.add(foamMesh);
+  }
+
+  expandIsland(expansion) {
+    this.expansions.push(expansion);
+    this._rebuildTerrainMeshes();
   }
 
   _populateProps() {
@@ -347,13 +369,37 @@ export class World {
       z,
       this.islandRadius,
       GAME_SETTINGS.world.beachWidth,
-      WATER_POOL_SPOT
+      WATER_POOL_SPOT,
+      this.expansions
     );
+  }
+
+  getCoastRadiusAt(angle) {
+    return getCoastRadius(angle, this.islandRadius, this.expansions);
   }
 
   getWalkBoundaryAt(x, z, margin = 0) {
     const angle = Math.atan2(z, x);
-    return getCoastRadius(angle, this.islandRadius) + 2.0 - margin;
+    return this.getCoastRadiusAt(angle) + 2.0 - margin;
+  }
+
+  canFarmAt(x, z) {
+    const angle = Math.atan2(z, x);
+    if (Math.hypot(x, z) > this.getCoastRadiusAt(angle) - 1.2) return false;
+    if (Math.hypot(x - -19.2, z) < 9.5) return false;
+
+    const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.5);
+    const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.5);
+    if (nx * nx + nz * nz <= 1.0) return false;
+
+    for (const obs of this.obstacles) {
+      if (obs.radius <= 0) continue;
+      const dx = x - obs.x;
+      const dz = z - obs.z;
+      const minDist = obs.radius + 1.1;
+      if (dx * dx + dz * dz < minDist * minDist) return false;
+    }
+    return true;
   }
 
   getSwimBoundary() {
@@ -381,6 +427,149 @@ export class World {
     const drop = new ResourceDrop(itemId, count, x, y, z);
     this.scene.add(drop.mesh);
     this.drops.push(drop);
+  }
+
+  canPlaceFenceAt(x, z) {
+    const angle = Math.atan2(z, x);
+    if (Math.hypot(x, z) > this.getCoastRadiusAt(angle) - 0.6) return false;
+    if (Math.hypot(x - -19.2, z) < 7.5) return false;
+    const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.0);
+    const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.0);
+    if (nx * nx + nz * nz <= 1.0) return false;
+    return true;
+  }
+
+  placeFence(x, z, yaw = 0) {
+    if (!this.canPlaceFenceAt(x, z)) return null;
+    const id = this.nextFenceId++;
+    const y = this.getFloorY(x, z);
+    let mesh = this.assets?.clone('woodenFence');
+    if (!mesh) {
+      mesh = new THREE.Group();
+      const beam = new THREE.Mesh(
+        new THREE.BoxGeometry(2.35, 1.3, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0x7c4d27, roughness: 0.85 })
+      );
+      beam.position.y = 0.65;
+      mesh.add(beam);
+    }
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = yaw;
+    this.scene.add(mesh);
+
+    const meshChildren = [];
+    mesh.traverse((child) => {
+      if (child.isMesh) {
+        meshChildren.push(child);
+        this.obstacleMeshes.push(child);
+      }
+    });
+
+    // 3 tight colliders along fence width (local X axis) so Zombies cannot walk through
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const colliders = [];
+    for (const lx of [-0.75, 0, 0.75]) {
+      const col = {
+        x: x + lx * cosY,
+        z: z - lx * sinY,
+        radius: 0.56,
+        fenceId: id,
+      };
+      this.obstacles.push(col);
+      colliders.push(col);
+    }
+
+    const fence = { id, x, z, yaw, mesh, colliders, meshChildren };
+    this.fences.push(fence);
+    return fence;
+  }
+
+  removeNearestFence(pos, maxDist = 4.2) {
+    let bestIdx = -1;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.fences.length; i += 1) {
+      const f = this.fences[i];
+      const dx = f.x - pos.x;
+      const dz = f.z - pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return false;
+
+    const fence = this.fences[bestIdx];
+    this.scene.remove(fence.mesh);
+    this.obstacles = this.obstacles.filter((o) => o.fenceId !== fence.id);
+    const removedSet = new Set(fence.meshChildren);
+    this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    this.fences.splice(bestIdx, 1);
+    return true;
+  }
+
+  canPlacePropAt(x, z) {
+    return this.canPlaceFenceAt(x, z);
+  }
+
+  plantSapling(x, z) {
+    if (!this.canPlacePropAt(x, z)) return null;
+    const y = this.getFloorY(x, z);
+    const mesh = this.assets?.clone('pineTree') || createTree(x, z, 1.0).mesh;
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(0.25);
+    this.scene.add(mesh);
+    const sapling = { x, y, z, mesh, age: 0, duration: 20 };
+    this.saplings.push(sapling);
+    return sapling;
+  }
+
+  placeDecoStone(x, z, scale = 0.85) {
+    if (!this.canPlacePropAt(x, z)) return null;
+    const id = this.nextDecoId++;
+    const y = this.getFloorY(x, z);
+    const mesh = this.assets?.clone('rock') || createRock(x, z, scale).mesh;
+    mesh.position.set(x, y - 0.05, z);
+    mesh.scale.setScalar(scale);
+    mesh.rotation.y = (x + z) * 0.75;
+    this.scene.add(mesh);
+
+    const meshChildren = [];
+    mesh.traverse((child) => {
+      if (child.isMesh) {
+        meshChildren.push(child);
+        this.obstacleMeshes.push(child);
+      }
+    });
+    const col = { x, z, radius: 0.72 * scale, decoStoneId: id };
+    this.obstacles.push(col);
+    const stone = { id, x, z, mesh, col, meshChildren };
+    this.decoStones.push(stone);
+    return stone;
+  }
+
+  removeNearestDecoStone(pos, maxDist = 4.2) {
+    let bestIdx = -1;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.decoStones.length; i += 1) {
+      const s = this.decoStones[i];
+      const dx = s.x - pos.x;
+      const dz = s.z - pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return false;
+    const stone = this.decoStones[bestIdx];
+    this.scene.remove(stone.mesh);
+    this.obstacles = this.obstacles.filter((o) => o.decoStoneId !== stone.id);
+    const removedSet = new Set(stone.meshChildren);
+    this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    this.decoStones.splice(bestIdx, 1);
+    return true;
   }
 
   update(dt, elapsed, playerPos, reducedMotion) {
@@ -419,6 +608,22 @@ export class World {
       node.update(dt, elapsed);
     }
 
+    for (let i = this.saplings.length - 1; i >= 0; i -= 1) {
+      const s = this.saplings[i];
+      s.age += dt;
+      const t = Math.min(1, s.age / s.duration);
+      s.mesh.scale.setScalar(0.25 + t * 0.75);
+      if (t >= 1) {
+        this._registerObstacleMeshes(s.mesh);
+        const node = new ResourceNode('tree', s.x, s.y, s.z, s.mesh, 0.55);
+        node.planted = true;
+        node.collider.planted = true;
+        this.resourceNodes.push(node);
+        this.obstacles.push(node.collider);
+        this.saplings.splice(i, 1);
+      }
+    }
+
     const collected = [];
     for (let i = this.drops.length - 1; i >= 0; i -= 1) {
       const drop = this.drops[i];
@@ -432,12 +637,37 @@ export class World {
   }
 
   reset() {
-    for (const node of this.resourceNodes) {
-      node.reset();
+    this.expansions = [];
+    this._rebuildTerrainMeshes();
+    for (let i = this.resourceNodes.length - 1; i >= 0; i -= 1) {
+      const node = this.resourceNodes[i];
+      if (node.planted) {
+        this.scene.remove(node.mesh);
+        this.resourceNodes.splice(i, 1);
+      } else {
+        node.reset();
+      }
     }
+    this.obstacles = this.obstacles.filter((o) => !o.planted && !o.fenceId && !o.decoStoneId);
+    for (const s of this.saplings) {
+      this.scene.remove(s.mesh);
+    }
+    this.saplings = [];
     for (const drop of this.drops) {
       this.scene.remove(drop.mesh);
     }
     this.drops = [];
+    for (const fence of this.fences) {
+      this.scene.remove(fence.mesh);
+      const removedSet = new Set(fence.meshChildren);
+      this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    }
+    this.fences = [];
+    for (const stone of this.decoStones) {
+      this.scene.remove(stone.mesh);
+      const removedSet = new Set(stone.meshChildren);
+      this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    }
+    this.decoStones = [];
   }
 }

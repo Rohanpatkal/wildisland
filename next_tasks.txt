@@ -38,3 +38,49 @@ make real games like ui
 task 7 
 test all tasks implemention correct and if miss something then add test and if 
 something not working correctly then fix make game more intresting 
+
+task
+when tools attach to tractor start working don't do this plare can press key n to start tool
+starting of game player don't have tractor he need to buy tractor and tools saparatly one by one 
+farming is whery fast growth make admin panel to adjest this values like speed of wheecles and grouth of wheet 
+zombis are countiously comming make zombis session like after 5 - 15 minutes delay zombis start comming for 2 minutes
+and also add fences in game so player can block zombis to stop comming in that area
+if player in wheecle and zombis start attack then then also player get damage
+sand collector player can buy from store and place near ocean so player can expan ther land
+make full store good ui like manage saparate sections for wheecles and saparate for tools and saparate for weaponse like this and manage
+
+task
+tool seet placer in farm have plare to refile after empty and when using slowly get empty
+check this small bug's farming game and add and fix 
+
+sand collector need wood as fuel and starts working and slowly fuel get empty and when collector coplet thir limited one tile expantion of area plare need to replce thire position 
+after he complete work he have one alert on there top to playe get notify he completed there work
+
+make prices more like player need to play more to collect like collect more wood stones sell and get mony
+after cutting wood he place saplings to grow tree aga also he can buy stone's from store if he want for decoration
+after cutting tree he get random count of saplinges between (0-2) and wood
+
+
+task --
+lets make this game can play android gamars and touch screen players 
+
+lets make this game multiplayer
+
+
+
+
+
+
+
+
+
+task 8 
+player can save game
+also player can save game in files and want to play then import and start progress 
+
+
+
+task 9 market
+player can store there farm exports in there storage wait for market price get high and he got more mony
+player can sell in tractor by trally in store
+in game two parking make one and make that little big
