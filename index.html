@@ -210,35 +210,92 @@
         </div>
       </div>
 
-      <!-- Store House Supply Shop Modal -->
+      <!-- Store House Supply Shop Modal (FS25-inspired layout) -->
       <div
         id="shop-menu"
-        class="overlay"
+        class="overlay fs-store-overlay"
         role="dialog"
         aria-modal="true"
         aria-labelledby="shop-title"
         hidden
       >
-        <div class="panel shop-panel">
-          <div class="inventory-header">
-            <div>
-              <h2 id="shop-title">🏪 WildLand Supply Store</h2>
-              <p class="inventory-hint">
-                Browse Vehicles, Farm Tools, Weapons &amp; Supplies — or sell harvested resources below.
-              </p>
+        <div class="fs-store-shell">
+          <header class="fs-store-header">
+            <div class="fs-brand">
+              <span class="fs-brand-main">🌾 WILDLAND</span>
+              <span class="fs-brand-sub" id="shop-title">ISLAND STORE</span>
             </div>
-            <div class="hud-pill">🪙 <strong id="shop-coins">150</strong></div>
+
+            <nav class="fs-top-tabs" id="shop-top-tabs" aria-label="Store views">
+              <button type="button" class="fs-top-tab is-active" data-top-tab="store">
+                🛒 STORE
+              </button>
+              <button type="button" class="fs-top-tab" data-top-tab="garage">
+                🏠 GARAGE
+              </button>
+              <button type="button" class="fs-top-tab" data-top-tab="sell">
+                💰 SELL MARKET
+              </button>
+            </nav>
+
+            <div class="fs-wallet">
+              <span class="fs-wallet-icon">🪙</span>
+              <strong id="shop-coins">150</strong>
+              <button
+                type="button"
+                id="shop-quick-sell-btn"
+                class="fs-wallet-plus"
+                title="Open Sell Market to sell Wood, Stone, Gold & Wheat"
+              >
+                +$
+              </button>
+            </div>
+          </header>
+
+          <div class="fs-store-body">
+            <aside class="fs-sidebar">
+              <div class="fs-cat-list" id="shop-tabs" role="tablist" aria-label="Store categories"></div>
+              <div class="fs-promo-card">
+                <div class="fs-promo-title">🚜 Farm &amp; Defend</div>
+                <div class="fs-promo-sub">Grow wheat, build fences &amp; expand your island!</div>
+              </div>
+            </aside>
+
+            <main class="fs-main-area">
+              <div class="fs-sell-strip" id="shop-sell-bar"></div>
+              <div class="fs-item-grid" id="shop-grid"></div>
+            </main>
+
+            <aside class="fs-inspector" id="shop-inspector">
+              <div class="fs-insp-top">
+                <span class="fs-insp-badge" id="shop-insp-badge" hidden>NEW</span>
+              </div>
+              <div class="fs-insp-stage" id="shop-insp-stage" title="Drag to rotate 3D preview"></div>
+              <h3 class="fs-insp-name" id="shop-insp-name">Select an Item</h3>
+              <p class="fs-insp-desc" id="shop-insp-desc">
+                Click any vehicle, farming tool, weapon, or supply item to inspect specs.
+              </p>
+              <div class="fs-insp-specs" id="shop-insp-specs"></div>
+              <div class="fs-insp-price-row">
+                <span>Price:</span>
+                <strong id="shop-insp-price">🪙 0</strong>
+              </div>
+              <button id="shop-insp-buy" class="fs-buy-now" type="button">
+                🛒 Buy Now
+              </button>
+            </aside>
           </div>
 
-          <div class="sell-bar" id="shop-sell-bar"></div>
-          <div class="shop-tabs" id="shop-tabs" role="tablist" aria-label="Store categories"></div>
-          <div class="shop-sections" id="shop-grid"></div>
-
-          <div class="actions">
-            <button id="shop-close" class="secondary-button" type="button">
-              Close Store (G / Esc)
-            </button>
-          </div>
+          <footer class="fs-store-footer">
+            <div class="fs-footer-hints">
+              <button id="shop-close" class="fs-back-btn" type="button">
+                <kbd>Esc</kbd> / <kbd>G</kbd> Back
+              </button>
+              <span>🖱️ Click Select</span>
+              <span>🔄 Drag 3D Preview Rotate</span>
+            </div>
+            <div class="fs-slogan">Build · Farm · Survive</div>
+          </footer>
         </div>
       </div>
 

@@ -18,9 +18,11 @@ import { World } from '../src/world/World.js';
 // 1. Clean start: empty inventory & expected catalog
 const inv = new Inventory();
 assert.equal(inv.slots.every((s) => s === null), true, 'Inventory should start completely empty');
-assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'vehicles'));
-assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'tools'));
-assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'weapons'));
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'farming_vehicles'));
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'farming_tools'));
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'combat_vehicles'));
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'weapons_ammo'));
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'base_harvest'));
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'axe'), 'Store should sell Axe');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'pickaxe'), 'Store should sell Pickaxe');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'tractor'), 'Store should sell Tractor');
@@ -139,12 +141,25 @@ assert.equal(waveStatus.remainingSeconds, 120);
 
 const testWorld = new World(new THREE.Scene(), null);
 const fence = testWorld.placeFence(0, 5, 0);
-assert.ok(fence && fence.colliders.length === 3, 'Fence should place 3 barrier colliders');
+assert.ok(fence && fence.colliders.length === 3 && fence.health === 150, 'Fence should place 3 barrier colliders with 150 HP');
 const blockerZ = new Zombie(0, 6.2, null, [], 0);
-for (let i = 0; i < 20; i += 1) {
-  blockerZ.update(0.05, new THREE.Vector3(0, 0, 0), null, testWorld.obstacles, null, [], true);
-}
+blockerZ.attackCooldown = 0;
+const zMgr = new ZombieManager(new THREE.Scene(), { createInstance: () => ({ model: null, animations: [] }) });
+blockerZ.mesh.position.set(0, 0, 5.95);
+zMgr.zombies.push(blockerZ);
+const fenceRes = zMgr.update(0.1, new THREE.Vector3(0, 0, 0), null, testWorld, true);
+assert.ok(fence.mesh.position.z < 6, 'Fence stays in place');
 assert.ok(blockerZ.mesh.position.z > 5.4, 'Fence colliders should block Zombie from crossing fence');
+assert.equal(fenceRes.fenceHit, true, 'Zombie blocked near fence should attack and damage it');
+assert.equal(fence.health, 135, 'Fence health should decrease from 150 to 135 when struck by Zombie');
+
+// Damaging fence to 0 destroys and clears its colliders cleanly
+const breakRes = testWorld.damageFence(fence.id, 135);
+assert.equal(breakRes.destroyed, true, 'Fence should break at 0 HP');
+assert.equal(testWorld.fences.length, 0);
+
+const fence2 = testWorld.placeFence(0, 5, 0);
+assert.ok(fence2);
 assert.equal(testWorld.removeNearestFence(new THREE.Vector3(0, 0, 4.5)), true, 'Should reclaim placed fence');
 
 // 3c. Sapling planting & tree growth + decorative stone placement

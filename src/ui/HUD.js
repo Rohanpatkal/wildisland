@@ -1,9 +1,10 @@
 import { ITEMS } from '../entities/Inventory.js';
 import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../entities/ShopCatalog.js';
+import { StorePreview } from './StorePreview.js';
 
 /**
- * Manages the accessible HUD: top stats/wave timer/buttons, categorized Store UI,
- * Admin tuning panel, PUBG vitals & Minecraft hotbar, crosshair, and overlays.
+ * Manages the accessible HUD: top stats/wave timer/buttons, FS25-inspired Store UI
+ * with 3D model inspector/thumbnails, Admin tuning panel, PUBG vitals & hotbar.
  */
 export class HUD {
   constructor({
@@ -44,6 +45,15 @@ export class HUD {
     this.shopCoinsEl = document.getElementById('shop-coins');
     this.shopSellBarEl = document.getElementById('shop-sell-bar');
     this.shopTabsEl = document.getElementById('shop-tabs');
+    this.shopTopTabsEl = document.getElementById('shop-top-tabs');
+    this.shopQuickSellBtn = document.getElementById('shop-quick-sell-btn');
+    this.shopInspStageEl = document.getElementById('shop-insp-stage');
+    this.shopInspBadgeEl = document.getElementById('shop-insp-badge');
+    this.shopInspNameEl = document.getElementById('shop-insp-name');
+    this.shopInspDescEl = document.getElementById('shop-insp-desc');
+    this.shopInspSpecsEl = document.getElementById('shop-insp-specs');
+    this.shopInspPriceEl = document.getElementById('shop-insp-price');
+    this.shopInspBuyBtn = document.getElementById('shop-insp-buy');
     this.soundToggleBtn = document.getElementById('sound-toggle');
     this.adminToggleBtn = document.getElementById('admin-toggle');
     this.interactPromptEl = document.getElementById('interact-prompt');
@@ -130,7 +140,11 @@ export class HUD {
     this.onSellResource = onSellResource;
     this.onSellAll = onSellAll;
     this.onAdminChange = onAdminChange;
+
+    this.storePreview = new StorePreview();
+    this.activeTopTab = 'store'; // 'store' | 'garage' | 'sell'
     this.activeShopCategory = 'all';
+    this.selectedShopItemId = SHOP_CATALOG[0].id;
     this.lastShopState = { coins: 150, ownership: {}, inventory: null };
     this.pickedSlotIndex = null;
     this.bannerTimer = null;
@@ -151,6 +165,31 @@ export class HUD {
       this.soundToggleBtn.setAttribute('aria-pressed', String(Boolean(muted)));
     });
 
+    this.shopTopTabsEl?.querySelectorAll('[data-top-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeTopTab = btn.dataset.topTab;
+        this.renderShop(
+          this.lastShopState.coins,
+          this.lastShopState.ownership,
+          this.lastShopState.inventory
+        );
+      });
+    });
+
+    this.shopQuickSellBtn?.addEventListener('click', () => {
+      this.activeTopTab = 'sell';
+      this.renderShop(
+        this.lastShopState.coins,
+        this.lastShopState.ownership,
+        this.lastShopState.inventory
+      );
+    });
+
+    this.shopInspBuyBtn?.addEventListener('click', () => {
+      const item = SHOP_CATALOG.find((i) => i.id === this.selectedShopItemId);
+      if (item) this.onPurchaseItem(item);
+    });
+
     this.reducedMotionToggle.addEventListener('change', (e) => {
       onToggleReducedMotion(e.target.checked);
     });
@@ -160,6 +199,10 @@ export class HUD {
     });
 
     this._bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning });
+  }
+
+  setStoreAssets(assets) {
+    this.storePreview.setAssets(assets);
   }
 
   _bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning }) {
@@ -295,58 +338,88 @@ export class HUD {
     if (open) {
       this.renderShop(coins, ownership, inventory);
       this.shopCloseBtn.focus();
+    } else {
+      this.storePreview.stopInspectorLoop();
     }
   }
 
-  renderShop(coins, ownership = {}, inventory = null) {
-    this.lastShopState = { coins, ownership, inventory };
+  _isItemOwnedUnique(item, ownership) {
     const {
       tractorOwned = false,
       vehicleOwned = false,
       tankOwned = false,
       equipmentsOwned = {},
     } = ownership;
-    this.setCoins(coins);
+    return (
+      (item.type === 'tractor' && tractorOwned) ||
+      (item.type === 'vehicle' && vehicleOwned) ||
+      (item.type === 'tank' && tankOwned) ||
+      (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
+    );
+  }
 
-    if (this.shopSellBarEl && inventory) {
-      this.shopSellBarEl.innerHTML = '';
-      const sellSpecs = [
-        { id: 'wood', icon: '🪵', label: 'Wood' },
-        { id: 'stone', icon: '🪨', label: 'Stone' },
-        { id: 'gold', icon: '✨', label: 'Gold' },
-        { id: 'crop', icon: '🌾', label: 'Wheat' },
-      ];
-      let totalValue = 0;
-      for (const spec of sellSpecs) {
-        const count = inventory.getItemCount(spec.id);
-        const unitPrice = SELL_VALUES[spec.id];
-        totalValue += count * unitPrice;
+  _renderSellStrip(inventory) {
+    if (!this.shopSellBarEl) return;
+    this.shopSellBarEl.innerHTML = '';
+    if (!inventory || this.activeTopTab === 'garage') return;
+
+    const sellSpecs = [
+      { id: 'wood', icon: '🪵', label: 'Wood' },
+      { id: 'stone', icon: '🪨', label: 'Stone' },
+      { id: 'gold', icon: '✨', label: 'Gold' },
+      { id: 'crop', icon: '🌾', label: 'Wheat' },
+    ];
+    let totalValue = 0;
+    for (const spec of sellSpecs) {
+      const count = inventory.getItemCount(spec.id);
+      const val = count * SELL_VALUES[spec.id];
+      totalValue += val;
+      if (this.activeTopTab === 'store') {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sell-btn';
         btn.disabled = count <= 0;
-        btn.textContent = `Sell ${spec.icon} ${spec.label} (${count}) · +🪙 ${count * unitPrice}`;
+        btn.textContent = `${spec.icon} ${count} (+🪙 ${val})`;
         btn.addEventListener('click', () => this.onSellResource?.(spec.id));
         this.shopSellBarEl.appendChild(btn);
       }
-      const allBtn = document.createElement('button');
-      allBtn.type = 'button';
-      allBtn.className = 'sell-btn';
-      allBtn.disabled = totalValue <= 0;
-      allBtn.textContent = `💰 Sell All · +🪙 ${totalValue}`;
-      allBtn.addEventListener('click', () => this.onSellAll?.());
-      this.shopSellBarEl.appendChild(allBtn);
     }
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'sell-btn';
+    allBtn.disabled = totalValue <= 0;
+    allBtn.textContent = `💰 Sell All (+🪙 ${totalValue})`;
+    allBtn.addEventListener('click', () => this.onSellAll?.());
+    this.shopSellBarEl.appendChild(allBtn);
+  }
+
+  renderShop(coins, ownership = {}, inventory = null) {
+    this.lastShopState = { coins, ownership, inventory };
+    this.setCoins(coins);
+
+    this.shopTopTabsEl?.querySelectorAll('[data-top-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.topTab === this.activeTopTab);
+    });
+
+    this._renderSellStrip(inventory);
 
     if (this.shopTabsEl) {
       this.shopTabsEl.innerHTML = '';
       for (const cat of SHOP_CATEGORIES) {
-        const tab = document.createElement('button');
-        tab.type = 'button';
-        tab.className = 'shop-tab';
-        if (this.activeShopCategory === cat.id) tab.classList.add('is-active');
-        tab.textContent = cat.label;
-        tab.addEventListener('click', () => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fs-cat-btn';
+        if (this.activeTopTab === 'store' && this.activeShopCategory === cat.id) {
+          btn.classList.add('is-active');
+        }
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'fs-cat-icon';
+        iconSpan.textContent = cat.icon;
+        const textSpan = document.createElement('span');
+        textSpan.textContent = cat.label;
+        btn.append(iconSpan, textSpan);
+        btn.addEventListener('click', () => {
+          this.activeTopTab = 'store';
           this.activeShopCategory = cat.id;
           this.renderShop(
             this.lastShopState.coins,
@@ -354,78 +427,185 @@ export class HUD {
             this.lastShopState.inventory
           );
         });
-        this.shopTabsEl.appendChild(tab);
+        this.shopTabsEl.appendChild(btn);
       }
     }
 
     this.shopGridEl.innerHTML = '';
-    const sections = SHOP_CATEGORIES.filter(
-      (c) => c.id !== 'all' && (this.activeShopCategory === 'all' || this.activeShopCategory === c.id)
-    );
 
-    for (const section of sections) {
-      const items = SHOP_CATALOG.filter((item) => item.category === section.id);
-      if (items.length === 0) continue;
-
-      const secEl = document.createElement('div');
-      const titleEl = document.createElement('h3');
-      titleEl.className = 'shop-section-title';
-      titleEl.textContent = section.label;
-      secEl.appendChild(titleEl);
-
-      const gridEl = document.createElement('div');
-      gridEl.className = 'shop-grid';
-
-      for (const item of items) {
+    if (this.activeTopTab === 'sell') {
+      const sellSpecs = [
+        { id: 'wood', icon: '🪵', label: 'Wood Logs', desc: 'Chopped timber (also used as Sand Collector fuel).' },
+        { id: 'stone', icon: '🪨', label: 'Stone Chunks', desc: 'Mined rock harvested using Mining Pickaxe.' },
+        { id: 'gold', icon: '✨', label: 'Gold Ore', desc: 'High-value ore from golden island boulders & zombies.' },
+        { id: 'crop', icon: '🌾', label: 'Wheat Harvest', desc: 'Grown via Tractor farming loop (Plow -> Seed -> Water).' },
+      ];
+      for (const spec of sellSpecs) {
+        const count = inventory ? inventory.getItemCount(spec.id) : 0;
+        const unit = SELL_VALUES[spec.id];
         const card = document.createElement('div');
-        card.className = 'shop-card';
-
-        const head = document.createElement('div');
-        head.className = 'shop-card-head';
-        head.textContent = `${item.icon} ${item.name}`;
-
-        const inBagCount =
-          item.type === 'item' && inventory ? inventory.getItemCount(item.id) : 0;
-        if (inBagCount > 0) {
-          const badge = document.createElement('span');
-          badge.className = 'shop-card-badge';
-          badge.textContent = `Bag: ${inBagCount}`;
-          head.appendChild(badge);
-        }
-
-        const desc = document.createElement('p');
-        desc.className = 'shop-card-desc';
-        desc.textContent = item.description;
-
+        card.className = 'fs-sell-card';
+        card.innerHTML = `
+          <h4>${spec.icon} ${spec.label}</h4>
+          <p>${spec.desc}</p>
+          <div class="fs-spec-row"><span>In Inventory:</span><strong>${count}</strong></div>
+          <div class="fs-spec-row"><span>Unit Price:</span><strong>🪙 ${unit}</strong></div>
+        `;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'shop-buy-btn';
+        btn.className = 'fs-buy-now';
+        btn.disabled = count <= 0;
+        btn.textContent = count > 0 ? `Sell All x${count} · +🪙 ${count * unit}` : 'None in Bag';
+        btn.addEventListener('click', () => this.onSellResource?.(spec.id));
+        card.appendChild(btn);
+        this.shopGridEl.appendChild(card);
+      }
+      return;
+    }
 
-        const isOwnedUnique =
-          (item.type === 'tractor' && tractorOwned) ||
-          (item.type === 'vehicle' && vehicleOwned) ||
-          (item.type === 'tank' && tankOwned) ||
-          (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]));
+    let items =
+      this.activeShopCategory === 'all'
+        ? SHOP_CATALOG
+        : SHOP_CATALOG.filter((i) => i.category === this.activeShopCategory);
 
-        if (isOwnedUnique) {
-          btn.textContent = item.type === 'tractor' || item.type === 'equipment'
-            ? 'In Farm Bay ✅'
-            : 'Parked in Bay ✅';
-          btn.disabled = true;
-        } else if (coins < item.price) {
-          btn.textContent = `Need 🪙 ${item.price}`;
-          btn.disabled = true;
-        } else {
-          btn.textContent = `Buy · 🪙 ${item.price}`;
-          btn.addEventListener('click', () => this.onPurchaseItem(item));
-        }
+    if (this.activeTopTab === 'garage') {
+      items = SHOP_CATALOG.filter((item) => {
+        if (this._isItemOwnedUnique(item, ownership)) return true;
+        return item.type === 'item' && inventory && inventory.getItemCount(item.id) > 0;
+      });
+      if (items.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'fs-garage-empty';
+        empty.textContent = 'Your Garage & Shed is empty! Switch to STORE to buy Tractor, Tools & Vehicles.';
+        this.shopGridEl.appendChild(empty);
+        return;
+      }
+    }
 
-        card.append(head, desc, btn);
-        gridEl.appendChild(card);
+    if (!items.some((i) => i.id === this.selectedShopItemId) && items.length > 0) {
+      this.selectedShopItemId = items[0].id;
+    }
+
+    for (const item of items) {
+      const ownedUnique = this._isItemOwnedUnique(item, ownership);
+      const inBagCount = item.type === 'item' && inventory ? inventory.getItemCount(item.id) : 0;
+
+      const card = document.createElement('div');
+      card.className = 'fs-card';
+      if (item.id === this.selectedShopItemId) card.classList.add('is-selected');
+
+      if (ownedUnique) {
+        const tag = document.createElement('span');
+        tag.className = 'fs-card-tag is-owned';
+        tag.textContent = 'OWNED';
+        card.appendChild(tag);
+      } else if (inBagCount > 0) {
+        const tag = document.createElement('span');
+        tag.className = 'fs-card-tag is-owned';
+        tag.textContent = `x${inBagCount}`;
+        card.appendChild(tag);
+      } else if (item.badge) {
+        const tag = document.createElement('span');
+        tag.className = 'fs-card-tag';
+        tag.textContent = item.badge;
+        card.appendChild(tag);
       }
 
-      secEl.appendChild(gridEl);
-      this.shopGridEl.appendChild(secEl);
+      const thumb = document.createElement('img');
+      thumb.className = 'fs-card-thumb';
+      thumb.src = this.storePreview.getThumbnailUrl(item);
+      thumb.alt = item.name;
+
+      const name = document.createElement('div');
+      name.className = 'fs-card-name';
+      name.textContent = item.name;
+
+      const bottom = document.createElement('div');
+      bottom.className = 'fs-card-bottom';
+
+      const price = document.createElement('span');
+      price.className = 'fs-card-price';
+      price.textContent = `🪙 ${item.price}`;
+
+      const quickBuy = document.createElement('button');
+      quickBuy.type = 'button';
+      quickBuy.className = 'fs-quick-buy';
+      quickBuy.title = ownedUnique ? 'Already Owned' : `Quick Buy ${item.name}`;
+      quickBuy.textContent = ownedUnique ? '✓' : '🛒';
+      quickBuy.disabled = ownedUnique || coins < item.price;
+      quickBuy.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.selectedShopItemId = item.id;
+        this.onPurchaseItem(item);
+      });
+
+      bottom.append(price, quickBuy);
+      card.append(thumb, name, bottom);
+
+      card.addEventListener('click', () => {
+        this.selectedShopItemId = item.id;
+        this.shopGridEl.querySelectorAll('.fs-card').forEach((c) => c.classList.remove('is-selected'));
+        card.classList.add('is-selected');
+        this._renderInspector(item, coins, ownership, inventory);
+      });
+
+      this.shopGridEl.appendChild(card);
+    }
+
+    const activeItem = items.find((i) => i.id === this.selectedShopItemId) || items[0];
+    if (activeItem) {
+      this._renderInspector(activeItem, coins, ownership, inventory);
+    }
+  }
+
+  _renderInspector(item, coins, ownership, inventory) {
+    const ownedUnique = this._isItemOwnedUnique(item, ownership);
+    const inBag = item.type === 'item' && inventory ? inventory.getItemCount(item.id) : 0;
+
+    if (this.shopInspBadgeEl) {
+      if (ownedUnique) {
+        this.shopInspBadgeEl.hidden = false;
+        this.shopInspBadgeEl.textContent = 'IN BAY ✅';
+      } else if (inBag > 0) {
+        this.shopInspBadgeEl.hidden = false;
+        this.shopInspBadgeEl.textContent = `IN BAG: ${inBag}`;
+      } else if (item.badge) {
+        this.shopInspBadgeEl.hidden = false;
+        this.shopInspBadgeEl.textContent = item.badge;
+      } else {
+        this.shopInspBadgeEl.hidden = true;
+      }
+    }
+
+    this.storePreview.showInspector(this.shopInspStageEl, item);
+    if (this.shopInspNameEl) this.shopInspNameEl.textContent = `${item.icon} ${item.name}`;
+    if (this.shopInspDescEl) this.shopInspDescEl.textContent = item.description;
+    if (this.shopInspPriceEl) this.shopInspPriceEl.textContent = `🪙 ${item.price}`;
+
+    if (this.shopInspSpecsEl) {
+      this.shopInspSpecsEl.innerHTML = '';
+      for (const [k, v] of item.stats || []) {
+        const row = document.createElement('div');
+        row.className = 'fs-spec-row';
+        row.innerHTML = `<span>${k}</span><strong>${v}</strong>`;
+        this.shopInspSpecsEl.appendChild(row);
+      }
+    }
+
+    if (this.shopInspBuyBtn) {
+      if (ownedUnique) {
+        this.shopInspBuyBtn.disabled = true;
+        this.shopInspBuyBtn.textContent =
+          item.type === 'tractor' || item.type === 'equipment'
+            ? '✅ Owned in Farm Bay'
+            : '✅ Parked in Bay';
+      } else if (coins < item.price) {
+        this.shopInspBuyBtn.disabled = true;
+        this.shopInspBuyBtn.textContent = `🔒 Need 🪙 ${item.price}`;
+      } else {
+        this.shopInspBuyBtn.disabled = false;
+        this.shopInspBuyBtn.textContent = `🛒 Buy Now · 🪙 ${item.price}`;
+      }
     }
   }
 

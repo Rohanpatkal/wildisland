@@ -135,6 +135,7 @@ export class Game {
 
   async start() {
     await this.assets.loadAll();
+    this.hud.setStoreAssets(this.assets);
 
     this.world = new World(this.engine.scene, this.assets);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
@@ -969,6 +970,10 @@ export class Game {
     if (zResult.fuseStarted) this.sound.playFuseHiss();
     if (zResult.arrowFired) this.sound.playArrowShoot();
     if (zResult.arrowHit) this.sound.playArrowHit();
+    if (zResult.fenceHit) this.sound.playChopWood();
+    if (zResult.fenceDestroyed) {
+      this.hud.showBanner('⚠️ Zombies broke down one of your Wooden Fences!', 2200);
+    }
     if (zResult.blastTriggered) {
       this.sound.playExplosion();
       if (!zResult.playerDamage) {
@@ -1147,7 +1152,8 @@ export class Game {
       dt,
       this.elapsed,
       this.player.mesh.position,
-      this.reducedMotion
+      this.reducedMotion,
+      this.engine.camera.position
     );
     if (collectedDrops.length > 0) {
       for (const drop of collectedDrops) {

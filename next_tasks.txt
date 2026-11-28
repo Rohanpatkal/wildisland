@@ -67,10 +67,21 @@ lets make this game can play android gamars and touch screen players
 lets make this game multiplayer
 
 
+player can break fences by exe or shooting on fence
 
 
+more farm look real farm's and animation's whene tractor working dist particles 
 
+make wheecle ui like this showing proper values and wheecle info and keybord key 
+take image reference
+It includes the important systems for your game:
+1. Driving controls: W, S, A, D, handbrake.
+2. Speedometer: Current speed (KPH), RPM.
+3. Seeding information: Seed percentage, remaining seeds, working width and seed rate.
+4. Game status: time, date and money.
+5. Vehicle status: Attached equipment and operating status.
 
+saparate farming code's in folder it's diffrentely we can scale more itresting fun
 
 
 

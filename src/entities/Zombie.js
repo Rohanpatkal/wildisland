@@ -75,8 +75,9 @@ export class Zombie {
     this.blastEvent = null;
     this.blastCoreMesh = null;
 
-    // Arrow variant projectile event
+    // Arrow variant projectile event & Fence melee event
     this.arrowEvent = null;
+    this.fenceAttackEvent = null;
 
     this.mixer = null;
     this.actions = {};
@@ -448,7 +449,18 @@ export class Zombie {
     }
 
     if (dist < 44) {
-      this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+      const blockedFenceId = this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+      if (blockedFenceId && dist <= this.spec.blastRadius + 0.5) {
+        this.fusing = true;
+        this.justStartedFuse = true;
+        this.fuseTimer = this.spec.fuseDuration;
+        this.fuseElapsed = 0;
+        this._playState('Attack', 0.08, true);
+      } else if (blockedFenceId && this.attackCooldown <= 0) {
+        this.attackCooldown = 1.35;
+        this._playState('Attack', 0.08, true);
+        this.fenceAttackEvent = { fenceId: blockedFenceId, damage: 20 };
+      }
     } else {
       this._playState('Idle', 0.2);
     }
@@ -534,28 +546,61 @@ export class Zombie {
     const nextX = this.mesh.position.x + moveX * dt;
     const nextZ = this.mesh.position.z + moveZ * dt;
 
-    if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
+    let blockedFenceId = null;
+    const hitX = this._findCollision(nextX, this.mesh.position.z, obstacles);
+    if (!hitX) {
       this.mesh.position.x = nextX;
+    } else if (hitX.fenceId) {
+      blockedFenceId = hitX.fenceId;
     }
-    if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
+
+    const hitZ = this._findCollision(this.mesh.position.x, nextZ, obstacles);
+    if (!hitZ) {
       this.mesh.position.z = nextZ;
+    } else if (hitZ.fenceId) {
+      blockedFenceId = hitZ.fenceId;
+    }
+
+    // Also attack an adjacent fence directly if zombie is pressed up against one near the player
+    if (!blockedFenceId && dist < 18) {
+      const reach = this.radius + 0.85;
+      for (const obs of obstacles) {
+        if (!obs.fenceId || obs.radius <= 0) continue;
+        const fdx = this.mesh.position.x - obs.x;
+        const fdz = this.mesh.position.z - obs.z;
+        if (fdx * fdx + fdz * fdz <= (reach + obs.radius) * (reach + obs.radius)) {
+          blockedFenceId = obs.fenceId;
+          break;
+        }
+      }
+    }
+
+    if (blockedFenceId && this.type === 'normal' && this.attackCooldown <= 0) {
+      this.attackCooldown = 1.35;
+      this._playState('Attack', 0.08, true);
+      this.fenceAttackEvent = { fenceId: blockedFenceId, damage: 15 };
     }
 
     const targetYaw = Math.atan2(-dirX, -dirZ);
     this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
     this.mesh.rotation.y = this.yaw;
     this._playState('Walk', 0.15);
+    return blockedFenceId;
   }
 
-  _collides(x, z, obstacles) {
+  _findCollision(x, z, obstacles) {
     for (const obs of obstacles) {
       if (obs.radius <= 0) continue;
       const dx = x - obs.x;
       const dz = z - obs.z;
       const minDist = this.radius + obs.radius;
-      if (dx * dx + dz * dz < minDist * minDist) return true;
+      if (dx * dx + dz * dz < minDist * minDist) return obs;
     }
-    return false;
+    return null;
+  }
+
+  _collides(x, z, obstacles) {
+    return Boolean(this._findCollision(x, z, obstacles));
   }
 }
 
@@ -703,6 +748,8 @@ export class ZombieManager {
     let blastTriggered = false;
     let arrowFired = false;
     let arrowHit = false;
+    let fenceHit = false;
+    let fenceDestroyed = false;
 
     this.phaseTimer -= dt;
     if (this.wavePhase === 'waiting') {
@@ -743,9 +790,30 @@ export class ZombieManager {
         fuseStarted = true;
       }
       if (z.blastEvent) {
-        this._spawnBlastEffect(z.blastEvent);
+        const ev = z.blastEvent;
+        this._spawnBlastEffect(ev);
         z.blastEvent = null;
         blastTriggered = true;
+        if (world?.fences && world.damageFence) {
+          for (const fence of [...world.fences]) {
+            const fd = Math.hypot(fence.x - ev.x, fence.z - ev.z);
+            if (fd <= ev.radius) {
+              const fDmg = Math.max(30, Math.round(90 * (1 - fd / ev.radius)));
+              const res = world.damageFence(fence.id, fDmg);
+              if (res?.damaged) fenceHit = true;
+              if (res?.destroyed) fenceDestroyed = true;
+            }
+          }
+        }
+      }
+      if (z.fenceAttackEvent) {
+        const fev = z.fenceAttackEvent;
+        z.fenceAttackEvent = null;
+        if (world?.damageFence) {
+          const res = world.damageFence(fev.fenceId, fev.damage);
+          if (res?.damaged) fenceHit = true;
+          if (res?.destroyed) fenceDestroyed = true;
+        }
       }
       if (z.arrowEvent) {
         this._spawnArrow(z.arrowEvent);
@@ -802,6 +870,11 @@ export class ZombieManager {
           const dx = a.pos.x - obs.x;
           const dz = a.pos.z - obs.z;
           if (dx * dx + dz * dz < obs.radius * obs.radius && a.pos.y < 1.8) {
+            if (obs.fenceId && world.damageFence) {
+              const res = world.damageFence(obs.fenceId, 6);
+              if (res?.damaged) fenceHit = true;
+              if (res?.destroyed) fenceDestroyed = true;
+            }
             removeArrow = true;
             break;
           }
@@ -826,7 +899,17 @@ export class ZombieManager {
       }
     }
 
-    return { playerDamage, waveStarted, waveEnded, fuseStarted, blastTriggered, arrowFired, arrowHit };
+    return {
+      playerDamage,
+      waveStarted,
+      waveEnded,
+      fuseStarted,
+      blastTriggered,
+      arrowFired,
+      arrowHit,
+      fenceHit,
+      fenceDestroyed,
+    };
   }
 
   _spawnZombie(playerPos, world) {

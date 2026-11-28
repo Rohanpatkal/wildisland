@@ -460,10 +460,29 @@ export class World {
     const meshChildren = [];
     mesh.traverse((child) => {
       if (child.isMesh) {
+        if (child.material) {
+          child.material = child.material.clone();
+        }
         meshChildren.push(child);
         this.obstacleMeshes.push(child);
       }
     });
+
+    // Overhead 3D health bar (appears once damaged by Zombies)
+    const hpGroup = new THREE.Group();
+    hpGroup.position.set(0, 1.72, 0);
+    hpGroup.visible = false;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.3, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
+    );
+    const hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.22, 0.09),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    );
+    hpFill.position.z = 0.01;
+    hpGroup.add(hpBg, hpFill);
+    mesh.add(hpGroup);
 
     // 3 tight colliders along fence width (local X axis) so Zombies cannot walk through
     const cosY = Math.cos(yaw);
@@ -480,9 +499,55 @@ export class World {
       colliders.push(col);
     }
 
-    const fence = { id, x, z, yaw, mesh, colliders, meshChildren };
+    const fence = {
+      id,
+      x,
+      z,
+      yaw,
+      mesh,
+      colliders,
+      meshChildren,
+      maxHealth: 150,
+      health: 150,
+      hitShake: 0,
+      hpGroup,
+      hpFill,
+    };
     this.fences.push(fence);
     return fence;
+  }
+
+  _removeFenceByIndex(idx) {
+    const fence = this.fences[idx];
+    this.scene.remove(fence.mesh);
+    this.obstacles = this.obstacles.filter((o) => o.fenceId !== fence.id);
+    const removedSet = new Set(fence.meshChildren);
+    this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    this.fences.splice(idx, 1);
+    return fence;
+  }
+
+  damageFence(fenceId, amount = 15) {
+    const idx = this.fences.findIndex((f) => f.id === fenceId);
+    if (idx === -1 || amount <= 0) return null;
+
+    const fence = this.fences[idx];
+    fence.health = Math.max(0, fence.health - amount);
+    fence.hitShake = 0.22;
+
+    if (fence.health <= 0) {
+      this._removeFenceByIndex(idx);
+      return { damaged: true, destroyed: true, x: fence.x, z: fence.z };
+    }
+
+    const ratio = Math.max(0.01, fence.health / fence.maxHealth);
+    fence.hpGroup.visible = true;
+    fence.hpFill.scale.x = ratio;
+    fence.hpFill.position.x = -(1 - ratio) * 0.61;
+    fence.hpFill.material.color.setHex(
+      ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444
+    );
+    return { damaged: true, destroyed: false, health: fence.health };
   }
 
   removeNearestFence(pos, maxDist = 4.2) {
@@ -500,12 +565,7 @@ export class World {
     }
     if (bestIdx === -1) return false;
 
-    const fence = this.fences[bestIdx];
-    this.scene.remove(fence.mesh);
-    this.obstacles = this.obstacles.filter((o) => o.fenceId !== fence.id);
-    const removedSet = new Set(fence.meshChildren);
-    this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
-    this.fences.splice(bestIdx, 1);
+    this._removeFenceByIndex(bestIdx);
     return true;
   }
 
@@ -572,7 +632,7 @@ export class World {
     return true;
   }
 
-  update(dt, elapsed, playerPos, reducedMotion) {
+  update(dt, elapsed, playerPos, reducedMotion, cameraPos = null) {
     if (!reducedMotion) {
       if (this.waterMesh && this.waterBaseY) {
         const posAttr = this.waterMesh.geometry.attributes.position;
@@ -606,6 +666,17 @@ export class World {
 
     for (const node of this.resourceNodes) {
       node.update(dt, elapsed);
+    }
+
+    for (const fence of this.fences) {
+      if (fence.hpGroup?.visible && cameraPos) {
+        fence.hpGroup.lookAt(cameraPos);
+      }
+      if (fence.hitShake > 0) {
+        fence.hitShake = Math.max(0, fence.hitShake - dt);
+        fence.mesh.rotation.z = Math.sin(elapsed * 50) * 0.05 * (fence.hitShake / 0.22);
+        if (fence.hitShake === 0) fence.mesh.rotation.z = 0;
+      }
     }
 
     for (let i = this.saplings.length - 1; i >= 0; i -= 1) {

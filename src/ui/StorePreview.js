@@ -1,0 +1,207 @@
+import * as THREE from 'three';
+
+const SVG_CARD_COLORS = {
+  wheatseed: ['#713f12', '#facc15', '🌰'],
+  ammo9: ['#7c2d12', '#fb923c', '🟧'],
+  ammo556: ['#365314', '#eab308', '🟨'],
+  bandage: ['#7f1d1d', '#f87171', '🩹'],
+  firstaid: ['#991b1b', '#ef4444', '🧰'],
+  medkit: ['#065f46', '#34d399', '🏥'],
+  energydrink: ['#1e3a8a', '#38bdf8', '🥤'],
+  painkiller: ['#581c87', '#c084fc', '💊'],
+};
+
+/**
+ * Renders 3D PNG thumbnails and an interactive rotating 3D inspector viewport
+ * using a single shared WebGLRenderer context to avoid browser context limits.
+ */
+export class StorePreview {
+  constructor() {
+    this.thumbCache = new Map();
+    this.assets = null;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 1.35, 0.1, 100);
+    this.pivot = new THREE.Group();
+    this.scene.add(this.pivot);
+
+    const hemi = new THREE.HemisphereLight(0xfef9c3, 0x334155, 1.25);
+    const key = new THREE.DirectionalLight(0xffffff, 1.65);
+    key.position.set(4, 6, 5);
+    const rim = new THREE.DirectionalLight(0x84cc16, 0.7);
+    rim.position.set(-4, 3, -4);
+    this.scene.add(hemi, key, rim);
+
+    this.renderer = null;
+    this.activeModel = null;
+    this.yaw = 0.65;
+    this.pitch = 0.28;
+    this.dragging = false;
+    this.lastX = 0;
+    this.lastY = 0;
+    this.rafId = null;
+  }
+
+  _ensureRenderer() {
+    if (this.renderer) return true;
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+      });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.domElement.className = 'inspector-canvas';
+      this._bindCanvasEvents(this.renderer.domElement);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _bindCanvasEvents(canvas) {
+    canvas.addEventListener('mousedown', (e) => {
+      this.dragging = true;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => {
+      this.dragging = false;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!this.dragging) return;
+      const dx = e.clientX - this.lastX;
+      const dy = e.clientY - this.lastY;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.yaw += dx * 0.012;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.008, -0.35, 0.85);
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+  }
+
+  setAssets(assets) {
+    this.assets = assets;
+  }
+
+  _mountModelForFrame(model) {
+    this.pivot.clear();
+    if (!model) return false;
+
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxDim = Math.max(0.25, size.x, size.y, size.z);
+    const scale = 2.0 / maxDim;
+    model.scale.multiplyScalar(scale);
+    model.position.sub(center.multiplyScalar(scale));
+
+    this.pivot.add(model);
+    this.activeModel = model;
+    return true;
+  }
+
+  getThumbnailUrl(item) {
+    if (this.thumbCache.has(item.id)) {
+      return this.thumbCache.get(item.id);
+    }
+
+    if (item.modelKey && this.assets && this._ensureRenderer()) {
+      const cloned = this.assets.clone(item.modelKey);
+      if (cloned && this._mountModelForFrame(cloned)) {
+        const w = 220;
+        const h = 150;
+        this.renderer.setSize(w, h, false);
+        this.camera.aspect = w / h;
+        this.camera.position.set(0, 0.85, 3.6);
+        this.camera.lookAt(0, -0.05, 0);
+        this.camera.updateProjectionMatrix();
+
+        this.pivot.rotation.set(0.18, 0.72, 0);
+        this.renderer.render(this.scene, this.camera);
+        const url = this.renderer.domElement.toDataURL('image/png');
+        this.thumbCache.set(item.id, url);
+        return url;
+      }
+    }
+
+    const fallback = this._buildStyledBadgeSvg(item);
+    this.thumbCache.set(item.id, fallback);
+    return fallback;
+  }
+
+  _buildStyledBadgeSvg(item) {
+    const [c1, c2, emoji] = SVG_CARD_COLORS[item.id] || ['#1e293b', '#84cc16', item.icon];
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="150" viewBox="0 0 220 150">
+      <defs>
+        <radialGradient id="g" cx="50%" cy="48%" r="55%">
+          <stop offset="0%" stop-color="${c2}" stop-opacity="0.38"/>
+          <stop offset="100%" stop-color="${c1}" stop-opacity="0.15"/>
+        </radialGradient>
+      </defs>
+      <rect x="8" y="8" width="204" height="134" rx="16" fill="url(#g)" stroke="${c2}" stroke-opacity="0.45" stroke-width="2"/>
+      <text x="110" y="92" font-size="62" text-anchor="middle">${emoji}</text>
+    </svg>`;
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  }
+
+  showInspector(containerEl, item) {
+    if (!containerEl) return;
+    containerEl.innerHTML = '';
+
+    if (item?.modelKey && this.assets && this._ensureRenderer()) {
+      const cloned = this.assets.clone(item.modelKey);
+      if (cloned && this._mountModelForFrame(cloned)) {
+        const w = 320;
+        const h = 210;
+        this.renderer.setSize(w, h, false);
+        this.camera.aspect = w / h;
+        this.camera.position.set(0, 0.85, 3.65);
+        this.camera.lookAt(0, -0.05, 0);
+        this.camera.updateProjectionMatrix();
+        this.yaw = 0.65;
+        this.pitch = 0.22;
+        containerEl.appendChild(this.renderer.domElement);
+        this._startLoop();
+        return;
+      }
+    }
+
+    this.stopInspectorLoop();
+    const img = document.createElement('img');
+    img.className = 'inspector-fallback-img';
+    img.src = this.getThumbnailUrl(item);
+    img.alt = item?.name || '';
+    containerEl.appendChild(img);
+  }
+
+  _startLoop() {
+    if (this.rafId !== null) return;
+    const tick = () => {
+      if (!this.renderer || !this.renderer.domElement.isConnected) {
+        this.rafId = null;
+        return;
+      }
+      if (!this.dragging) {
+        this.yaw += 0.009;
+      }
+      this.pivot.rotation.set(this.pitch, this.yaw, 0);
+      this.renderer.render(this.scene, this.camera);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stopInspectorLoop() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+}
