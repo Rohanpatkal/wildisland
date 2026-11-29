@@ -76,9 +76,11 @@ also q for attach and dettach equepments
 
 multiplayer --
 players stuck when they join stuck then move then stuck and spone someware means high ling type issue
+every time player join new inventory for that player game save that player name and there itemes
 
 economy --
 making mony and buying wheecle's are whery easy in game make it more difficult so intrested to play more and more get 
 
 task--
 jump on rock
+scroll to item switch
