@@ -199,7 +199,8 @@ export class SaveSystem {
           x: Number(trPos?.x ?? -7.5),
           z: Number(trPos?.z ?? 8.5),
           yaw: Number(game.tractor?.yaw ?? Math.PI * 0.5),
-          fuel: Number(game.tractor?.fuel ?? 100),
+          fuel: Number(game.tractor?.fuel ?? game.tractor?.maxFuel ?? 300),
+          health: Number(game.tractor?.health ?? 100),
           toolActive: Boolean(game.tractor?.toolActive),
           attachedType: attachedEq?.type || null,
         },
@@ -209,6 +210,7 @@ export class SaveSystem {
           z: Number(bgPos?.z ?? 0.4),
           yaw: Number(game.vehicle?.yaw ?? -Math.PI * 0.5),
           fuel: Number(game.vehicle?.fuel ?? 100),
+          health: Number(game.vehicle?.health ?? 100),
         },
         tank: {
           owned: Boolean(game.tank?.owned),
@@ -217,6 +219,7 @@ export class SaveSystem {
           yaw: Number(game.tank?.yaw ?? -Math.PI * 0.5),
           turretWorldYaw: Number(game.tank?.turretWorldYaw ?? -Math.PI * 0.5),
           fuel: Number(game.tank?.fuel ?? 100),
+          health: Number(game.tank?.health ?? 100),
         },
       },
       equipments: (game.equipments || []).map((eq) => ({
@@ -411,7 +414,14 @@ export class SaveSystem {
         Number(t.z ?? 8.5),
         Number(t.yaw ?? Math.PI * 0.5)
       );
-      target.tractor.fuel = Math.max(0, Math.min(target.tractor.maxFuel, Number(t.fuel ?? 100)));
+      target.tractor.fuel = Math.max(
+        0,
+        Math.min(target.tractor.maxFuel, Number(t.fuel ?? target.tractor.maxFuel))
+      );
+      target.tractor.health = Math.max(
+        0,
+        Math.min(target.tractor.maxHealth, Number(t.health ?? target.tractor.maxHealth))
+      );
       target.tractor.setOwned(Boolean(t.owned));
     }
 
@@ -449,6 +459,7 @@ export class SaveSystem {
       if (b.owned) {
         target.vehicle.spawnInParking(Number(b.x ?? -19.5), Number(b.z ?? 0.4), Number(b.yaw ?? -Math.PI * 0.5));
         target.vehicle.fuel = Math.max(0, Math.min(target.vehicle.maxFuel, Number(b.fuel ?? 100)));
+        target.vehicle.health = Math.max(0, Math.min(target.vehicle.maxHealth, Number(b.health ?? 100)));
       }
     }
 
@@ -459,6 +470,7 @@ export class SaveSystem {
         target.tank.spawnInParking(Number(tk.x ?? -19.5), Number(tk.z ?? 5.6), Number(tk.yaw ?? -Math.PI * 0.5));
         target.tank.turretWorldYaw = Number(tk.turretWorldYaw ?? target.tank.yaw);
         target.tank.fuel = Math.max(0, Math.min(target.tank.maxFuel, Number(tk.fuel ?? 100)));
+        target.tank.health = Math.max(0, Math.min(target.tank.maxHealth, Number(tk.health ?? 100)));
       }
     }
 

@@ -23,7 +23,7 @@ import { Vehicle } from '../src/entities/Vehicle.js';
 import { Zombie, ZombieManager } from '../src/entities/Zombie.js';
 import { FarmSystem } from '../src/world/FarmSystem.js';
 import { createIslandTerrainMesh, createOceanVisuals, getCoastRadius, getFarmRoadWeight } from '../src/world/IslandTerrain.js';
-import { BARN_SPOT, FUEL_SPOT, UNIFIED_PARKING, World } from '../src/world/World.js';
+import { BARN_SPOT, FUEL_SPOT, REPAIR_SPOT, UNIFIED_PARKING, World } from '../src/world/World.js';
 
 // 1. Clean start: empty inventory & expected catalog
 const inv = new Inventory();
@@ -173,12 +173,17 @@ const fence2 = testWorld.placeFence(0, 5, 0);
 assert.ok(fence2);
 assert.equal(testWorld.removeNearestFence(new THREE.Vector3(0, 0, 4.5)), true, 'Should reclaim placed fence');
 
-// 3c. Sapling planting & tree growth + decorative stone placement
+// 3c. Sapling planting & Minecraft-style staged tree growth + decorative stone placement
 const beforeNodeCount = testWorld.resourceNodes.length;
 const sap = testWorld.plantSapling(2, 4);
 assert.ok(sap, 'Should plant sapling on island grass');
-testWorld.update(21, 21, new THREE.Vector3(50, 0, 50), true);
-assert.equal(testWorld.resourceNodes.length, beforeNodeCount + 1, 'Grown sapling should turn into harvestable tree');
+assert.ok(sap.duration >= 200 && sap.duration <= 400, 'Natural tree growth duration should span ~3.75-6.5 minutes');
+assert.equal(sap.stage, 0, 'Fresh sapling starts at Minecraft sapling stage 0');
+testWorld.update(sap.duration * 0.6, sap.duration * 0.6, new THREE.Vector3(50, 0, 50), true);
+assert.equal(sap.stage, 1, 'Halfway-grown sapling should advance to budding stage 1 before popping');
+assert.equal(testWorld.resourceNodes.length, beforeNodeCount, 'Sapling should not prematurely become a full tree');
+testWorld.update(sap.duration * 0.5, sap.duration * 1.1, new THREE.Vector3(50, 0, 50), true);
+assert.equal(testWorld.resourceNodes.length, beforeNodeCount + 1, 'Mature sapling should pop into a harvestable tree');
 const dStone = testWorld.placeDecoStone(-2, 4);
 assert.ok(dStone, 'Should place decorative stone');
 assert.equal(testWorld.removeNearestDecoStone(new THREE.Vector3(-2, 0, 4)), true, 'Should reclaim decorative stone');
@@ -212,13 +217,17 @@ assert.equal(tractor.toolActive, false, 'Attached tool must NOT start working un
 assert.equal(tractor.toggleToolActive(), true, 'Pressing N should toggle attached tool ON');
 assert.equal(tractor.toggleToolActive(), false, 'Pressing N again should toggle tool OFF');
 
-// Verify Seed Drill supply depletion & refill
-assert.equal(seeder.supply, 18);
-for (let s = 0; s < 18; s += 1) assert.equal(seeder.consumeSupply(1), true);
+// Verify Tractor increased fuel capacity & Seed Drill / Water Sprayer capacities + refill
+assert.equal(tractor.maxFuel, 300, 'Tractor fuel tank capacity should be 300L');
+assert.equal(seeder.maxSupply, 60, 'Seed Drill capacity should be 60 plots');
+assert.equal(seeder.supply, 60);
+assert.equal(pump.maxSupply, 60, 'Water Sprayer capacity should be 60 plots');
+assert.equal(pump.supply, 60);
+for (let s = 0; s < 60; s += 1) assert.equal(seeder.consumeSupply(1), true);
 assert.equal(seeder.hasSupply(), false, 'Seeder should stop when empty');
 assert.equal(seeder.consumeSupply(1), false);
 assert.equal(seeder.refillSupply(), true, 'Seeder should refill back to full');
-assert.equal(seeder.supply, 18);
+assert.equal(seeder.supply, 60);
 
 // Verify realistic slow tractor speed & Ackermann steering controls
 const driveForwardRight = {
@@ -240,17 +249,24 @@ for (let i = 0; i < 60; i += 1) {
 assert.ok(tractor.speed <= 4.65, `Unhitched tractor max speed should be slow (<=4.65 m/s), got ${tractor.speed}`);
 
 const farm = new FarmSystem(scene);
-assert.equal(farm.growthDuration, 45, 'Wheat growth duration should default to 45s');
+assert.equal(farm.growthDuration, 240, 'Wheat growth duration should default to 240s (4 minutes)');
 farm.setGrowthDuration(8.0);
 const mockWorld = {
   canFarmAt: () => true,
   getFloorY: () => 0,
 };
 assert.equal(farm.applyEquipment('plow', 4, 4, mockWorld, 0), 'tilled');
+assert.equal(farm.applyEquipment('restore', 4, 4, mockWorld, 0), 'restored');
+assert.equal(farm.plots.size, 0, 'Restoring grass over an accidental plow should clear the plot');
+assert.equal(farm.applyEquipment('plow', 4, 4, mockWorld, 0), 'tilled');
 assert.equal(farm.applyEquipment('seeder', 4, 4, mockWorld, 0), 'seeded');
 assert.equal(farm.applyEquipment('pump', 4, 4, mockWorld, 0), 'watered');
-const growRes = farm.update(8.5, null, true);
-assert.equal(growRes.newlyRipe, 1, 'Watered crop should become ripe');
+const midRes = farm.update(4.0, null, true);
+assert.equal(midRes.newlyRipe, 0, 'Watered wheat should progress through stages before ripening');
+const midPlot = [...farm.plots.values()][0];
+assert.ok(midPlot.growthStage >= 2 && midPlot.growthStage <= 6, 'Wheat should advance through intermediate Minecraft growth stages');
+const growRes = farm.update(6.5, null, true);
+assert.equal(growRes.newlyRipe, 1, 'Watered crop should become ripe after natural variance duration');
 const harvestRes = farm.update(0.1, new THREE.Vector3(4, 0, 4), true);
 assert.equal(harvestRes.harvested, 1, 'Walking over ripe crop should harvest it');
 
@@ -354,15 +370,25 @@ assert.ok(
   fenceWorld.obstacles.some((o) => Math.hypot(o.x - FUEL_SPOT.x, o.z - FUEL_SPOT.z) < 0.5),
   'Diesel Fuel Pump station should register collider'
 );
+assert.ok(
+  fenceWorld.obstacles.some((o) => Math.hypot(o.x - REPAIR_SPOT.x, o.z - REPAIR_SPOT.z) < 0.5),
+  'Vehicle Repair Box station should register collider'
+);
 
 const fuelTractor = new Tractor();
-assert.equal(fuelTractor.fuel, 100);
+assert.equal(fuelTractor.fuel, 300);
+assert.equal(fuelTractor.maxFuel, 300);
+assert.equal(fuelTractor.health, 100);
 for (let i = 0; i < 60; i += 1) {
   fuelTractor.update(0.25, driveForwardRight, []);
 }
-assert.ok(fuelTractor.fuel < 100, 'Tractor fuel should drain gradually while driving');
-assert.equal(fuelTractor.refuel(100), true, 'Refuel should restore diesel tank');
-assert.equal(fuelTractor.fuel, 100);
+assert.ok(fuelTractor.fuel < 300, 'Tractor fuel should drain gradually while driving');
+assert.equal(fuelTractor.refuel(fuelTractor.maxFuel), true, 'Refuel should restore diesel tank');
+assert.equal(fuelTractor.fuel, 300);
+assert.equal(fuelTractor.damageVehicle(3), 3, 'Tractor crushing zombie damage should deduct 3% health');
+assert.equal(fuelTractor.health, 97);
+assert.equal(fuelTractor.repair(100), true, 'Repair station should restore vehicle health');
+assert.equal(fuelTractor.health, 100);
 
 const buggy = new Vehicle();
 const battleTank = new Tank();

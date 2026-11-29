@@ -20,7 +20,7 @@ import { FarmEquipment, Tractor } from '../entities/Tractor.js';
 import { Vehicle } from '../entities/Vehicle.js';
 import { ZombieManager } from '../entities/Zombie.js';
 import { FarmSystem } from '../world/FarmSystem.js';
-import { FUEL_SPOT, PARKING_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
+import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
 
 /**
@@ -97,6 +97,8 @@ export class Game {
     this.placeCooldown = 0;
     this.toolWarnTimer = 0;
     this.tractorDustTimer = 0;
+    this.plowRestoreMode = false;
+    this.tractorCamLookHoldTimer = 0;
     this.moveYaw = 0;
     this.freeYawOffset = 0;
     this.freePitchOffset = 0;
@@ -318,6 +320,7 @@ export class Game {
   _applyTuning(next) {
     this.tuning = { ...this.tuning, ...next };
     this.farm?.setGrowthDuration(this.tuning.wheatGrowthSeconds);
+    this.world?.setTreeGrowthDuration(this.tuning.treeGrowthSeconds);
     this.tractor?.setMaxSpeed(this.tuning.tractorSpeed);
     this.vehicle?.setMaxSpeed(this.tuning.buggySpeed);
     this.tank?.setMaxSpeed(this.tuning.tankSpeed);
@@ -854,6 +857,13 @@ export class Game {
           FUEL_SPOT.interactRadius
       ) {
         refillLabel = '⛽ Fuel';
+      } else if (
+        this.tractor &&
+        this.tractor.health < this.tractor.maxHealth &&
+        Math.hypot(this.tractor.mesh.position.x - REPAIR_SPOT.x, this.tractor.mesh.position.z - REPAIR_SPOT.z) <=
+          REPAIR_SPOT.interactRadius
+      ) {
+        refillLabel = '🔧 Repair';
       }
 
       this.hud.setTouchHUDState({
@@ -955,6 +965,17 @@ export class Game {
   _handleInteractG() {
     if (this.drivingMode === 'tractor') {
       const eq = this.tractor?.attachedEquipment;
+      if (eq?.type === 'plow') {
+        this.plowRestoreMode = !this.plowRestoreMode;
+        this.sound.playClick(this.plowRestoreMode ? 520 : 720, 0.06);
+        this.hud.showBanner(
+          this.plowRestoreMode
+            ? '🌱 Plow Mode: RESTORE GRASS — Drive over accidental furrows (N active) to revert to grass!'
+            : '🌾 Plow Mode: PLOW SOIL — Drive over island land to till new furrows.',
+          2200
+        );
+        return;
+      }
       if (eq?.type === 'trailer') {
         if (this.world.isNearStore(this.tractor.mesh.position, 3.2)) {
           this._sellTractorTrailerCargo();
@@ -1232,7 +1253,10 @@ export class Game {
       this.drivingMode = 'tractor';
       this.player.mesh.visible = false;
       this.moveYaw = this.tractor.yaw;
-      this.hud.showBanner('Driving Tractor — T to Attach Tool · N to Start/Stop Tool · Shift Creep', 2800);
+      this.cameraPitch = Math.max(0.24, Math.min(0.45, this.cameraPitch));
+      this.tractorCamLookHoldTimer = 0;
+      this.plowRestoreMode = false;
+      this.hud.showBanner('Driving Tractor — T Attach Tool · N Start/Stop · G/X Undo Plow · C Center Cam', 2800);
     } else if (this.tank?.isNear(pos)) {
       if (!this._claimVehicleSeat('tank')) return;
       this.drivingMode = 'tank';
@@ -1252,6 +1276,7 @@ export class Game {
     if (this.drivingMode !== 'tractor') return;
 
     if (this.tractor.attachedEquipment) {
+      this.plowRestoreMode = false;
       const detached = this.tractor.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
       this.sound.playClick(480, 0.06);
       this._emitWorldAction('tractor_detach', { type: detached.type, x: detached.x, z: detached.z, yaw: detached.yaw });
@@ -1590,8 +1615,54 @@ export class Game {
       }
     }
 
+    if (this.drivingMode === 'tractor') {
+      const userLooked = Math.abs(mouseX) > 1.2 || Math.abs(mouseY) > 1.2 || turn !== 0 || freeLook;
+      if (userLooked) {
+        this.tractorCamLookHoldTimer = 1.4;
+      } else {
+        this.tractorCamLookHoldTimer = Math.max(0, this.tractorCamLookHoldTimer - dt);
+      }
+      if (this.input.isCelebratePressed()) {
+        this.tractorCamLookHoldTimer = 0;
+      }
+      if (!freeLook && this.tractorCamLookHoldTimer <= 0) {
+        let yawDiff = (this.tractor.yaw - this.moveYaw + Math.PI) % (Math.PI * 2);
+        if (yawDiff < 0) yawDiff += Math.PI * 2;
+        yawDiff -= Math.PI;
+        const speedAbs = Math.abs(this.tractor.speed);
+        const followRate = speedAbs > 0.25 ? 3.8 : 2.4;
+        const yawAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-followRate * dt);
+        this.moveYaw += yawDiff * yawAlpha;
+
+        const targetDrivePitch = 0.28;
+        const pitchAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-1.6 * dt);
+        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, targetDrivePitch, pitchAlpha);
+      }
+    } else {
+      this.tractorCamLookHoldTimer = 0;
+    }
+
     this.hud.setFreeLook(freeLook);
     this.hud.setCompass(this.moveYaw + this.freeYawOffset);
+
+    if (this.input.isRestoreGrassPressed()) {
+      const targetPos =
+        this.drivingMode === 'tractor'
+          ? this.tractor.getWorkWorldPosition()
+          : { x: this.player.mesh.position.x, z: this.player.mesh.position.z };
+      if (this.farm.restoreGrassAt(targetPos.x, targetPos.z)) {
+        this.sound.playClick(520, 0.05);
+        this._emitWorldAction('farm_apply', {
+          eqType: 'restore',
+          x: targetPos.x,
+          z: targetPos.z,
+          yaw: 0,
+        });
+        this.hud.showBanner('🌱 Restored grass over accidental plot!', 1400);
+      } else {
+        this.hud.showBanner('No accidental tilled/seeded plot under you to restore to grass.', 1500);
+      }
+    }
 
     if (this.input.isVehicleInteractPressed()) {
       this._toggleVehicleDrive();
@@ -1616,10 +1687,18 @@ export class Game {
         activeVeh &&
         Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
           FUEL_SPOT.interactRadius;
+      const nearRepair =
+        activeVeh &&
+        Math.hypot(activeVeh.mesh.position.x - REPAIR_SPOT.x, activeVeh.mesh.position.z - REPAIR_SPOT.z) <=
+          REPAIR_SPOT.interactRadius;
       if (nearFuel && activeVeh.fuel < activeVeh.maxFuel) {
-        activeVeh.refuel(100);
+        activeVeh.refuel(activeVeh.maxFuel);
         this.sound.playPickup(false);
         this.hud.showBanner('⛽ Diesel Fuel Tank filled to 100%!', 1800);
+      } else if (nearRepair && activeVeh.health < activeVeh.maxHealth) {
+        activeVeh.repair(activeVeh.maxHealth);
+        this.sound.playPickup(false);
+        this.hud.showBanner('🔧 Vehicle repaired to 100%!', 1800);
       } else if (this.drivingMode === 'tractor') {
         this._refillTractorTool();
       }
@@ -1656,7 +1735,15 @@ export class Game {
         Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
           FUEL_SPOT.interactRadius
       ) {
-        activeVeh.refuel(38 * dt);
+        activeVeh.refuel(activeVeh.maxFuel * 0.35 * dt);
+      }
+      if (
+        activeVeh &&
+        activeVeh.health < activeVeh.maxHealth &&
+        Math.hypot(activeVeh.mesh.position.x - REPAIR_SPOT.x, activeVeh.mesh.position.z - REPAIR_SPOT.z) <=
+          REPAIR_SPOT.interactRadius
+      ) {
+        activeVeh.repair(activeVeh.maxHealth * 0.35 * dt);
       }
     }
 
@@ -1671,7 +1758,7 @@ export class Game {
       this.player.mesh.position.copy(this.vehicle.mesh.position);
       this.player.setEquippedWeapon(null);
       this.sound.updateEngineSound(true, this.vehicle.speed / this.vehicle.maxForwardSpeed, 'vehicle');
-      this._checkVehicleZombieImpact(this.vehicle.mesh.position, this.vehicle.speed, 45);
+      this._checkVehicleZombieImpact(this.vehicle, 45, 3.8, 3);
     } else if (this.drivingMode === 'tank') {
       this.tank.update(
         dt,
@@ -1684,7 +1771,7 @@ export class Game {
       this.player.mesh.position.copy(this.tank.mesh.position);
       this.player.setEquippedWeapon(null);
       this.sound.updateEngineSound(true, this.tank.speed / this.tank.maxForwardSpeed, 'tank');
-      this._checkVehicleZombieImpact(this.tank.mesh.position, this.tank.speed, 100);
+      this._checkVehicleZombieImpact(this.tank, 100, 3.8, 2);
     } else if (this.drivingMode === 'tractor') {
       this.tractor.update(
         dt,
@@ -1696,7 +1783,7 @@ export class Game {
       this.player.mesh.position.copy(this.tractor.mesh.position);
       this.player.setEquippedWeapon(null);
       this.sound.updateEngineSound(true, this.tractor.speed / this.tractor.maxRoadSpeed, 'tractor');
-      this._checkVehicleZombieImpact(this.tractor.mesh.position, this.tractor.speed, 35, 2.2);
+      this._checkVehicleZombieImpact(this.tractor, 35, 1.4, 3);
 
       // Realistic diesel exhaust smoke & tire dust particles when driving Tractor
       this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
@@ -1745,23 +1832,26 @@ export class Game {
             );
           }
         } else {
+          const opType = eq.type === 'plow' && this.plowRestoreMode ? 'restore' : eq.type;
           const stageChanged = this.farm.applyEquipment(
-            eq.type,
+            opType,
             workPos.x,
             workPos.z,
             this.world,
             this.tractor.yaw
           );
           if (stageChanged) {
-            eq.consumeSupply(1);
+            if (stageChanged !== 'restored') {
+              eq.consumeSupply(1);
+            }
             this._emitWorldAction('farm_apply', {
-              eqType: eq.type,
+              eqType: opType,
               x: workPos.x,
               z: workPos.z,
               yaw: this.tractor.yaw,
             });
             if (stageChanged === 'tilled') this.sound.playChopWood();
-            else if (stageChanged === 'seeded') this.sound.playClick(680, 0.04);
+            else if (stageChanged === 'seeded' || stageChanged === 'restored') this.sound.playClick(620, 0.04);
             else if (stageChanged === 'watered') this.sound.playPickup(false);
 
             if (eq.maxSupply > 0 && eq.supply === 0) {
@@ -1840,6 +1930,7 @@ export class Game {
 
     if (weaponResult.fired) {
       this._recentFire = true;
+      this.player.triggerFireRecoil();
       if (weaponResult.bulletShot && this.net.mode !== 'solo') {
         this.net.broadcast({ kind: 'bullet_fx', shot: weaponResult.bulletShot });
       }
@@ -1965,6 +2056,15 @@ export class Game {
     this.hud.setWaveStatus(this.zombies.getSessionStatus());
 
     if (zResult.playerDamage > 0 && this.player.takeDamage(zResult.playerDamage)) {
+      if (this.drivingMode) {
+        const activeVeh =
+          this.drivingMode === 'tractor'
+            ? this.tractor
+            : this.drivingMode === 'tank'
+              ? this.tank
+              : this.vehicle;
+        activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
+      }
       this.sound.playPlayerHurt();
       if (this.player.dead) {
         this.drivingMode = null;
@@ -2337,7 +2437,7 @@ export class Game {
     if (this.drivingMode === 'tractor') {
       const eq = this.tractor.attachedEquipment;
       const nearEq = !eq ? this._findNearEquipment() : null;
-      const fuelPct = this.tractor.fuel;
+      const fuelPct = (this.tractor.fuel / Math.max(1, this.tractor.maxFuel)) * 100;
       let equipIcon = '🚜';
       let equipName = 'Vintage Tractor';
       let equipState = 'No Implement Attached';
@@ -2346,7 +2446,7 @@ export class Game {
       let equipRows = [
         ['Hitch Status', 'Empty (Press T near tool)'],
         ['Field 1 Progress', `${fieldProgressPct}% (${fStats.ripe}/${fStats.total} ripe)`, fStats.ripe > 0],
-        ['Diesel Fuel', `${Math.round(fuelPct)}%`, fuelPct > 25],
+        ['Diesel Fuel', `${Math.round(this.tractor.fuel)} / ${this.tractor.maxFuel} L`, fuelPct > 25],
       ];
 
       let alert2Title = 'No Tool';
@@ -2441,37 +2541,53 @@ export class Game {
             alert3Sub = 'Press R or G to load Trolley!';
           }
         } else {
-          equipIcon = '🌾';
+          equipIcon = this.plowRestoreMode ? '🌱' : '🌾';
           equipName = 'Tractor Plow';
           equipState = workingNow
-            ? 'Plowing Furrows'
+            ? this.plowRestoreMode
+              ? 'Restoring Grass'
+              : 'Plowing Furrows'
             : this.tractor.toolActive
-              ? 'Lowered (Drive to Till)'
+              ? this.plowRestoreMode
+                ? 'Grass Undo (Drive over plow)'
+                : 'Lowered (Drive to Till)'
               : 'Raised (Press N)';
           equipStateClass = workingNow ? '' : 'is-warn';
           equipBarPct = 100;
           equipRows = [
+            ['Plow Mode (G)', this.plowRestoreMode ? '🌱 Restore Grass' : '🌾 Plow Soil', this.plowRestoreMode],
+            ['Undo Tile', 'Press X anywhere'],
             ['Working Width', '1.15 m (3 Shares)'],
-            ['Soil Pattern', '3 Furrow Ridges'],
             ['Tilled Plots', `${fStats.tilled} plots`],
             ['Total Farm Area', `${fStats.total} plots`, true],
           ];
           alert2Title = eq.name;
-          alert2Sub = workingNow ? 'Tilling soil...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Raised (N)';
+          alert2Sub = workingNow
+            ? this.plowRestoreMode
+              ? 'Restoring grass...'
+              : 'Tilling soil...'
+            : this.tractor.toolActive
+              ? 'Ready (Drive)'
+              : 'Raised (N)';
         }
       }
 
       if (!alert3Title && fuelPct <= 20) {
         alert3Title = 'Fuel Low';
         alert3Sub = 'Drive to Red Fuel Pump near Parking';
+      } else if (!alert3Title && this.tractor.health <= 25) {
+        alert3Title = 'Tractor Damaged';
+        alert3Sub = 'Drive to Blue Repair Box near Parking';
       }
 
+      const healthPct = (this.tractor.health / Math.max(1, this.tractor.maxHealth)) * 100;
       return {
         ...base,
         attachedType: eq?.type || null,
         speedMs: this.tractor.speed,
         maxSpeedMs: this.tractor.maxRoadSpeed,
         fuelPct,
+        healthPct,
         gearLabel: this.tractor.getGearLabel(this.input),
         pos: this.tractor.mesh.position,
         yaw: this.tractor.yaw,
@@ -2480,7 +2596,7 @@ export class Game {
         equipState,
         equipStateClass,
         equipBarPct,
-        equipRows,
+        equipRows: [...equipRows, ['Vehicle Health', `${Math.round(healthPct)}%`, healthPct > 30]],
         alert1Title: nearEq ? `Press T to Attach ${nearEq.name}` : '',
         alert1Sub: nearEq ? 'Hitch tool to tractor' : '',
         alert3Title,
@@ -2489,11 +2605,13 @@ export class Game {
     }
 
     if (this.drivingMode === 'tank') {
+      const tankHpPct = (this.tank.health / Math.max(1, this.tank.maxHealth)) * 100;
       return {
         ...base,
         speedMs: this.tank.speed,
         maxSpeedMs: this.tank.maxForwardSpeed,
         fuelPct: this.tank.fuel,
+        healthPct: tankHpPct,
         gearLabel: 'Armored Treads',
         pos: this.tank.mesh.position,
         yaw: this.tank.yaw,
@@ -2506,19 +2624,32 @@ export class Game {
           ['Main Gun', '120mm HE (120 DMG)', true],
           ['Ammunition', 'Unlimited HE'],
           ['Diesel Fuel', `${Math.round(this.tank.fuel)}%`, this.tank.fuel > 25],
+          ['Armor Integrity', `${Math.round(tankHpPct)}%`, tankHpPct > 30],
         ],
         alert1Title: '',
         alert1Sub: '',
-        alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : this.tank.fuel <= 20 ? 'Fuel Low' : '',
-        alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : 'Drive to Fuel Pump near Store',
+        alert3Title: waveActive
+          ? `Wave ${waveStatus.waveNumber} Active`
+          : this.tank.fuel <= 20
+            ? 'Fuel Low'
+            : tankHpPct <= 25
+              ? 'Armor Damaged'
+              : '',
+        alert3Sub: waveActive
+          ? `${waveStatus.aliveCount} zombies nearby`
+          : tankHpPct <= 25
+            ? 'Drive to Blue Repair Box near Store'
+            : 'Drive to Fuel Pump near Store',
       };
     }
 
+    const buggyHpPct = (this.vehicle.health / Math.max(1, this.vehicle.maxHealth)) * 100;
     return {
       ...base,
       speedMs: this.vehicle.speed,
       maxSpeedMs: this.vehicle.maxForwardSpeed,
       fuelPct: this.vehicle.fuel,
+      healthPct: buggyHpPct,
       gearLabel: 'Off-Road 4x4',
       pos: this.vehicle.mesh.position,
       yaw: this.vehicle.yaw,
@@ -2531,23 +2662,40 @@ export class Game {
         ['Drivetrain', '4x4 Off-Road'],
         ['Top Speed', `${Math.round(this.vehicle.maxForwardSpeed * 3.6)} km/h`, true],
         ['Diesel Fuel', `${Math.round(this.vehicle.fuel)}%`, this.vehicle.fuel > 25],
+        ['Vehicle Health', `${Math.round(buggyHpPct)}%`, buggyHpPct > 30],
       ],
       alert1Title: '',
       alert1Sub: '',
-      alert3Title: waveActive ? `Wave ${waveStatus.waveNumber} Active` : this.vehicle.fuel <= 20 ? 'Fuel Low' : '',
-      alert3Sub: waveActive ? `${waveStatus.aliveCount} zombies nearby` : 'Drive to Fuel Pump near Store',
+      alert3Title: waveActive
+        ? `Wave ${waveStatus.waveNumber} Active`
+        : this.vehicle.fuel <= 20
+          ? 'Fuel Low'
+          : buggyHpPct <= 25
+            ? 'Buggy Damaged'
+            : '',
+      alert3Sub: waveActive
+        ? `${waveStatus.aliveCount} zombies nearby`
+        : buggyHpPct <= 25
+          ? 'Drive to Blue Repair Box near Store'
+          : 'Drive to Fuel Pump near Store',
     };
   }
 
-  _checkVehicleZombieImpact(vehPos, speed, dmg, minSpeed = 3.8) {
-    if (Math.abs(speed) < minSpeed) return;
+  _checkVehicleZombieImpact(veh, dmg, minSpeed = 3.8, selfDamage = 3) {
+    if (!veh || Math.abs(veh.speed) < minSpeed) return;
+    const vehPos = veh.mesh.position;
 
     for (const z of this.zombies.zombies) {
       if (z.dead) continue;
       const dx = z.mesh.position.x - vehPos.x;
       const dz = z.mesh.position.z - vehPos.z;
       if (dx * dx + dz * dz <= 2.3 * 2.3) {
+        const canDamageVeh = this.elapsed - (z._lastVehHitAt ?? -9) >= 0.55;
         const res = z.takeDamage(dmg, false, vehPos);
+        if (res && canDamageVeh) {
+          z._lastVehHitAt = this.elapsed;
+          veh.damageVehicle?.(selfDamage);
+        }
         if (res?.killed) {
           this.sound.playZombieDeath();
           this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false);
@@ -2748,13 +2896,13 @@ export class Game {
 
     const activeDist =
       this.drivingMode === 'tank'
-        ? Math.max(this.cameraDistance, 10.5)
+        ? Math.max(this.cameraDistance, 10.0)
         : this.drivingMode === 'tractor' || this.drivingMode === 'vehicle'
-          ? Math.max(this.cameraDistance, 8.5)
+          ? Math.max(this.cameraDistance, 8.2)
           : adsActive
-            ? Math.min(this.cameraDistance, 3.2)
+            ? Math.min(this.cameraDistance, 3.0)
             : this.cameraDistance;
-    const shoulderOffset = !this.drivingMode && hasWeapon ? (adsActive ? 0.62 : 0.45) : 0;
+    const shoulderOffset = !this.drivingMode ? (adsActive ? 0.62 : hasWeapon ? 0.48 : 0.32) : 0;
     const rightX = Math.cos(viewYaw) * shoulderOffset;
     const rightZ = -Math.sin(viewYaw) * shoulderOffset;
 

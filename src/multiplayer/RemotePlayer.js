@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CharacterWeaponPose } from '../entities/CharacterWeaponPose.js';
 
 const LOOP_ONCE_STATES = new Set(['Jump', 'Celebrate']);
 
@@ -36,8 +37,7 @@ export class RemotePlayer {
     this.currentState = null;
 
     this.weaponMount = new THREE.Group();
-    this.weaponMount.position.set(0.38, 1.0, -0.32);
-    this.mesh.add(this.weaponMount);
+    this.poseController = new CharacterWeaponPose(this.mesh, this.weaponMount);
 
     this.weaponModels = {};
     if (weaponModels.rifle) this.weaponModels.rifle = weaponModels.rifle;
@@ -96,6 +96,9 @@ export class RemotePlayer {
     this.friendlyFire = false;
     this.flashTimer = 0;
     this.swingTimer = 0;
+    this.swingDuration = 0.34;
+    this.recoilTimer = 0;
+    this.recoilDuration = 0.12;
     this.muzzleTimer = 0;
     this._lastLabelKey = '';
 
@@ -216,6 +219,7 @@ export class RemotePlayer {
       for (const [id, model] of Object.entries(this.weaponModels)) {
         model.visible = id === this.equippedId;
       }
+      this.poseController.syncWeaponMountGrip(this.equippedId);
       if (this.equippedId === 'rifle') {
         this.muzzleFlash.position.set(0, 0.03, -0.74);
       } else if (this.equippedId === 'pistol') {
@@ -224,10 +228,12 @@ export class RemotePlayer {
     }
 
     if (state.swinging) {
-      this.swingTimer = 0.22;
+      this.swingTimer = this.swingDuration;
     }
     if (state.firing) {
       this.muzzleTimer = 0.07;
+      this.recoilDuration = this.equippedId === 'pistol' ? 0.14 : 0.11;
+      this.recoilTimer = this.recoilDuration;
     }
 
     this.mesh.visible = !this.drivingMode && !this.dead;
@@ -255,8 +261,7 @@ export class RemotePlayer {
     this.mesh.rotation.y += shortestAngleDiff(this.mesh.rotation.y, this.targetYaw) * alpha;
 
     if (this.swingTimer > 0) this.swingTimer = Math.max(0, this.swingTimer - dt);
-    const swingOffset = this.swingTimer > 0 ? -Math.sin((this.swingTimer / 0.22) * Math.PI) * 0.95 : 0;
-    this.weaponMount.rotation.x = this.targetAimPitch + swingOffset;
+    if (this.recoilTimer > 0) this.recoilTimer = Math.max(0, this.recoilTimer - dt);
 
     if (this.muzzleTimer > 0) {
       this.muzzleTimer = Math.max(0, this.muzzleTimer - dt);
@@ -276,6 +281,17 @@ export class RemotePlayer {
       }
       this.mixer.update(dt);
     }
+
+    this.poseController.apply({
+      dt: reducedMotion ? 0 : dt,
+      equippedId: this.equippedId,
+      aimPitch: this.targetAimPitch,
+      swingTimer: this.swingTimer,
+      swingDuration: this.swingDuration,
+      recoilTimer: this.recoilTimer,
+      recoilDuration: this.recoilDuration,
+      celebrating: this.targetAnimState === 'Celebrate',
+    });
   }
 
   dispose() {

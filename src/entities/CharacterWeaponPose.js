@@ -1,0 +1,235 @@
+import * as THREE from 'three';
+
+const _euler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _deltaQuat = new THREE.Quaternion();
+const _targetQuat = new THREE.Quaternion();
+
+function smoothStep01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function lerpPose(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+}
+
+/**
+ * Computes windup -> strike -> recover interpolation weights for melee tools.
+ */
+function sampleSwingPhase(u, ready, peak, hit) {
+  if (u < 0.30) {
+    const t = smoothStep01(u / 0.30);
+    return lerpPose(ready, peak, t);
+  }
+  if (u < 0.64) {
+    const s = (u - 0.30) / 0.34;
+    const fast = 1 - (1 - s) * (1 - s);
+    return lerpPose(peak, hit, fast);
+  }
+  const r = smoothStep01((u - 0.64) / 0.36);
+  return lerpPose(hit, ready, r);
+}
+
+/**
+ * Shared upper-body bone controller + right-hand socket attachment for Player & RemotePlayer.
+ * Layers rifle/pistol holding + shooting recoil and pickaxe/axe ready + swing poses over locomotion.
+ */
+export class CharacterWeaponPose {
+  constructor(rootMesh, weaponMount) {
+    this.rootMesh = rootMesh;
+    this.weaponMount = weaponMount;
+    this.handSocket = rootMesh?.getObjectByName('HandSocket_R') || null;
+    this.hasSocket = Boolean(this.handSocket);
+
+    if (this.hasSocket) {
+      this.weaponMount.position.set(0, 0, 0);
+      this.weaponMount.rotation.set(0, 0, 0);
+      this.handSocket.add(this.weaponMount);
+    } else {
+      this.weaponMount.position.set(0.35, 0.94, -0.16);
+      this.rootMesh?.add(this.weaponMount);
+    }
+
+    this.bones = {};
+    this._restQuats = {};
+    for (const name of ['Torso', 'Arm_R', 'Forearm_R', 'Arm_L', 'Forearm_L']) {
+      const node = rootMesh?.getObjectByName(name) || null;
+      if (node) {
+        this.bones[name] = node;
+        this._restQuats[name] = node.quaternion.clone();
+      }
+    }
+
+    this.poseBlend = 0;
+  }
+
+  /**
+   * Aligns the weapon/tool grip inside HandSocket_R (when available).
+   */
+  syncWeaponMountGrip(equippedId) {
+    if (!this.hasSocket) return;
+    if (equippedId === 'rifle') {
+      this.weaponMount.position.set(0, 0.06, 0.01);
+    } else if (equippedId === 'pistol') {
+      this.weaponMount.position.set(0, 0.055, 0.0);
+    } else if (equippedId === 'axe' || equippedId === 'pickaxe') {
+      this.weaponMount.position.set(0, 0.02, -0.02);
+    } else {
+      this.weaponMount.position.set(0, 0, 0);
+    }
+    this.weaponMount.rotation.set(0, 0, 0);
+  }
+
+  _blendBone(boneName, rotXYZ, weight) {
+    if (weight <= 0.001) return;
+    const bone = this.bones[boneName];
+    const rest = this._restQuats[boneName];
+    if (!bone || !rest) return;
+
+    _euler.set(rotXYZ[0], rotXYZ[1], rotXYZ[2], 'XYZ');
+    _deltaQuat.setFromEuler(_euler);
+    _targetQuat.copy(rest).multiply(_deltaQuat);
+    if (weight >= 0.999) {
+      bone.quaternion.copy(_targetQuat);
+    } else {
+      bone.quaternion.slerp(_targetQuat, weight);
+    }
+  }
+
+  /**
+   * Applies upper-body bone pose right after AnimationMixer.update(), or drives fallback weaponMount rotation.
+   */
+  apply({
+    dt = 0,
+    equippedId = null,
+    aimPitch = 0,
+    swingTimer = 0,
+    swingDuration = 0.34,
+    recoilTimer = 0,
+    recoilDuration = 0.12,
+    celebrating = false,
+  } = {}) {
+    const isGun = equippedId === 'rifle' || equippedId === 'pistol';
+    const isTool = equippedId === 'axe' || equippedId === 'pickaxe';
+    const active = !celebrating && (isGun || isTool);
+
+    if (dt > 0) {
+      const target = active ? 1 : 0;
+      const step = Math.min(1, dt * 14);
+      this.poseBlend += (target - this.poseBlend) * step;
+    }
+
+    if (!this.hasSocket || Object.keys(this.bones).length === 0) {
+      const swingOffset =
+        swingTimer > 0 && swingDuration > 0
+          ? -Math.sin((swingTimer / swingDuration) * Math.PI) * 0.95
+          : 0;
+      const recoilOffset =
+        recoilTimer > 0 && recoilDuration > 0
+          ? Math.sin((recoilTimer / recoilDuration) * Math.PI) * 0.22
+          : 0;
+      this.weaponMount.rotation.x = aimPitch + swingOffset + recoilOffset;
+      return;
+    }
+
+    const blend = active ? Math.max(this.poseBlend, swingTimer > 0 || recoilTimer > 0 ? 1 : 0) : this.poseBlend;
+    if (blend <= 0.01) return;
+
+    const kick =
+      recoilTimer > 0 && recoilDuration > 0
+        ? Math.sin((recoilTimer / recoilDuration) * Math.PI)
+        : 0;
+
+    if (equippedId === 'rifle') {
+      this._blendBone('Torso', [-0.10 - aimPitch * 0.22 + 0.09 * kick, -0.16, 0], blend * 0.72);
+      this._blendBone('Arm_R', [0.96 + aimPitch * 0.72 + 0.20 * kick, 0.06, 0.18], blend);
+      this._blendBone('Forearm_R', [0.61 + aimPitch * 0.12 + 0.16 * kick, 0, 0], blend);
+      this._blendBone('Arm_L', [0.88 + aimPitch * 0.65 + 0.14 * kick, 0, -0.52], blend);
+      this._blendBone('Forearm_L', [0.74, 0.28, -0.34], blend);
+      return;
+    }
+
+    if (equippedId === 'pistol') {
+      this._blendBone('Torso', [-0.06 - aimPitch * 0.18 + 0.07 * kick, -0.12, 0], blend * 0.62);
+      this._blendBone('Arm_R', [1.38 + aimPitch * 0.85 + 0.34 * kick, 0.04, 0.16], blend);
+      this._blendBone('Forearm_R', [0.19 + 0.24 * kick, 0, 0], blend);
+      this._blendBone('Arm_L', [1.20 + aimPitch * 0.75 + 0.20 * kick, 0, -0.56], blend);
+      this._blendBone('Forearm_L', [0.42, 0.18, -0.30], blend);
+      return;
+    }
+
+    if (isTool) {
+      const torsoReady = [-0.05, 0.08, 0];
+      const armRReady = [0.48 + aimPitch * 0.35, 0, -0.10];
+      const foreRReady = [0.56, 0, 0.08];
+      const armLReady = [0.22, 0, 0.08];
+      const foreLReady = [0.45, 0, 0];
+
+      if (swingTimer > 0 && swingDuration > 0) {
+        const u = Math.max(0, Math.min(1, 1 - swingTimer / swingDuration));
+        if (equippedId === 'pickaxe') {
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [0.18, 0.24, 0], [-0.36, -0.20, 0]),
+            blend * 0.9
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [2.25, 0, -0.14], [0.28, 0, 0.04]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.72, 0, 0], [0.18, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [1.25, 0, -0.36], [0.45, 0, -0.25]),
+            blend * 0.95
+          );
+          this._blendBone(
+            'Forearm_L',
+            sampleSwingPhase(u, foreLReady, [0.85, 0, -0.22], [0.52, 0, -0.15]),
+            blend * 0.95
+          );
+        } else {
+          // Axe diagonal cleave
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [0.12, 0.36, 0], [-0.26, -0.40, 0]),
+            blend * 0.9
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [1.85, 0, -0.52], [0.42, 0, 0.42]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.66, 0, 0], [0.22, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [0.85, 0, -0.22], [-0.15, 0, 0.15]),
+            blend * 0.85
+          );
+          this._blendBone(
+            'Forearm_L',
+            sampleSwingPhase(u, foreLReady, [0.65, 0, 0], [0.45, 0, 0]),
+            blend * 0.85
+          );
+        }
+      } else {
+        this._blendBone('Torso', torsoReady, blend * 0.28);
+        this._blendBone('Arm_R', armRReady, blend * 0.96);
+        this._blendBone('Forearm_R', foreRReady, blend * 0.96);
+      }
+    }
+  }
+}

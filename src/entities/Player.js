@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clampToIsland, GAME_SETTINGS } from '../config/settings.js';
+import { CharacterWeaponPose } from './CharacterWeaponPose.js';
 
 const LOOP_ONCE_STATES = new Set(['Jump', 'Celebrate']);
 
@@ -29,12 +30,16 @@ export class Player {
     this.celebrating = false;
 
     this.weaponMount = new THREE.Group();
-    this.weaponMount.position.set(0.38, 1.0, -0.32);
-    this.mesh.add(this.weaponMount);
+    this.poseController = new CharacterWeaponPose(this.mesh, this.weaponMount);
 
     this.weaponModels = {};
     this.equippedWeaponId = null;
+    this.aimPitch = 0;
     this.swingTimer = 0;
+    this.swingDuration = 0.34;
+    this.recoilTimer = 0;
+    this.recoilDuration = 0.12;
+    this._wasMuzzleFlash = false;
 
     const flashGeo = new THREE.SphereGeometry(0.11, 8, 8);
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
@@ -79,6 +84,7 @@ export class Player {
     for (const [id, model] of Object.entries(this.weaponModels)) {
       model.visible = id === this.equippedWeaponId;
     }
+    this.poseController.syncWeaponMountGrip(this.equippedWeaponId);
     if (itemId === 'rifle') {
       this.muzzleFlash.position.set(0, 0.03, -0.74);
     } else if (itemId === 'pistol') {
@@ -87,18 +93,28 @@ export class Player {
   }
 
   triggerToolSwing() {
-    this.swingTimer = 0.22;
+    this.swingTimer = this.swingDuration;
+  }
+
+  triggerFireRecoil() {
+    this.recoilDuration = this.equippedWeaponId === 'pistol' ? 0.14 : 0.11;
+    this.recoilTimer = this.recoilDuration;
   }
 
   setMuzzleFlash(active) {
-    this.muzzleFlash.visible = Boolean(
+    const next = Boolean(
       active && (this.equippedWeaponId === 'rifle' || this.equippedWeaponId === 'pistol')
     );
+    if (next && !this._wasMuzzleFlash) {
+      this.triggerFireRecoil();
+    }
+    this._wasMuzzleFlash = next;
+    this.muzzleFlash.visible = next;
   }
 
   setAimPitch(pitch) {
-    const swingOffset = this.swingTimer > 0 ? -Math.sin((this.swingTimer / 0.22) * Math.PI) * 0.95 : 0;
-    this.weaponMount.rotation.x = pitch + swingOffset;
+    this.aimPitch = pitch || 0;
+    this._applyWeaponPose(0);
   }
 
   getMuzzleWorldPosition(out = new THREE.Vector3()) {
@@ -247,6 +263,9 @@ export class Player {
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);
     }
+    if (this.recoilTimer > 0) {
+      this.recoilTimer = Math.max(0, this.recoilTimer - dt);
+    }
 
     // PUBG-style Boost Energy: decays over time, heals HP passively, boosts speed at Tier 3-4
     const boost = this.getBoostState();
@@ -351,40 +370,56 @@ export class Player {
       this.oxygen = Math.min(this.maxOxygen, this.oxygen + oxygenRegenPerSec * dt);
     }
 
-    this._updateAnimation(dt, isMoving, sprinting, boost.speedBonus, reducedMotion);
+    const movingBackward = isMoving && aimLock && forward < 0;
+    this._updateAnimation(dt, isMoving, sprinting, boost.speedBonus, reducedMotion, movingBackward);
   }
 
-  _updateAnimation(dt, isMoving, sprinting, speedBonus, reducedMotion) {
-    if (!this.mixer) return;
+  _applyWeaponPose(dt = 0) {
+    this.poseController.apply({
+      dt,
+      equippedId: this.equippedWeaponId,
+      aimPitch: this.aimPitch,
+      swingTimer: this.swingTimer,
+      swingDuration: this.swingDuration,
+      recoilTimer: this.recoilTimer,
+      recoilDuration: this.recoilDuration,
+      celebrating: this.celebrating,
+    });
+  }
 
-    if (reducedMotion) {
-      if (this.currentState !== 'Idle' && this.actions.Idle) {
-        this._playState('Idle', 0);
+  _updateAnimation(dt, isMoving, sprinting, speedBonus, reducedMotion, movingBackward = false) {
+    if (this.mixer) {
+      if (reducedMotion) {
+        if (this.currentState !== 'Idle' && this.actions.Idle) {
+          this._playState('Idle', 0);
+        }
+        this.mixer.setTime(0);
+      } else {
+        let nextState = 'Idle';
+        if (!this.onGround) {
+          nextState = this.velocity.y > -0.6 ? 'Jump' : 'Fall';
+        } else if (this.celebrating) {
+          nextState = 'Celebrate';
+        } else if (isMoving) {
+          nextState = 'Run';
+        }
+
+        if (nextState !== this.currentState) {
+          this._playState(nextState, 0.14, nextState === 'Jump' || nextState === 'Celebrate');
+        }
+
+        const activeAction = this.actions[this.currentState];
+        if (activeAction) {
+          const dir = movingBackward ? -1 : 1;
+          activeAction.timeScale =
+            this.currentState === 'Run' ? dir * (sprinting ? 1.35 : 1.0) * speedBonus : 1.0;
+        }
+
+        this.mixer.update(dt);
       }
-      this.mixer.setTime(0);
-      return;
     }
 
-    let nextState = 'Idle';
-    if (!this.onGround) {
-      nextState = this.velocity.y > -0.6 ? 'Jump' : 'Fall';
-    } else if (this.celebrating) {
-      nextState = 'Celebrate';
-    } else if (isMoving) {
-      nextState = 'Run';
-    }
-
-    if (nextState !== this.currentState) {
-      this._playState(nextState, 0.14, nextState === 'Jump' || nextState === 'Celebrate');
-    }
-
-    const activeAction = this.actions[this.currentState];
-    if (activeAction) {
-      activeAction.timeScale =
-        this.currentState === 'Run' ? (sprinting ? 1.35 : 1.0) * speedBonus : 1.0;
-    }
-
-    this.mixer.update(dt);
+    this._applyWeaponPose(reducedMotion ? 0 : dt);
   }
 
   _playState(name, fadeDuration = 0.14, forceRestart = false) {

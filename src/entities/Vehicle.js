@@ -15,12 +15,27 @@ export class Vehicle {
     this.maxForwardSpeed = GAME_SETTINGS.tuning.buggySpeed;
     this.fuel = 100;
     this.maxFuel = 100;
+    this.health = 100;
+    this.maxHealth = 100;
   }
 
   refuel(amount = 100) {
     if (this.fuel >= this.maxFuel) return false;
     this.fuel = Math.min(this.maxFuel, this.fuel + amount);
     return true;
+  }
+
+  repair(amount = 100) {
+    if (this.health >= this.maxHealth) return false;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    return true;
+  }
+
+  damageVehicle(amount = 0) {
+    if (this.health <= 0 || amount <= 0) return 0;
+    const before = this.health;
+    this.health = Math.max(0, this.health - amount);
+    return before - this.health;
   }
 
   setMaxSpeed(speed) {
@@ -44,6 +59,7 @@ export class Vehicle {
     this.speed = 0;
     this.yaw = yaw;
     this.fuel = this.maxFuel;
+    this.health = this.maxHealth;
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
     this.mesh.visible = true;
@@ -54,6 +70,7 @@ export class Vehicle {
     this.speed = 0;
     this.yaw = 0;
     this.fuel = this.maxFuel;
+    this.health = this.maxHealth;
     this.mesh.visible = false;
   }
 
@@ -78,7 +95,7 @@ export class Vehicle {
     if (!this.owned) return;
 
     const { forward, right } = input.getMoveAxes();
-    const limpFactor = this.fuel <= 0 ? 0.35 : 1.0;
+    const limpFactor = Math.min(this.fuel <= 0 ? 0.35 : 1.0, this.health <= 0 ? 0.38 : 1.0);
     const maxForward = this.maxForwardSpeed * limpFactor;
     const maxReverse = -Math.max(4, maxForward * 0.45);
     const accel = maxForward * 1.3;
