@@ -252,6 +252,14 @@
             <span id="veh-fuel-pct" class="veh-fuel-pct">100%</span>
           </div>
 
+          <div class="veh-fuel-rail veh-repair-rail" aria-label="Vehicle durability gauge">
+            <span class="veh-fuel-icon" title="Vehicle Integrity">🔧</span>
+            <div class="veh-fuel-track">
+              <div id="veh-health-fill" class="veh-fuel-fill veh-repair-fill" style="height: 100%"></div>
+            </div>
+            <span id="veh-health-pct" class="veh-fuel-pct">100%</span>
+          </div>
+
           <div class="veh-speedo-footer">
             <span class="veh-gear-pill" id="veh-gear-label">Road Gear</span>
           </div>
@@ -579,9 +587,17 @@
             <label class="admin-control">
               <div class="admin-label-row">
                 <span>🌾 Wheat Growth Time</span>
-                <strong id="admin-wheat-val">45 s</strong>
+                <strong id="admin-wheat-val">240 s</strong>
               </div>
-              <input id="admin-wheat-input" type="range" min="5" max="180" step="5" value="45" />
+              <input id="admin-wheat-input" type="range" min="30" max="600" step="15" value="240" />
+            </label>
+
+            <label class="admin-control">
+              <div class="admin-label-row">
+                <span>🌲 Tree Growth Time</span>
+                <strong id="admin-tree-val">300 s</strong>
+              </div>
+              <input id="admin-tree-input" type="range" min="30" max="600" step="15" value="300" />
             </label>
 
             <label class="admin-control">

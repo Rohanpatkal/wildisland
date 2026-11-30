@@ -299,6 +299,10 @@ export class InputManager {
     return this.wasPressed('KeyN');
   }
 
+  isRestoreGrassPressed() {
+    return this.wasPressed('KeyX');
+  }
+
   isControlsTogglePressed() {
     return this.wasPressed('KeyH');
   }

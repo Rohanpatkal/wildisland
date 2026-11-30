@@ -26,3 +26,61 @@ Farm environment, tractor effects, crops, weather and lighting.
 Optimize and test
 
 FPS, memory, loading, bugs and complete gameplay testing.
+
+tasks
+
+tree growth is whery fast make it more natural take
+refernce from minecraft game and same for wheet grouth
+
+tractor full tank capacity increase
+seeder capacity increase
+waterer capacity increase
+farm place grace if accidental plaw
+center camera when driving tracotr like other driving in and farming games
+
+
+new --
+
+when player run player hold rifle with two hands like in other games
+
+if zombi hit wheecle the player get damage 
+after whecle crush zombi then tractor get damage like 2 or 3 percent size fule make one repair box like fulbox
+make default camera angle little neer player like pubg 
+
+
+zombi and mob --
+make zombi bosses with difrent taktic with player
+
+
+mobile gameing --
+ui for mobile gaming is so much in screen just hide some stuf and
+ some meke icons stay only masters and needed ui like other games 
+ test like seniour software game dev 
+
+store ui fix (hard to explore and buy)
+    -- items are whery big on mobile
+    -- when driving wheecle lots of ui show hide controls just add one icon if player want he open
+    -- like that adjust ui according other games
+    -- mobile controlls positions are not accessable take reaL GAMES ref and make according 
+
+
+
+farm --
+not looks real type farm somegrass in between fix this or make more real or intresting
+need to add tools a plow little more area cover , seeder little more area and more capacity same water genarate in blender advance look ref fs25 game
+
+keys --
+q and e keys
+use q key for thro inventory items and e use for open bag
+also q for attach and dettach equepments
+
+multiplayer --
+players stuck when they join stuck then move then stuck and spone someware means high ling type issue
+every time player join new inventory for that player game save that player name and there itemes
+
+economy --
+making mony and buying wheecle's are whery easy in game make it more difficult so intrested to play more and more get 
+
+task--
+jump on rock
+scroll to item switch

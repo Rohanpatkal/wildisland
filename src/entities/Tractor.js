@@ -51,17 +51,32 @@ export class Tractor {
     this.steeringWheelPivot = null;
     this.engineHood = this.mesh.getObjectByName('EngineHood') || null;
     this.engineHoodBaseY = this.engineHood ? this.engineHood.position.y : 0;
-    this.fuel = 100;
-    this.maxFuel = 100;
+    this.fuel = 300;
+    this.maxFuel = 300;
+    this.health = 100;
+    this.maxHealth = 100;
 
     this._setupVisualRig();
     this.spawnAt(-7.5, 8.5, Math.PI * 0.5);
   }
 
-  refuel(amount = 100) {
+  refuel(amount = 300) {
     if (this.fuel >= this.maxFuel) return false;
     this.fuel = Math.min(this.maxFuel, this.fuel + amount);
     return true;
+  }
+
+  repair(amount = 100) {
+    if (this.health >= this.maxHealth) return false;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    return true;
+  }
+
+  damageVehicle(amount = 0) {
+    if (this.health <= 0 || amount <= 0) return 0;
+    const before = this.health;
+    this.health = Math.max(0, this.health - amount);
+    return before - this.health;
   }
 
   _createFallbackMesh() {
@@ -160,6 +175,7 @@ export class Tractor {
     this.steerRoll = 0;
     this.suspensionBob = 0;
     this.fuel = this.maxFuel;
+    this.health = this.maxHealth;
     this.toolActive = false;
     this.mesh.position.set(x, 0, z);
     this.mesh.rotation.set(0, yaw, 0);
@@ -282,7 +298,7 @@ export class Tractor {
   update(dt, input, obstacles, getFloorY = null, getMaxRadius = null) {
     const { forward, right } = input.getMoveAxes();
     const creep = Boolean(input.isSprinting?.());
-    const limpFactor = this.fuel <= 0 ? 0.35 : 1.0;
+    const limpFactor = Math.min(this.fuel <= 0 ? 0.35 : 1.0, this.health <= 0 ? 0.38 : 1.0);
     const maxForward =
       (creep
         ? this.maxRoadSpeed * 0.40
@@ -454,7 +470,7 @@ export class FarmEquipment {
     this.yaw = yaw;
     this.attached = false;
     this.owned = true;
-    this.maxSupply = type === 'seeder' || type === 'pump' ? 18 : type === 'trailer' ? 24 : 0;
+    this.maxSupply = type === 'seeder' || type === 'pump' ? 60 : type === 'trailer' ? 24 : 0;
     this.supply = type === 'trailer' ? 0 : this.maxSupply;
     this.wheelSpins = [];
     this.wheelRadius = type === 'plow' ? 0.15 : type === 'trailer' ? 0.24 : 0.22;

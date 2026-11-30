@@ -105,6 +105,8 @@ export class HUD {
     this.vehGearREl = document.getElementById('veh-gear-r');
     this.vehFuelFillEl = document.getElementById('veh-fuel-fill');
     this.vehFuelPctEl = document.getElementById('veh-fuel-pct');
+    this.vehHealthFillEl = document.getElementById('veh-health-fill');
+    this.vehHealthPctEl = document.getElementById('veh-health-pct');
     this.vehGearLabelEl = document.getElementById('veh-gear-label');
     this.lastVehControlKey = null;
     this.coinsValueEl = document.getElementById('coins-value');
@@ -236,6 +238,8 @@ export class HUD {
     this.adminCloseBtn = document.getElementById('admin-close');
     this.adminWheatInput = document.getElementById('admin-wheat-input');
     this.adminWheatVal = document.getElementById('admin-wheat-val');
+    this.adminTreeInput = document.getElementById('admin-tree-input');
+    this.adminTreeVal = document.getElementById('admin-tree-val');
     this.adminTractorInput = document.getElementById('admin-tractor-input');
     this.adminTractorVal = document.getElementById('admin-tractor-val');
     this.adminBuggyInput = document.getElementById('admin-buggy-input');
@@ -1243,7 +1247,8 @@ export class HUD {
         if (this.adminZMaxInput) this.adminZMaxInput.value = String(maxD);
       }
       const next = {
-        wheatGrowthSeconds: Number(this.adminWheatInput?.value || 45),
+        wheatGrowthSeconds: Number(this.adminWheatInput?.value || 240),
+        treeGrowthSeconds: Number(this.adminTreeInput?.value || 300),
         tractorSpeed: Number(this.adminTractorInput?.value || 4.6),
         buggySpeed: Number(this.adminBuggyInput?.value || 20),
         tankSpeed: Number(this.adminTankInput?.value || 13),
@@ -1257,6 +1262,7 @@ export class HUD {
 
     for (const el of [
       this.adminWheatInput,
+      this.adminTreeInput,
       this.adminTractorInput,
       this.adminBuggyInput,
       this.adminTankInput,
@@ -1276,6 +1282,12 @@ export class HUD {
   syncAdminLabels(tuning) {
     if (this.adminWheatInput) this.adminWheatInput.value = String(tuning.wheatGrowthSeconds);
     if (this.adminWheatVal) this.adminWheatVal.textContent = `${tuning.wheatGrowthSeconds} s`;
+    if (this.adminTreeInput && tuning.treeGrowthSeconds !== undefined) {
+      this.adminTreeInput.value = String(tuning.treeGrowthSeconds);
+    }
+    if (this.adminTreeVal && tuning.treeGrowthSeconds !== undefined) {
+      this.adminTreeVal.textContent = `${tuning.treeGrowthSeconds} s`;
+    }
     if (this.adminTractorInput) this.adminTractorInput.value = String(tuning.tractorSpeed);
     if (this.adminTractorVal) this.adminTractorVal.textContent = `${Number(tuning.tractorSpeed).toFixed(1)} m/s`;
     if (this.adminBuggyInput) this.adminBuggyInput.value = String(tuning.buggySpeed);
@@ -1614,7 +1626,8 @@ export class HUD {
       if (data.mode === 'tractor') {
         rows.push(['SHIFT', 'Creep Gear']);
         rows.push(['T / N', 'Hitch / Start Tool']);
-        rows.push(['R', 'Refill Seeds / Water']);
+        rows.push(['G / X', 'Grass Undo / Mode']);
+        rows.push(['R / C', 'Refill / Center Cam']);
       } else if (data.mode === 'tank') {
         rows.push(['LMB', 'Fire 120mm Cannon']);
       }
@@ -1676,20 +1689,30 @@ export class HUD {
     this.vehGearDEl?.classList.toggle('is-active', gear === 'D');
     this.vehGearNEl?.classList.toggle('is-active', gear === 'N');
     this.vehGearREl?.classList.toggle('is-active', gear === 'R');
+    const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
+    const healthPct = Math.max(0, Math.min(100, Math.round(data.healthPct ?? 100)));
     if (this.vehGearLabelEl) {
       this.vehGearLabelEl.textContent = data.handbrake
         ? 'HAND BRAKE'
-        : (data.fuelPct ?? 100) <= 0
+        : fuelPct <= 0
           ? 'LOW FUEL LIMP'
-          : data.gearLabel;
+          : healthPct <= 0
+            ? 'DAMAGED LIMP'
+            : data.gearLabel;
     }
-    const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
     if (this.vehFuelFillEl) {
       this.vehFuelFillEl.style.height = `${fuelPct}%`;
       this.vehFuelFillEl.classList.toggle('is-low', fuelPct <= 20);
     }
     if (this.vehFuelPctEl) {
       this.vehFuelPctEl.textContent = `${fuelPct}%`;
+    }
+    if (this.vehHealthFillEl) {
+      this.vehHealthFillEl.style.height = `${healthPct}%`;
+      this.vehHealthFillEl.classList.toggle('is-low', healthPct <= 25);
+    }
+    if (this.vehHealthPctEl) {
+      this.vehHealthPctEl.textContent = `${healthPct}%`;
     }
 
     // 5. Action-only Bottom Alerts Strip (avoid repeating top-right panel info)

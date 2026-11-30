@@ -84,6 +84,12 @@ export const FUEL_SPOT = {
   interactRadius: 4.5,
 };
 
+export const REPAIR_SPOT = {
+  x: -12.6,
+  z: -2.0,
+  interactRadius: 4.5,
+};
+
 /**
  * Owns terrain, ocean, store house, parking bays, water pool, harvestable resources, and pickups.
  */
@@ -502,6 +508,35 @@ export class World {
     fuelStation.add(plinth, dispenser, screen);
     this.scene.add(fuelStation);
     this.obstacles.push({ x: FUEL_SPOT.x, z: FUEL_SPOT.z, radius: 0.85 });
+
+    // Vehicle Repair Box Station beside Diesel Fuel Pump
+    const ry = this.getFloorY(REPAIR_SPOT.x, REPAIR_SPOT.z);
+    const repairStation = new THREE.Group();
+    repairStation.position.set(REPAIR_SPOT.x, ry, REPAIR_SPOT.z);
+    const rPlinth = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.16, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
+    );
+    rPlinth.position.y = 0.08;
+    const rBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58, 1.35, 0.46),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42, metalness: 0.28 })
+    );
+    rBox.position.y = 0.78;
+    rBox.castShadow = true;
+    const rCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.14, 0.52),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
+    );
+    rCap.position.y = 1.48;
+    const rScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.40, 0.30, 0.49),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.65 })
+    );
+    rScreen.position.y = 1.05;
+    repairStation.add(rPlinth, rBox, rCap, rScreen);
+    this.scene.add(repairStation);
+    this.obstacles.push({ x: REPAIR_SPOT.x, z: REPAIR_SPOT.z, radius: 0.85 });
   }
 
   _createParkingBay(x, z, yaw, width, length, stripeColor) {
@@ -838,14 +873,24 @@ export class World {
     return this.canPlaceFenceAt(x, z);
   }
 
-  plantSapling(x, z) {
+  setTreeGrowthDuration(seconds) {
+    this.treeGrowthDuration = Math.max(10, Number(seconds) || GAME_SETTINGS.tuning.treeGrowthSeconds);
+  }
+
+  plantSapling(x, z, customDuration = null) {
     if (!this.canPlacePropAt(x, z)) return null;
     const y = this.getFloorY(x, z);
     const mesh = this.assets?.clone('pineTree') || createTree(x, z, 1.0).mesh;
     mesh.position.set(x, y, z);
-    mesh.scale.setScalar(0.25);
+    // Stage 0 Minecraft-style sapling scale (stays sapling until budding stage & full tree pop)
+    mesh.scale.setScalar(0.22);
     this.scene.add(mesh);
-    const sapling = { x, y, z, mesh, age: 0, duration: 20 };
+    const baseDur = this.treeGrowthDuration || GAME_SETTINGS.tuning.treeGrowthSeconds || 300;
+    const duration =
+      customDuration !== null
+        ? Math.max(5, Number(customDuration))
+        : baseDur * (0.75 + Math.random() * 0.55);
+    const sapling = { x, y, z, mesh, age: 0, duration, stage: 0 };
     this.saplings.push(sapling);
     return sapling;
   }
@@ -947,9 +992,10 @@ export class World {
     for (let i = this.saplings.length - 1; i >= 0; i -= 1) {
       const s = this.saplings[i];
       s.age += dt;
-      const t = Math.min(1, s.age / s.duration);
-      s.mesh.scale.setScalar(0.25 + t * 0.75);
+      const t = Math.min(1, s.age / Math.max(1, s.duration));
       if (t >= 1) {
+        // Sudden Minecraft-style pop from sapling into full harvestable tree
+        s.mesh.scale.setScalar(1.0);
         this._registerObstacleMeshes(s.mesh);
         const node = new ResourceNode('tree', s.x, s.y, s.z, s.mesh, 0.55);
         node.planted = true;
@@ -957,6 +1003,12 @@ export class World {
         this.resourceNodes.push(node);
         this.obstacles.push(node.collider);
         this.saplings.splice(i, 1);
+      } else {
+        const nextStage = t >= 0.55 ? 1 : 0;
+        if (nextStage !== s.stage) {
+          s.stage = nextStage;
+        }
+        s.mesh.scale.setScalar(s.stage === 1 ? 0.35 : 0.22);
       }
     }
 
@@ -1029,7 +1081,7 @@ export class World {
       })),
       starterNodes,
       plantedTrees,
-      saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age })),
+      saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age, duration: s.duration })),
       fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health })),
       decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
       drops: this.drops
@@ -1095,11 +1147,12 @@ export class World {
 
     if (Array.isArray(state.saplings)) {
       for (const s of state.saplings) {
-        const sap = this.plantSapling(Number(s.x), Number(s.z));
+        const sap = this.plantSapling(Number(s.x), Number(s.z), s.duration ?? null);
         if (sap) {
           sap.age = Math.max(0, Number(s.age) || 0);
-          const ratio = Math.min(1, sap.age / sap.duration);
-          sap.mesh.scale.setScalar(0.25 + ratio * 0.75);
+          const ratio = Math.min(1, sap.age / Math.max(1, sap.duration));
+          sap.stage = ratio >= 0.55 ? 1 : 0;
+          sap.mesh.scale.setScalar(sap.stage === 1 ? 0.35 : 0.22);
         }
       }
     }

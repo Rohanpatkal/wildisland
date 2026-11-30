@@ -1614,7 +1614,7 @@ body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
   bottom: 16px;
   right: 16px;
   display: grid;
-  grid-template-columns: 146px 26px 28px;
+  grid-template-columns: 146px 26px 28px 28px;
   grid-template-rows: 146px auto;
   gap: 4px 8px;
   padding: 10px 12px 9px;
@@ -1745,6 +1745,14 @@ body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
 
 .veh-fuel-fill.is-low {
   background: linear-gradient(180deg, #fbbf24, #ef4444);
+}
+
+.veh-repair-fill {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+}
+
+.veh-repair-fill.is-low {
+  background: linear-gradient(180deg, #fb923c, #ef4444);
 }
 
 .veh-fuel-pct {
