@@ -24,6 +24,16 @@ const MODEL_MANIFEST = {
   woodenFence: './assets/models/wooden_fence.glb',
   tractorTrailer: './assets/models/tractor_trailer.glb',
   storageSilo: './assets/models/storage_silo.glb',
+  volcanoIsland: './assets/models/volcano_island.glb',
+  pirateBoatSmall: './assets/models/pirate_boat_small.glb',
+  pirateShipMedium: './assets/models/pirate_ship_medium.glb',
+  pirateWarshipLarge: './assets/models/pirate_warship_large.glb',
+  pirate: './assets/models/pirate.glb',
+  cutlass: './assets/models/cutlass.glb',
+  woodenDock: './assets/models/wooden_dock.glb',
+  watchtower: './assets/models/watchtower.glb',
+  treasureChest: './assets/models/treasure_chest.glb',
+  alarmBell: './assets/models/alarm_bell.glb',
 };
 
 /**

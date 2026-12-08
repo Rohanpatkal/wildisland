@@ -51,6 +51,7 @@ export class HUD {
     onToggleHighContrast,
     onAdminChange,
     onTriggerWave,
+    onTriggerPirateRaid,
     onEndWave,
     onGiveCoins,
     onResetTuning,
@@ -61,6 +62,10 @@ export class HUD {
     this.killsValueEl = document.getElementById('kills-value');
     this.waveDisplayEl = document.getElementById('wave-display');
     this.waveTextEl = document.getElementById('wave-text');
+    this.pirateRaidDisplayEl = document.getElementById('pirate-raid-display');
+    this.pirateRaidTextEl = document.getElementById('pirate-raid-text');
+    this.pirateRadarCanvas = document.getElementById('pirate-radar-canvas');
+    this.pirateRadarCtx = this.pirateRadarCanvas?.getContext('2d') || null;
     this.woodValueEl = document.getElementById('wood-value');
     this.stoneValueEl = document.getElementById('stone-value');
     this.goldValueEl = document.getElementById('gold-value');
@@ -253,6 +258,7 @@ export class HUD {
     this.adminZWaveInput = document.getElementById('admin-zwave-input');
     this.adminZWaveVal = document.getElementById('admin-zwave-val');
     this.adminTriggerWaveBtn = document.getElementById('admin-trigger-wave');
+    this.adminTriggerPirateBtn = document.getElementById('admin-trigger-pirate');
     this.adminEndWaveBtn = document.getElementById('admin-end-wave');
     this.adminGiveCoinsBtn = document.getElementById('admin-give-coins');
     this.adminResetTuningBtn = document.getElementById('admin-reset-tuning');
@@ -541,7 +547,7 @@ export class HUD {
       document.body.classList.add('allow-portrait');
     });
 
-    this._bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning });
+    this._bindAdminEvents({ onTriggerWave, onTriggerPirateRaid, onEndWave, onGiveCoins, onResetTuning });
   }
 
   async requestLandscapeFullscreen() {
@@ -1238,7 +1244,7 @@ export class HUD {
     }
   }
 
-  _bindAdminEvents({ onTriggerWave, onEndWave, onGiveCoins, onResetTuning }) {
+  _bindAdminEvents({ onTriggerWave, onTriggerPirateRaid, onEndWave, onGiveCoins, onResetTuning }) {
     const emit = () => {
       const minD = Number(this.adminZMinInput?.value || 5);
       let maxD = Number(this.adminZMaxInput?.value || 15);
@@ -1274,6 +1280,7 @@ export class HUD {
     }
 
     this.adminTriggerWaveBtn?.addEventListener('click', () => onTriggerWave?.());
+    this.adminTriggerPirateBtn?.addEventListener('click', () => onTriggerPirateRaid?.());
     this.adminEndWaveBtn?.addEventListener('click', () => onEndWave?.());
     this.adminGiveCoinsBtn?.addEventListener('click', () => onGiveCoins?.());
     this.adminResetTuningBtn?.addEventListener('click', () => onResetTuning?.());
@@ -1561,6 +1568,117 @@ export class HUD {
       this.waveDisplayEl.classList.remove('is-wave');
       this.waveTextEl.textContent = `☀️ Calm · ${mm}:${ss}`;
     }
+  }
+
+  setPirateRaidStatus(status) {
+    if (!this.pirateRaidDisplayEl || !this.pirateRaidTextEl) return;
+    if (!status || status.state === 'Idle' || status.state === 'Cooldown') {
+      this.pirateRaidDisplayEl.hidden = true;
+      this.pirateRaidDisplayEl.classList.remove('is-alert');
+      return;
+    }
+    this.pirateRaidDisplayEl.hidden = false;
+    const f = status.faction;
+    const alertActive = ['Warning', 'Invasion', 'Looting', 'Combat'].includes(status.state);
+    this.pirateRaidDisplayEl.classList.toggle('is-alert', alertActive);
+
+    if (status.state === 'Detection' || status.state === 'Warning') {
+      this.pirateRaidTextEl.textContent = `🔭 ${f?.name || 'Pirates'} (${f?.flagLabel || ''}) · ${status.phaseTimer}s`;
+    } else if (status.state === 'Approaching' || status.state === 'Landing') {
+      this.pirateRaidTextEl.textContent = `⛵ ${f?.name || 'Pirates'} Landing`;
+    } else if (status.state === 'Escape') {
+      this.pirateRaidTextEl.textContent = `💨 Pirates Retreating`;
+    } else if (status.state === 'Defeat') {
+      this.pirateRaidTextEl.textContent = `🏆 Raid Defeated!`;
+    } else {
+      this.pirateRaidTextEl.textContent = `🏴‍☠️ ${f?.name || 'Pirates'} · ${status.alivePirates} Left`;
+    }
+  }
+
+  updatePirateRadar({ pos, yaw = 0, world = null, markers = [] } = {}) {
+    const ctx = this.pirateRadarCtx;
+    if (!ctx || !pos || !world) return;
+
+    const w = 128;
+    const h = 128;
+    const cx = w / 2;
+    const cy = h / 2;
+    const scale = 1.18;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#073654';
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    const toRadar = (wx, wz) => [
+      cx + (wx - pos.x) * scale,
+      cy + (wz - pos.z) * scale,
+    ];
+
+    // Main island landmass
+    ctx.beginPath();
+    for (let i = 0; i <= 28; i += 1) {
+      const a = (i / 28) * Math.PI * 2;
+      const r = world.getCoastRadiusAt(a);
+      const [rx, ry] = toRadar(Math.cos(a) * r, Math.sin(a) * r);
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#4d7c0f';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fde68a';
+    ctx.stroke();
+
+    // Volcano island silhouette to the East
+    const [vx, vy] = toRadar(52, -10.5);
+    ctx.fillStyle = '#57534e';
+    ctx.beginPath();
+    ctx.arc(vx, vy, 15, 0, Math.PI * 2);
+    ctx.fill();
+    const [pkx, pky] = toRadar(55, -11.5);
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(pkx, pky, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Watchtower & Dock markers
+    const [tx, ty] = toRadar(-7.5, 18.8);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+    const [dx, dy] = toRadar(-2.0, 27.5);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(dx - 2, dy - 4, 4, 8);
+
+    // Pirate Ship & Raider threat dots
+    for (const m of markers) {
+      const [mx, my] = toRadar(m.x, m.z);
+      ctx.fillStyle = m.color || '#ef4444';
+      ctx.beginPath();
+      ctx.arc(mx, my, m.kind === 'ship' ? 4.8 : m.kind === 'captain' ? 3.8 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      if (m.kind === 'ship') {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+
+    // Center Player marker
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-yaw);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(3.8, 4.5);
+    ctx.lineTo(0, 2.2);
+    ctx.lineTo(-3.8, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   setKills(count) {

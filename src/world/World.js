@@ -6,10 +6,38 @@ import { createRock, createTree } from './Environment.js';
 import {
   createIslandTerrainMesh,
   createOceanVisuals,
+  createVolcanoTerrainMesh,
   getCoastRadius,
   getFarmRoadWeight,
   getTerrainHeight,
+  getVolcanoLandHeight,
+  VOLCANO_ISLAND,
 } from './IslandTerrain.js';
+
+const VOLCANO_QUARRY_ROCKS = [
+  // Big Hero Quarry Boulders
+  [42.2, -16.8, 1.55],
+  [44.5, -2.5, 1.48],
+  [51.5, -24.5, 1.60],
+  // Medium Quarry Boulders
+  [39.8, -12.6, 1.12],
+  [41.4, -6.2, 1.05],
+  [47.0, -22.2, 1.18],
+  [56.8, -24.0, 1.10],
+  [61.5, -21.2, 1.15],
+  // Small Harvestable Quarry Rocks
+  [43.8, -11.5, 0.72],
+  [45.6, -7.8, 0.76],
+  [48.5, -20.0, 0.70],
+  [38.4, -15.2, 0.74],
+];
+
+// Matches Blender stream_angles [-132, -52, +26] converted to Three glTF (+X = X, +Z = -Y)
+const VOLCANO_LAVA_ANGLES = [
+  (132 * Math.PI) / 180,
+  (52 * Math.PI) / 180,
+  (-26 * Math.PI) / 180,
+];
 
 const TREE_SPOTS = [
   [-8, -7, 1.1],
@@ -90,6 +118,23 @@ export const REPAIR_SPOT = {
   interactRadius: 4.5,
 };
 
+export const DOCK_SPOT = {
+  x: -2.0,
+  z: 27.5,
+};
+
+export const WATCHTOWER_SPOT = {
+  x: -7.5,
+  z: 18.8,
+  deckHeight: 3.24,
+};
+
+export const ALARM_BELL_SPOT = {
+  x: -13.8,
+  z: 5.2,
+  interactRadius: 3.2,
+};
+
 /**
  * Owns terrain, ocean, store house, parking bays, water pool, harvestable resources, and pickups.
  */
@@ -111,6 +156,17 @@ export class World {
     this.waterMesh = null;
     this.waterBaseY = null;
     this.islandMesh = null;
+    this.volcanoTerrainMesh = null;
+    this.volcanoGroup = null;
+    this.volcanoSmokeMeshes = [];
+    this.volcanoSteamMeshes = [];
+    this.volcanoLavaMaterials = [];
+    this.volcanoLavaMeshes = [];
+    this.volcanoLavaZones = [];
+    this.volcanoLavaGlobs = [];
+    this.volcanoOceanPuffs = [];
+    this.volcanoBoilRings = [];
+    this.volcanoLight = null;
     this.seabedMesh = null;
     this.oceanMesh = null;
     this.oceanBaseY = null;
@@ -121,6 +177,8 @@ export class World {
     this._populateProps();
     this._populateStoreAndParking();
     this._populateWaterPool();
+    this._populateDefenses();
+    this._populateVolcano();
   }
 
   _addLights() {
@@ -132,10 +190,10 @@ export class World {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 90;
+    this.sunLight.shadow.camera.far = 130;
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.02;
-    const extent = 36;
+    const extent = 72;
     this.sunLight.shadow.camera.left = -extent;
     this.sunLight.shadow.camera.right = extent;
     this.sunLight.shadow.camera.top = extent;
@@ -162,7 +220,13 @@ export class World {
   }
 
   _rebuildTerrainMeshes() {
-    for (const oldMesh of [this.islandMesh, this.seabedMesh, this.oceanMesh, this.foamMesh]) {
+    for (const oldMesh of [
+      this.islandMesh,
+      this.volcanoTerrainMesh,
+      this.seabedMesh,
+      this.oceanMesh,
+      this.foamMesh,
+    ]) {
       if (oldMesh) {
         this.scene.remove(oldMesh);
         oldMesh.geometry?.dispose();
@@ -176,6 +240,9 @@ export class World {
       this.expansions
     );
     this.scene.add(this.islandMesh);
+
+    this.volcanoTerrainMesh = createVolcanoTerrainMesh();
+    this.scene.add(this.volcanoTerrainMesh);
 
     const { seabedMesh, oceanMesh, oceanBaseY, foamMesh } = createOceanVisuals(
       this.islandRadius,
@@ -610,6 +677,411 @@ export class World {
     }
   }
 
+  _populateDefenses() {
+    // 1. Coastal Wooden Dock extending seaward (+Z) on South Cove Beach
+    const dockMesh = this.assets?.clone('woodenDock');
+    if (dockMesh) {
+      dockMesh.position.set(DOCK_SPOT.x, 0, DOCK_SPOT.z);
+      this.scene.add(dockMesh);
+    }
+
+    // 2. Climbable Wooden Defense Watchtower facing South Sea (+Z) with North (-Z) entry ramp
+    const towerY = this.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z);
+    const towerMesh = this.assets?.clone('watchtower');
+    if (towerMesh) {
+      towerMesh.position.set(WATCHTOWER_SPOT.x, towerY, WATCHTOWER_SPOT.z);
+      this.scene.add(towerMesh);
+      this._registerObstacleMeshes(towerMesh);
+    }
+    this.watchtowerBaseY = towerY;
+    for (const sx of [-1.38, 1.38]) {
+      for (const sz of [-1.38, 1.38]) {
+        this.obstacles.push({ x: WATCHTOWER_SPOT.x + sx, z: WATCHTOWER_SPOT.z + sz, radius: 0.28 });
+      }
+    }
+
+    // 3. Village Brass Alarm Bell post
+    const bellY = this.getFloorY(ALARM_BELL_SPOT.x, ALARM_BELL_SPOT.z);
+    const bellMesh = this.assets?.clone('alarmBell');
+    if (bellMesh) {
+      bellMesh.position.set(ALARM_BELL_SPOT.x, bellY, ALARM_BELL_SPOT.z);
+      this.scene.add(bellMesh);
+      this._registerObstacleMeshes(bellMesh);
+    }
+    this.obstacles.push({ x: ALARM_BELL_SPOT.x, z: ALARM_BELL_SPOT.z, radius: 0.45 });
+  }
+
+  isNearAlarmBell(pos) {
+    if (!pos) return false;
+    const dx = pos.x - ALARM_BELL_SPOT.x;
+    const dz = pos.z - ALARM_BELL_SPOT.z;
+    return dx * dx + dz * dz <= ALARM_BELL_SPOT.interactRadius * ALARM_BELL_SPOT.interactRadius;
+  }
+
+  _sampleLavaChannelPoint(streamIdx, u) {
+    const t = Math.max(0, Math.min(1, u));
+    const y = 12.25 * (1 - t) + -0.52 * t;
+    const zNorm = Math.max(0, Math.min(1, (y + 1.0) / 14.6));
+    const baseR = 11.4 * Math.pow(1 - zNorm, 0.76) + 2.45 * zNorm;
+    const wiggle = Math.sin(t * Math.PI * 2 * 1.15 + streamIdx * 1.8) * (0.16 * Math.sin(t * Math.PI));
+    const threeAng = VOLCANO_LAVA_ANGLES[streamIdx] - wiggle;
+    const eastShelf = 1.85 * Math.max(0, Math.cos(-threeAng + 0.25)) * Math.pow(1 - zNorm, 1.35);
+    const r = Math.max(1.45, baseR + eastShelf + 0.16 + 0.18 * t);
+    return {
+      x: VOLCANO_ISLAND.peakX + Math.cos(threeAng) * r,
+      y: y + 0.18,
+      z: VOLCANO_ISLAND.peakZ + Math.sin(threeAng) * r,
+      ang: threeAng,
+    };
+  }
+
+  _populateVolcano() {
+    this.volcanoSmokeMeshes = [];
+    this.volcanoSteamMeshes = [];
+    this.volcanoLavaMaterials = [];
+    this.volcanoLavaMeshes = [];
+    this.volcanoLavaZones = [];
+    this.volcanoLavaGlobs = [];
+    this.volcanoOceanPuffs = [];
+    this.volcanoBoilRings = [];
+
+    let vGroup = this.assets?.clone('volcanoIsland');
+    if (!vGroup) {
+      vGroup = new THREE.Group();
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(11.4, 13.6, 12),
+        new THREE.MeshStandardMaterial({ color: 0x3b383d, roughness: 0.92 })
+      );
+      cone.position.y = 6.2;
+      const crater = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.7, 1.7, 0.4, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0xffb319,
+          emissive: new THREE.Color(0xff5a00),
+          emissiveIntensity: 3.0,
+        })
+      );
+      crater.name = 'LavaCrater';
+      crater.position.y = 12.2;
+      vGroup.add(cone, crater);
+    }
+
+    vGroup.position.set(VOLCANO_ISLAND.peakX, 0.05, VOLCANO_ISLAND.peakZ);
+    this.scene.add(vGroup);
+    this.volcanoGroup = vGroup;
+
+    vGroup.traverse((child) => {
+      if (!child.isMesh) return;
+      const name = child.name || '';
+      if (name.startsWith('CraterSmoke_')) {
+        this.volcanoSmokeMeshes.push({
+          mesh: child,
+          basePos: child.position.clone(),
+          baseScale: child.scale.clone(),
+          idx: this.volcanoSmokeMeshes.length,
+        });
+        return;
+      }
+      if (name.startsWith('OceanSteam_')) {
+        this.volcanoSteamMeshes.push({
+          mesh: child,
+          basePos: child.position.clone(),
+          baseScale: child.scale.clone(),
+          idx: this.volcanoSteamMeshes.length,
+        });
+        return;
+      }
+      if (name.startsWith('Lava')) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        const cloned = mats.map((m) => (m ? m.clone() : m));
+        child.material = Array.isArray(child.material) ? cloned : cloned[0];
+        for (const mat of cloned) {
+          if (mat && 'emissiveIntensity' in mat) {
+            this.volcanoLavaMaterials.push({
+              mat,
+              baseIntensity: mat.emissiveIntensity || 2.8,
+            });
+          }
+        }
+        if ((name.startsWith('LavaStream_') || name.startsWith('LavaDelta_')) && child.geometry?.attributes?.position) {
+          const geo = child.geometry.clone();
+          child.geometry = geo;
+          const posAttr = geo.attributes.position;
+          this.volcanoLavaMeshes.push({
+            mesh: child,
+            isDelta: name.startsWith('LavaDelta_'),
+            basePos: new Float32Array(posAttr.array),
+          });
+        }
+      }
+      this.obstacleMeshes.push(child);
+    });
+
+    // Main mountain cone collider + rim buffer
+    this.obstacles.push({
+      x: VOLCANO_ISLAND.peakX,
+      z: VOLCANO_ISLAND.peakZ,
+      radius: VOLCANO_ISLAND.peakRadius,
+    });
+
+    // Warm volcanic caldera + ocean-lava glow light
+    const light = new THREE.PointLight(0xff6b1a, 3.4, 38, 1.5);
+    light.position.set(VOLCANO_ISLAND.peakX, 14.2, VOLCANO_ISLAND.peakZ);
+    this.scene.add(light);
+    this.volcanoLight = light;
+
+    // Register active burn hazard zones (shoreline deltas & lower lava cove mouths)
+    const forkMouth = {
+      x: VOLCANO_ISLAND.peakX + Math.cos((105 * Math.PI) / 180) * 12.2,
+      z: VOLCANO_ISLAND.peakZ + Math.sin((105 * Math.PI) / 180) * 12.2,
+      radius: 1.95,
+    };
+    this.volcanoLavaZones.push(forkMouth);
+
+    // Flush molten surge ripples sliding smoothly down channel contours into bubbling ocean mouths
+    const surgeGeo = new THREE.ConeGeometry(0.46, 1.35, 5);
+    surgeGeo.rotateX(Math.PI / 2);
+    const hotMat = new THREE.MeshStandardMaterial({
+      color: 0xffe44d,
+      emissive: new THREE.Color(0xff6a00),
+      emissiveIntensity: 3.2,
+      roughness: 0.2,
+      flatShading: true,
+    });
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a12,
+      emissive: new THREE.Color(0xe62e00),
+      emissiveIntensity: 2.3,
+      roughness: 0.3,
+      flatShading: true,
+    });
+    const boilRingGeo = new THREE.RingGeometry(1.15, 2.55, 16);
+    boilRingGeo.rotateX(-Math.PI / 2);
+
+    for (let sIdx = 0; sIdx < VOLCANO_LAVA_ANGLES.length; sIdx += 1) {
+      const mouth = this._sampleLavaChannelPoint(sIdx, 0.96);
+      this.volcanoLavaZones.push({
+        x: mouth.x,
+        z: mouth.z,
+        radius: 2.35,
+      });
+
+      const boilMat = new THREE.MeshBasicMaterial({
+        color: 0xff7b29,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      });
+      const boilRing = new THREE.Mesh(boilRingGeo, boilMat);
+      boilRing.position.set(mouth.x, GAME_SETTINGS.world.oceanLevel + 0.04, mouth.z);
+      this.scene.add(boilRing);
+      this.volcanoBoilRings.push({ mesh: boilRing, mat: boilMat, idx: sIdx });
+
+      for (let g = 0; g < 7; g += 1) {
+        const mesh = new THREE.Mesh(surgeGeo, g % 2 === 0 ? hotMat : edgeMat);
+        const phase = g / 7;
+        const p = this._sampleLavaChannelPoint(sIdx, phase);
+        mesh.position.set(p.x, p.y, p.z);
+        this.scene.add(mesh);
+        this.volcanoLavaGlobs.push({
+          mesh,
+          streamIdx: sIdx,
+          u: phase,
+          speed: 0.24 + (sIdx % 2) * 0.04,
+          baseScale: 0.78 + (g % 3) * 0.22,
+        });
+      }
+
+      // Rising ocean-entry steam clouds where hot lava hits ocean water
+      const puffGeo = new THREE.IcosahedronGeometry(0.82, 1);
+      for (let k = 0; k < 5; k += 1) {
+        const mat = new THREE.MeshStandardMaterial({
+          color: k === 0 ? 0xffedd5 : 0xf1f5f9,
+          emissive: k === 0 ? new THREE.Color(0xff7b29) : new THREE.Color(0x000000),
+          emissiveIntensity: k === 0 ? 0.32 : 0,
+          roughness: 0.95,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+          flatShading: true,
+        });
+        const mesh = new THREE.Mesh(puffGeo, mat);
+        mesh.position.set(mouth.x, GAME_SETTINGS.world.oceanLevel + 0.38, mouth.z);
+        this.scene.add(mesh);
+        this.volcanoOceanPuffs.push({
+          mesh,
+          mat,
+          baseX: mouth.x,
+          baseZ: mouth.z,
+          phase: k / 5 + sIdx * 0.19,
+          speed: 0.28 + (k % 2) * 0.05,
+        });
+      }
+    }
+
+    // Natural scattered small coastal pebbles & basalt chips around Volcano Quarry floor (non-blocking detail)
+    const pebbleGeo = new THREE.DodecahedronGeometry(0.26, 0);
+    const pebbleMats = [
+      new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.92, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x5c473e, roughness: 0.90, flatShading: true }),
+    ];
+    for (let i = 0; i < 24; i += 1) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = VOLCANO_ISLAND.peakRadius + 1.4 + ((i * 2.9) % 7.5);
+      const px = VOLCANO_ISLAND.peakX + Math.cos(ang) * rad;
+      const pz = VOLCANO_ISLAND.peakZ + Math.sin(ang) * rad;
+      const py = this.getFloorY(px, pz);
+      if (py < 0.15) continue;
+      const cl = new THREE.Group();
+      for (let c = 0; c < 3; c += 1) {
+        const sm = new THREE.Mesh(pebbleGeo, pebbleMats[(i + c) % pebbleMats.length]);
+        sm.position.set((c - 1) * 0.24, 0.08, ((c % 2) - 0.5) * 0.22);
+        sm.scale.set(0.6 + c * 0.28, 0.42 + (c % 2) * 0.18, 0.65 + (2 - c) * 0.22);
+        sm.rotation.set(c * 0.4, i * 0.9, c * 0.3);
+        cl.add(sm);
+      }
+      cl.position.set(px, py, pz);
+      this.scene.add(cl);
+    }
+
+    // Infinite Volcano Quarry stones: Big Hero Boulders, Medium Rocks & Small Quarry Stones
+    for (const [x, z, scale] of VOLCANO_QUARRY_ROCKS) {
+      const y = this.getFloorY(x, z);
+      const mesh = this.assets?.clone('rock') || createRock(x, z, scale).mesh;
+      mesh.position.set(x, y - 0.04, z);
+      mesh.scale.set(scale, scale * (scale > 1.3 ? 1.08 : 0.92), scale);
+      mesh.rotation.y = (x * 1.3 + z * 0.7) % (Math.PI * 2);
+      this.scene.add(mesh);
+      this._registerObstacleMeshes(mesh);
+
+      const node = new ResourceNode('stone', x, y, z, mesh, 0.9 * scale, {
+        respawnTime: 9,
+        quarry: true,
+        maxHealth: scale >= 1.4 ? 50 : scale <= 0.8 ? 20 : undefined,
+        dropCount: scale >= 1.4 ? 4 : scale <= 0.8 ? 1 : 2,
+      });
+      this.resourceNodes.push(node);
+      this.obstacles.push(node.collider);
+    }
+  }
+
+  _updateVolcanoEffects(dt, elapsed, reducedMotion) {
+    if (!this.volcanoGroup) return;
+
+    const craterPulse = 1 + Math.sin(elapsed * 4.5) * 0.24 + Math.cos(elapsed * 9.2) * 0.12;
+    if (this.volcanoLight) {
+      this.volcanoLight.intensity = 3.2 * craterPulse;
+    }
+    for (const entry of this.volcanoLavaMaterials) {
+      entry.mat.emissiveIntensity = entry.baseIntensity * (0.92 + 0.26 * craterPulse);
+    }
+
+    if (reducedMotion) return;
+
+    // Continuous molten surface flow waves directly deforming Blender lava channels & shoreline deltas
+    for (const lm of this.volcanoLavaMeshes) {
+      const posAttr = lm.mesh.geometry.attributes.position;
+      const base = lm.basePos;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        const bx = base[i * 3];
+        const by = base[i * 3 + 1];
+        const bz = base[i * 3 + 2];
+        if (lm.isDelta) {
+          const boil = Math.sin(bx * 1.7 + elapsed * 4.2 + bz * 1.5) * 0.065;
+          posAttr.setY(i, by + boil);
+        } else {
+          const wave =
+            Math.sin(by * 1.65 + elapsed * 5.2 + bx * 0.8) * 0.08 +
+            Math.cos(by * 3.1 + elapsed * 8.0) * 0.035;
+          posAttr.setXYZ(i, bx + wave * 0.35, by + wave, bz + wave * 0.35);
+        }
+      }
+      posAttr.needsUpdate = true;
+      lm.mesh.geometry.computeVertexNormals();
+    }
+
+    // Sliding molten cascade chevrons hugging the lava slope down into the ocean
+    for (const glob of this.volcanoLavaGlobs) {
+      glob.u = (glob.u + dt * glob.speed) % 1.0;
+      const p = this._sampleLavaChannelPoint(glob.streamIdx, glob.u);
+      const next = this._sampleLavaChannelPoint(glob.streamIdx, Math.min(1, glob.u + 0.04));
+      glob.mesh.position.set(p.x, p.y - 0.04, p.z);
+      glob.mesh.lookAt(next.x, next.y - 0.04, next.z);
+      const sinkFade = glob.u > 0.88 ? Math.max(0.2, 1 - (glob.u - 0.88) / 0.12) : 1;
+      const pulse = 1 + Math.sin(elapsed * 7 + glob.u * 10) * 0.14;
+      glob.mesh.scale.set(
+        glob.baseScale * sinkFade * 1.05,
+        glob.baseScale * sinkFade * 0.32,
+        glob.baseScale * pulse * sinkFade * 1.35
+      );
+    }
+
+    // Boiling glowing ocean surf rings where lava merges into sea
+    for (const ring of this.volcanoBoilRings) {
+      const pulse = 1 + Math.sin(elapsed * 3.8 + ring.idx * 2.1) * 0.18;
+      ring.mesh.scale.set(pulse, 1, pulse);
+      ring.mat.opacity = 0.32 + Math.sin(elapsed * 4.5 + ring.idx) * 0.18;
+    }
+
+    for (const puff of this.volcanoOceanPuffs) {
+      puff.phase = (puff.phase + dt * puff.speed) % 1.0;
+      const t = puff.phase;
+      const rise = t * 3.4;
+      const driftX = Math.sin(t * 5.2 + puff.baseZ) * 0.62;
+      const driftZ = Math.cos(t * 4.4 + puff.baseX) * 0.62;
+      puff.mesh.position.set(
+        puff.baseX + driftX,
+        GAME_SETTINGS.world.oceanLevel + 0.38 + rise,
+        puff.baseZ + driftZ
+      );
+      const sc = 0.72 + t * 1.25;
+      puff.mesh.scale.set(sc, sc * 0.85, sc);
+      puff.mat.opacity = Math.sin(t * Math.PI) * 0.68;
+    }
+
+    for (const sm of this.volcanoSmokeMeshes) {
+      const bob = Math.sin(elapsed * 1.4 + sm.idx * 1.1) * 0.28;
+      const swayX = Math.cos(elapsed * 0.9 + sm.idx * 0.8) * 0.24;
+      sm.mesh.position.set(
+        sm.basePos.x + swayX,
+        sm.basePos.y + bob,
+        sm.basePos.z + swayX * 0.5
+      );
+      const pulse = 1 + Math.sin(elapsed * 1.8 + sm.idx) * 0.09;
+      sm.mesh.scale.set(sm.baseScale.x * pulse, sm.baseScale.y * pulse, sm.baseScale.z * pulse);
+    }
+
+    for (const st of this.volcanoSteamMeshes) {
+      const bob = Math.sin(elapsed * 2.2 + st.idx * 0.9) * 0.24;
+      const sc = 1 + Math.sin(elapsed * 2.6 + st.idx) * 0.14;
+      st.mesh.position.set(st.basePos.x, st.basePos.y + bob, st.basePos.z);
+      st.mesh.scale.set(st.baseScale.x * sc, st.baseScale.y * sc, st.baseScale.z * sc);
+    }
+  }
+
+  isInLava(pos) {
+    if (!pos) return false;
+    for (const zone of this.volcanoLavaZones) {
+      const dx = pos.x - zone.x;
+      const dz = pos.z - zone.z;
+      if (dx * dx + dz * dz <= zone.radius * zone.radius && pos.y <= 1.8) {
+        return true;
+      }
+    }
+    const peakDist = Math.hypot(pos.x - VOLCANO_ISLAND.peakX, pos.z - VOLCANO_ISLAND.peakZ);
+    if (peakDist <= VOLCANO_ISLAND.peakRadius + 2.6 && pos.y >= 0.05) {
+      const ang = Math.atan2(pos.z - VOLCANO_ISLAND.peakZ, pos.x - VOLCANO_ISLAND.peakX);
+      for (const la of VOLCANO_LAVA_ANGLES) {
+        const diff = Math.abs(((ang - la + Math.PI) % (Math.PI * 2)) - Math.PI);
+        if (diff <= 0.18 && peakDist >= 7.2) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   isInWater(pos) {
     if (pos.y > 0.35) return false;
     const nx = (pos.x - WATER_POOL_SPOT.x) / WATER_POOL_SPOT.radiusX;
@@ -618,7 +1090,7 @@ export class World {
   }
 
   getFloorY(x, z) {
-    return getTerrainHeight(
+    let baseH = getTerrainHeight(
       x,
       z,
       this.islandRadius,
@@ -626,6 +1098,29 @@ export class World {
       WATER_POOL_SPOT,
       this.expansions
     );
+
+    // Walkable Coastal Wooden Dock deck
+    if (Math.abs(x - DOCK_SPOT.x) <= 1.72 && z >= DOCK_SPOT.z - 5.2 && z <= DOCK_SPOT.z + 4.8) {
+      baseH = Math.max(baseH, 0.66);
+    }
+
+    // Climbable Watchtower North ramp (-Z in Three.js) & elevated 3.24m sniper deck
+    const tBaseY = this.watchtowerBaseY || 0;
+    if (
+      Math.abs(x - WATCHTOWER_SPOT.x) <= 1.66 &&
+      Math.abs(z - WATCHTOWER_SPOT.z) <= 1.66
+    ) {
+      baseH = Math.max(baseH, tBaseY + WATCHTOWER_SPOT.deckHeight);
+    } else if (
+      Math.abs(x - WATCHTOWER_SPOT.x) <= 0.72 &&
+      z >= WATCHTOWER_SPOT.z - 4.95 &&
+      z < WATCHTOWER_SPOT.z - 1.5
+    ) {
+      const u = Math.max(0, Math.min(1, (z - (WATCHTOWER_SPOT.z - 4.95)) / 3.45));
+      baseH = Math.max(baseH, tBaseY + u * WATCHTOWER_SPOT.deckHeight);
+    }
+
+    return baseH;
   }
 
   getCoastRadiusAt(angle) {
@@ -638,7 +1133,14 @@ export class World {
 
   getWalkBoundaryAt(x, z, margin = 0) {
     const angle = Math.atan2(z, x);
-    return this.getCoastRadiusAt(angle) + 2.0 - margin;
+    const mainMax = this.getCoastRadiusAt(angle) + 2.0 - margin;
+    if (Math.abs(x - DOCK_SPOT.x) <= 1.72 && z >= DOCK_SPOT.z - 5.2 && z <= DOCK_SPOT.z + 4.8) {
+      return Math.max(mainMax, Math.hypot(x, z) + 2.0);
+    }
+    if (getVolcanoLandHeight(x, z) > -0.25 - margin * 0.25) {
+      return Math.max(mainMax, Math.hypot(x, z) + 2.0);
+    }
+    return mainMax;
   }
 
   canFarmAt(x, z) {
@@ -714,6 +1216,10 @@ export class World {
   }
 
   canPlaceFenceAt(x, z) {
+    const onVolcano =
+      getVolcanoLandHeight(x, z) > 0.16 &&
+      Math.hypot(x - VOLCANO_ISLAND.peakX, z - VOLCANO_ISLAND.peakZ) > VOLCANO_ISLAND.peakRadius + 1.2;
+    if (onVolcano) return true;
     const angle = Math.atan2(z, x);
     if (Math.hypot(x, z) > this.getCoastRadiusAt(angle) - 0.6) return false;
     if (Math.hypot(x - -19.2, z) < 7.5) return false;
@@ -978,6 +1484,8 @@ export class World {
       node.update(dt, elapsed);
     }
 
+    this._updateVolcanoEffects(dt, elapsed, reducedMotion);
+
     for (const fence of this.fences) {
       if (fence.hpGroup?.visible && cameraPos) {
         fence.hpGroup.lookAt(cameraPos);
@@ -1070,7 +1578,7 @@ export class World {
         depleted: Boolean(node.depleted),
       };
       if (node.planted) plantedTrees.push(entry);
-      else starterNodes.push(entry);
+      else if (!node.quarry) starterNodes.push(entry);
     }
     return {
       expansions: this.expansions.map((e) => ({
@@ -1109,7 +1617,7 @@ export class World {
     }
 
     if (Array.isArray(state.starterNodes)) {
-      const starterList = this.resourceNodes.filter((n) => !n.planted);
+      const starterList = this.resourceNodes.filter((n) => !n.planted && !n.quarry);
       for (let i = 0; i < Math.min(starterList.length, state.starterNodes.length); i += 1) {
         const node = starterList[i];
         const saved = state.starterNodes[i];

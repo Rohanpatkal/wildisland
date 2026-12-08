@@ -44,6 +44,9 @@
           <div class="hud-pill wave-pill" id="wave-display" aria-live="polite">
             <span id="wave-text">☀️ Calm 10:00</span>
           </div>
+          <div class="hud-pill pirate-pill" id="pirate-raid-display" aria-live="polite" hidden>
+            <span id="pirate-raid-text">⛵ Raiders</span>
+          </div>
           <button
             id="mp-hud-pill"
             class="hud-button hud-mp-pill"
@@ -106,6 +109,15 @@
       <div id="underwater-tint" class="underwater-tint" aria-hidden="true" hidden></div>
       <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
       <div id="interact-prompt" class="interact-prompt" role="status" aria-live="polite" hidden></div>
+
+      <!-- Top-Right Circular Pirate & Island Radar Minimap -->
+      <aside id="pirate-radar-box" class="pirate-radar-box" aria-label="Island Threat Radar">
+        <span class="radar-dir radar-n">N</span>
+        <span class="radar-dir radar-e">E</span>
+        <span class="radar-dir radar-s">S</span>
+        <span class="radar-dir radar-w">W</span>
+        <canvas id="pirate-radar-canvas" width="128" height="128"></canvas>
+      </aside>
 
       <!-- Center PUBG Dynamic Crosshair & Hit Marker -->
       <div id="crosshair" class="crosshair" aria-hidden="true" hidden>
@@ -652,6 +664,9 @@
           <div class="admin-actions-row">
             <button id="admin-trigger-wave" class="primary-button" type="button">
               🧟 Start Zombie Wave Now
+            </button>
+            <button id="admin-trigger-pirate" class="primary-button" type="button">
+              🏴‍☠️ Start Pirate Raid Now
             </button>
             <button id="admin-end-wave" class="secondary-button" type="button">
               ☀️ End Current Wave

@@ -10,7 +10,7 @@ const RESOURCE_SPECS = {
  * Harvestable tree, stone boulder, or gold ore node with hit-shake and regrowth.
  */
 export class ResourceNode {
-  constructor(type, x, y, z, mesh, radius) {
+  constructor(type, x, y, z, mesh, radius, options = {}) {
     this.type = type;
     this.spec = RESOURCE_SPECS[type];
     this.x = x;
@@ -18,8 +18,12 @@ export class ResourceNode {
     this.z = z;
     this.mesh = mesh;
     this.radius = radius;
+    this.respawnTime = options.respawnTime !== undefined ? options.respawnTime : this.spec.respawnTime;
+    this.quarry = Boolean(options.quarry);
+    this.maxHealth = options.maxHealth !== undefined ? options.maxHealth : this.spec.maxHealth;
+    this.dropCount = options.dropCount !== undefined ? options.dropCount : this.spec.dropCount;
 
-    this.health = this.spec.maxHealth;
+    this.health = this.maxHealth;
     this.depleted = false;
     this.respawnTimer = 0;
     this.shakeTimer = 0;
@@ -38,14 +42,14 @@ export class ResourceNode {
 
     if (this.health <= 0) {
       this.depleted = true;
-      this.respawnTimer = this.spec.respawnTime ?? 0;
+      this.respawnTimer = this.respawnTime ?? 0;
       this.mesh.visible = false;
       this.collider.radius = 0;
       const saplingCount = this.type === 'tree' ? Math.floor(Math.random() * 3) : 0;
       return {
         destroyed: true,
         dropId: this.spec.dropId,
-        dropCount: this.spec.dropCount,
+        dropCount: this.dropCount,
         saplingCount,
         x: this.x,
         y: this.y,
@@ -65,7 +69,7 @@ export class ResourceNode {
       }
     }
 
-    if (this.depleted && this.spec.respawnTime !== null) {
+    if (this.depleted && this.respawnTime !== null) {
       this.respawnTimer -= dt;
       if (this.respawnTimer <= 0) {
         this.reset();
@@ -74,7 +78,7 @@ export class ResourceNode {
   }
 
   reset() {
-    this.health = this.spec.maxHealth;
+    this.health = this.maxHealth;
     this.depleted = false;
     this.respawnTimer = 0;
     this.shakeTimer = 0;

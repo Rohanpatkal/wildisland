@@ -1,0 +1,206 @@
+# WILDLAND – PIRATE RAID & ISLAND DEFENCE SYSTEM
+
+Act as my senior Three.js game development assistant.
+
+I want to design and implement a complete pirate raid system in my existing game, WildLand: Island Survival.
+
+IMPORTANT: You are my development assistant, not an autonomous developer. I control the project and approve all changes.
+
+## 1. Core concept
+
+Pirates arrive at my island through the ocean using different types of low-poly wooden boats and sailing ships.
+
+They land on the beach, invade my island, steal resources and crops, and attack the player.
+
+The player must defend the island.
+
+If the player successfully defeats pirates, they receive useful resources and rewards that help develop the island faster.
+
+## 2. Pirate factions and ships
+
+Create a scalable faction system.
+
+Faction 1 – Coastal Raiders:
+- Small wooden boats.
+- Small pirate teams.
+- Red skull flags.
+- Easy difficulty.
+- Basic resource loot.
+
+Faction 2 – Black Tide Pirates:
+- Medium sailing ships.
+- Medium-sized crews.
+- Dark blue and black flags.
+- Medium difficulty.
+- Better resource loot.
+
+Faction 3 – Blood Skull Pirates:
+- Large pirate warships.
+- Large crews.
+- Red and black flags.
+- Hard difficulty.
+- Valuable loot and stronger enemies.
+
+Faction 4 – Legendary Pirates:
+- Special large ships.
+- Unique purple skull flags.
+- Boss-level difficulty.
+- Rare rewards.
+
+All factions must have visually different flags, ships and pirate clothing.
+
+## 3. Pirate raid sequence
+
+Implement the raid as a state-based system:
+
+1. Idle – No active raid.
+2. Detection – Pirate ships appear in the distant ocean.
+3. Warning – Notify the player.
+4. Approaching – Ships move towards the island.
+5. Landing – Small boats or landing parties reach the beach.
+6. Invasion – Pirates enter the island.
+7. Looting – Pirates search designated resource locations.
+8. Combat – Pirates fight the player and defenders.
+9. Escape – Surviving pirates return to their boats.
+10. Defeat – Player defeats the raid and receives rewards.
+11. Cooldown – Prepare for future raids.
+
+## 4. Pirate AI
+
+Implement different pirate roles:
+
+- Scout: explores and searches.
+- Looter: steals resources and crops.
+- Fighter: attacks the player.
+- Guard: protects looters.
+- Captain: coordinates the crew.
+
+Pirates should:
+- Navigate around obstacles.
+- Detect the player within a configurable range.
+- Respond when attacked.
+- Avoid getting stuck in buildings and terrain.
+- Return to their ships when the raid ends.
+
+Use a modular state machine or behaviour system.
+
+## 5. Looting system
+
+Pirates can target:
+- Resource storage.
+- Food storage.
+- Farming fields.
+- Harvested crops.
+- Valuable supplies.
+
+Use configurable loot limits.
+
+Do not allow pirates to steal resources that do not exist.
+
+Do not destroy important quest items or permanently break essential progression.
+
+Give the player a clear notification when something is stolen.
+
+## 6. Combat and defence
+
+The player should be able to defend against pirates using the game's available combat mechanics.
+
+Future defensive structures:
+- Watchtowers.
+- Wooden walls.
+- Fences.
+- Alarm bells.
+- Traps.
+- Defensive weapons.
+
+Keep the defence system modular so we can expand it later.
+
+## 7. Rewards
+
+Successful defence should reward the player with:
+- Wood.
+- Stone.
+- Metal.
+- Food.
+- Farming supplies.
+- Pirate coins.
+- Crafting materials.
+- Rare blueprints.
+- Special equipment.
+
+Rewards should depend on faction difficulty and raid size.
+
+Avoid making rewards so high that normal survival and farming progression become meaningless.
+
+## 8. Difficulty progression
+
+Pirate attacks should scale based on:
+- Island development.
+- Player progression.
+- Available resources.
+- Defensive structures.
+- Previous raid difficulty.
+
+Do not make attacks unfair or unavoidable.
+
+Give the player warning time before an attack.
+
+## 9. Technical requirements
+
+Use my existing JavaScript and Three.js architecture.
+
+Before implementation:
+1. Inspect and understand the current project architecture.
+2. Identify existing player movement, world, inventory, resource, combat and UI systems.
+3. Explain which existing systems can be reused.
+4. Identify missing systems.
+5. Propose a modular implementation plan.
+
+Do not duplicate existing systems.
+
+Keep pirate factions, ship configurations, raid settings and loot tables configurable.
+
+Optimize ship and pirate spawning for performance.
+
+## 10. Development workflow
+
+Do not implement the complete system in one step.
+
+Work in this order:
+
+Phase A – Technical review and implementation plan.
+Phase B – Low-poly pirate ship and flag assets.
+Phase C – Pirate faction data and configurations.
+Phase D – Ocean ship movement and approach.
+Phase E – Landing and pirate navigation.
+Phase F – Pirate AI roles.
+Phase G – Resource looting.
+Phase H – Combat.
+Phase I – Rewards and raid completion.
+Phase J – Defence structures and balancing.
+
+At every phase:
+- Explain the goal.
+- Show the proposed design.
+- Ask for my approval.
+- Give me the required code and explain where it belongs.
+- Help me test it.
+- Fix problems before moving forward.
+
+Never modify, create or delete files without my explicit approval.
+
+## First task
+
+Start with Phase A only.
+
+Review the existing game architecture and explain how we can integrate pirate raids without breaking existing gameplay.
+
+Do not write implementation code yet. Wait for my approval.
+
+
+My additional recommendation
+One feature I strongly recommend is a pirate faction identification system: before pirates reach the beach, the player can identify their flag and estimate the threat.
+
+This gives the player time to prepare, move resources, close storage areas and defend the island.
+
+Don't make every raid equally difficult. Small pirate boats should be manageable early in the game, while large pirate ships should become serious challenges as the island develops.

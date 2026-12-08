@@ -157,7 +157,19 @@ export class WeaponSystem {
 
   update(
     dt,
-    { weaponId, triggerDown, adsActive, moving, camera, muzzleWorldPos, inventory, zombieMeshes, worldMeshes, remotePlayerMeshes = [] }
+    {
+      weaponId,
+      triggerDown,
+      adsActive,
+      moving,
+      camera,
+      muzzleWorldPos,
+      inventory,
+      zombieMeshes,
+      pirateMeshes = [],
+      worldMeshes,
+      remotePlayerMeshes = [],
+    }
   ) {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.muzzleFlashTimer > 0) this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
@@ -206,7 +218,8 @@ export class WeaponSystem {
             totalSpread,
             zombieMeshes,
             worldMeshes,
-            remotePlayerMeshes
+            remotePlayerMeshes,
+            pirateMeshes
           );
           this.sound?.playGunshot(spec.id);
 
@@ -222,7 +235,7 @@ export class WeaponSystem {
 
     this.wasTriggerDown = triggerDown;
 
-    const { hitResult, fenceHits } = this._updateBullets(dt, zombieMeshes, worldMeshes, remotePlayerMeshes);
+    const { hitResult, fenceHits } = this._updateBullets(dt, zombieMeshes, worldMeshes, remotePlayerMeshes, pirateMeshes);
     this._updateSparks(dt);
 
     return {
@@ -281,12 +294,26 @@ export class WeaponSystem {
     });
   }
 
-  _spawnBullet(spec, camera, muzzleWorldPos, spread, zombieMeshes = [], worldMeshes = [], remotePlayerMeshes = []) {
+  _spawnBullet(
+    spec,
+    camera,
+    muzzleWorldPos,
+    spread,
+    zombieMeshes = [],
+    worldMeshes = [],
+    remotePlayerMeshes = [],
+    pirateMeshes = []
+  ) {
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
     this.raycaster.near = 3.2;
     this.raycaster.far = 140;
 
-    const hitables = [...zombieMeshes, ...remotePlayerMeshes.filter(isVisibleInHierarchy), ...worldMeshes.filter(isVisibleInHierarchy)];
+    const hitables = [
+      ...zombieMeshes,
+      ...pirateMeshes,
+      ...remotePlayerMeshes.filter(isVisibleInHierarchy),
+      ...worldMeshes.filter(isVisibleInHierarchy),
+    ];
     const hits = hitables.length > 0 ? this.raycaster.intersectObjects(hitables, false) : [];
     const aimPoint =
       hits.length > 0
@@ -331,10 +358,15 @@ export class WeaponSystem {
     };
   }
 
-  _updateBullets(dt, zombieMeshes = [], worldMeshes = [], remotePlayerMeshes = []) {
+  _updateBullets(dt, zombieMeshes = [], worldMeshes = [], remotePlayerMeshes = [], pirateMeshes = []) {
     let latestHit = null;
     const fenceHits = [];
-    const hitables = [...zombieMeshes, ...remotePlayerMeshes.filter(isVisibleInHierarchy), ...worldMeshes.filter(isVisibleInHierarchy)];
+    const hitables = [
+      ...zombieMeshes,
+      ...pirateMeshes,
+      ...remotePlayerMeshes.filter(isVisibleInHierarchy),
+      ...worldMeshes.filter(isVisibleInHierarchy),
+    ];
 
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const b = this.bullets[i];
@@ -357,9 +389,31 @@ export class WeaponSystem {
           this.spawnSparks(hitObj.point);
           if (!b.remoteOnly) {
             const zombie = hitObj.object.userData?.zombie;
+            const pirate = hitObj.object.userData?.pirate;
             const remotePeerId = hitObj.object.userData?.remotePlayerPeerId;
             const fenceId = hitObj.object.userData?.fenceId;
-            if (zombie) {
+            if (pirate) {
+              const res = pirate.takeDamage(
+                b.damage,
+                Boolean(hitObj.object.userData.isHead),
+                prevPos
+              );
+              if (res) {
+                latestHit = {
+                  ...res,
+                  type: 'pirate',
+                  pirateNetId: pirate.netId || null,
+                  damage: b.damage,
+                  isHead: Boolean(hitObj.object.userData.isHead),
+                  x: pirate.mesh.position.x,
+                  y: pirate.mesh.position.y,
+                  z: pirate.mesh.position.z,
+                };
+                this.sound?.playClick(res.headshot ? 1320 : 980, 0.045);
+                if (res.killed) this.sound?.playZombieDeath();
+                else this.sound?.playZombieHit();
+              }
+            } else if (zombie) {
               const res = zombie.takeDamage(
                 b.damage,
                 Boolean(hitObj.object.userData.isHead),

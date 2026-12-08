@@ -964,12 +964,14 @@ def build_rock():
     clear_scene()
     root = create_collection_root("RockRoot")
 
-    rock_light = make_material("StoneGrey", srgb_color(0.46, 0.49, 0.53), roughness=0.90)
-    rock_dark = make_material("StoneSlate", srgb_color(0.32, 0.35, 0.39), roughness=0.92)
-    moss_mat = make_material("MossAccent", srgb_color(0.24, 0.44, 0.19), roughness=0.86)
+    rock_light = make_material("StoneGrey", srgb_color(0.55, 0.56, 0.60), roughness=0.88)
+    rock_mid = make_material("StoneMid", srgb_color(0.42, 0.43, 0.48), roughness=0.90)
+    rock_dark = make_material("StoneSlate", srgb_color(0.28, 0.29, 0.34), roughness=0.92)
+    rock_warm = make_material("StoneWarm", srgb_color(0.49, 0.45, 0.40), roughness=0.90)
+    moss_mat = make_material("MossAccent", srgb_color(0.30, 0.54, 0.20), roughness=0.86)
 
-    def add_crag(name, loc, scale, rot, mat, seed):
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.92, location=loc)
+    def add_crag(name, loc, scale, rot, mat, seed, subdivisions=1, sharp=0.14):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdivisions, radius=0.92, location=loc)
         obj = bpy.context.active_object
         obj.name = name
         obj.scale = scale
@@ -977,14 +979,14 @@ def build_rock():
         bpy.ops.object.transform_apply(scale=True, rotation=True)
         bm = bmesh.new()
         bm.from_mesh(obj.data)
-        for i, v in enumerate(bm.verts):
-            # Angular terraced strata + crisp flat bottom at world z=0
-            nx = 0.12 * math.sin(i * 1.9 + seed) + 0.06 * math.cos(v.co.y * 4.5 + seed)
-            ny = 0.12 * math.cos(i * 2.3 + seed) + 0.06 * math.sin(v.co.x * 4.2 + seed)
-            nz = 0.08 * math.sin((v.co.x - v.co.y) * 3.8 + seed)
-            v.co.x += nx
-            v.co.y += ny
-            v.co.z += nz
+        for v in bm.verts:
+            # Quantize by position so coincident corners move cleanly without gaps or spikes
+            h1 = math.sin(round(v.co.x * 11) * 1.9 + round(v.co.y * 13) * 2.7 + seed * 5.3)
+            h2 = math.cos(round(v.co.z * 11) * 2.3 + round(v.co.x * 9) * 3.1 + seed * 2.1)
+            # Subtle angular chisel planes
+            v.co.x += h1 * sharp * 0.72
+            v.co.y += h2 * sharp * 0.72
+            v.co.z += (h1 - h2) * sharp * 0.45
             if v.co.z + loc[2] < 0.0:
                 v.co.z = -loc[2]
         bm.normal_update()
@@ -995,11 +997,13 @@ def build_rock():
         parent_to(obj, root)
         return obj
 
-    # Stratified main peak + flanking shelf + mossy base rubble
-    add_crag("BoulderMain", (0.0, 0.0, 0.56), (1.18, 0.92, 0.72), (0.08, -0.12, 0.25), rock_light, 1.1)
-    add_crag("BoulderShelf", (-0.58, -0.26, 0.34), (0.72, 0.66, 0.48), (-0.18, 0.16, -0.4), rock_dark, 3.7)
-    add_crag("BoulderSpur", (0.64, 0.28, 0.24), (0.52, 0.44, 0.34), (0.14, 0.22, 0.9), moss_mat, 5.4)
-    add_crag("MossTuft", (-0.12, 0.22, 0.92), (0.56, 0.44, 0.16), (0.15, -0.10, 0.3), moss_mat, 2.2)
+    # Hero multifaceted granite/basalt boulder with companion side stones & pebbles
+    add_crag("BoulderMain", (0.0, 0.0, 0.52), (1.14, 0.94, 0.82), (0.08, -0.14, 0.28), rock_light, 1.3, subdivisions=2, sharp=0.10)
+    add_crag("BoulderFlank", (-0.64, -0.28, 0.34), (0.68, 0.60, 0.52), (-0.16, 0.18, -0.45), rock_dark, 3.9, subdivisions=1, sharp=0.09)
+    add_crag("BoulderStep", (0.62, 0.24, 0.30), (0.58, 0.50, 0.42), (0.12, 0.22, 0.85), rock_mid, 5.1, subdivisions=1, sharp=0.08)
+    add_crag("BoulderChipA", (0.28, -0.58, 0.16), (0.34, 0.30, 0.22), (0.05, -0.08, 1.2), rock_warm, 7.2, subdivisions=1, sharp=0.05)
+    add_crag("BoulderChipB", (-0.42, 0.56, 0.14), (0.28, 0.26, 0.19), (-0.08, 0.12, 0.4), rock_dark, 8.6, subdivisions=1, sharp=0.05)
+    add_crag("MossCap", (-0.10, 0.22, 0.96), (0.48, 0.38, 0.13), (0.14, -0.09, 0.3), moss_mat, 2.4, subdivisions=1, sharp=0.04)
 
     export_asset("rock")
 
@@ -2748,6 +2752,1234 @@ def build_storage_silo():
     export_asset("storage_silo")
 
 
+def _add_icosphere_part(name, loc, scale, mat, subdivisions=2, rot=(0.0, 0.0, 0.0), jitter=0.0, seed=1):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdivisions, radius=1.0, location=loc, rotation=rot)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.transform_apply(scale=True)
+    if jitter > 0.0:
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        for v in bm.verts:
+            key = round(v.co.x * 13.7) * 73856093 ^ round(v.co.y * 17.3) * 19349663 ^ round(v.co.z * 19.1) * 83492791
+            n = math.sin(key * 0.0001 + seed * 12.7) * 43758.5453
+            frac = n - math.floor(n)
+            v.co *= 1.0 + (frac - 0.5) * 1.4 * jitter
+        bm.normal_update()
+        bm.to_mesh(obj.data)
+        bm.free()
+    assign_material(obj, mat)
+    set_flat_shading(obj)
+    return obj
+
+
+def _make_lava_channel_mesh(name, points, mat_crust, mat_edge, mat_core, segs=10):
+    """Builds a crisp multi-zone low-poly molten river ribbon descending mountain flanks into ocean."""
+    bm = bmesh.new()
+    rows = []
+    for i, (px, py, pz, half_w, thickness) in enumerate(points):
+        if i == 0:
+            nx, ny = points[1][0] - px, points[1][1] - py
+        elif i == len(points) - 1:
+            nx, ny = px - points[i - 1][0], py - points[i - 1][1]
+        else:
+            nx, ny = points[i + 1][0] - points[i - 1][0], points[i + 1][1] - points[i - 1][1]
+        length = math.hypot(nx, ny) or 1.0
+        rx, ry = -ny / length, nx / length
+        row = []
+        for s in range(segs):
+            u = (s / (segs - 1)) * 2.0 - 1.0
+            crown = (1.0 - u * u) * thickness
+            ripple = math.sin(i * 1.15 + u * 2.8) * 0.055
+            v = bm.verts.new((
+                px + rx * half_w * u,
+                py + ry * half_w * u,
+                pz + crown + ripple,
+            ))
+            row.append(v)
+        rows.append(row)
+
+    for r in range(len(rows) - 1):
+        for s in range(segs - 1):
+            f = bm.faces.new((rows[r][s], rows[r][s + 1], rows[r + 1][s + 1], rows[r + 1][s]))
+            center_dist = abs((s + 0.5) / (segs - 1) - 0.5)
+            if center_dist < 0.19:
+                f.material_index = 2  # molten yellow core
+            elif center_dist < 0.37:
+                f.material_index = 1  # bright liquid orange
+            else:
+                f.material_index = 0  # dark ember crust rim
+
+    obj = _new_bmesh_obj(name, bm, mat=mat_crust, flat=True)
+    obj.data.materials.append(mat_edge)
+    obj.data.materials.append(mat_core)
+    return obj
+
+
+def _make_lava_delta_pool(name, cx, cy, z, rx, ry, mat_crust, mat_edge, mat_core, seed=1):
+    """Creates a multi-ring faceted molten lava shoreline delta merging into ocean waves."""
+    bm = bmesh.new()
+    segs = 14
+    rings = []
+    for r_idx, (scale_f, dz) in enumerate([(0.34, 0.22), (0.68, 0.14), (1.0, 0.0)]):
+        ring = []
+        for s in range(segs):
+            ang = (s / segs) * math.tau
+            wob = 1.0 + 0.18 * math.sin(ang * 3.0 + seed) + 0.10 * math.cos(ang * 5.0 - seed)
+            vx = cx + math.cos(ang) * rx * scale_f * wob
+            vy = cy + math.sin(ang) * ry * scale_f * wob
+            ring.append(bm.verts.new((vx, vy, z + dz)))
+        rings.append(ring)
+
+    # Center blazing molten cap
+    cap = bm.faces.new(rings[0])
+    cap.material_index = 2
+    for r_idx in range(len(rings) - 1):
+        r0 = rings[r_idx]
+        r1 = rings[r_idx + 1]
+        for s in range(segs):
+            ns = (s + 1) % segs
+            f = bm.faces.new((r0[s], r0[ns], r1[ns], r1[s]))
+            f.material_index = 1 if r_idx == 0 else 0
+
+    obj = _new_bmesh_obj(name, bm, mat=mat_crust, flat=True)
+    obj.data.materials.append(mat_edge)
+    obj.data.materials.append(mat_core)
+    return obj
+
+
+def build_volcano_island():
+    """Colorful, bold low-poly volcano mountain with forked flowing molten lava rivers, deltas, palms & crag rocks."""
+    clear_scene()
+    root = create_collection_root("VolcanoIslandRoot")
+
+    basalt_dark = make_material("VolcanoBasaltDark", srgb_color(0.24, 0.22, 0.25), roughness=0.92)
+    basalt_mid = make_material("VolcanoBasaltMid", srgb_color(0.35, 0.33, 0.38), roughness=0.88)
+    basalt_warm = make_material("VolcanoBasaltWarm", srgb_color(0.41, 0.28, 0.24), roughness=0.88)
+    basalt_scorched = make_material(
+        "VolcanoScorchedRock",
+        srgb_color(0.36, 0.16, 0.12),
+        roughness=0.84,
+        emission=srgb_color(0.62, 0.15, 0.02),
+        emission_strength=0.30,
+    )
+    basalt_ledge = make_material("VolcanoMossLedge", srgb_color(0.40, 0.70, 0.19), roughness=0.82)
+    basalt_sand = make_material("VolcanoSandApron", srgb_color(0.96, 0.80, 0.42), roughness=0.88)
+
+    lava_crust_mat = make_material(
+        "LavaCrustRed",
+        srgb_color(0.84, 0.14, 0.02),
+        roughness=0.35,
+        emission=srgb_color(0.88, 0.12, 0.01),
+        emission_strength=1.35,
+    )
+    lava_edge_mat = make_material(
+        "LavaEdgeOrange",
+        srgb_color(1.0, 0.38, 0.02),
+        roughness=0.22,
+        emission=srgb_color(1.0, 0.32, 0.02),
+        emission_strength=2.15,
+    )
+    lava_core_mat = make_material(
+        "LavaCoreYellow",
+        srgb_color(1.0, 0.86, 0.12),
+        roughness=0.14,
+        emission=srgb_color(1.0, 0.78, 0.08),
+        emission_strength=2.95,
+    )
+    pine_mat = make_material("VolcanoPineLeaf", srgb_color(0.18, 0.56, 0.20), roughness=0.76)
+    palm_leaf_mat = make_material("VolcanoPalmLeaf", srgb_color(0.28, 0.72, 0.21), roughness=0.74)
+    trunk_mat = make_material("VolcanoTrunkBrown", srgb_color(0.42, 0.26, 0.14), roughness=0.84)
+    smoke_ember_mat = make_material(
+        "VolcanoSmokeEmber",
+        srgb_color(0.92, 0.54, 0.34),
+        roughness=0.88,
+        emission=srgb_color(1.0, 0.45, 0.10),
+        emission_strength=1.2,
+    )
+    smoke_ash_mat = make_material("VolcanoSmokeAsh", srgb_color(0.72, 0.74, 0.80), roughness=0.94)
+    steam_mat = make_material("OceanSteamWhite", srgb_color(0.96, 0.98, 1.0), roughness=0.90)
+
+    # Channel directions in Blender XY (glTF Z = -Blender Y)
+    # 0: WSW cove cascade (-132 deg), 1: SSE ocean river (-52 deg), 2: ENE sea cliff cascade (+26 deg)
+    stream_angles = [math.radians(-132.0), math.radians(-52.0), math.radians(26.0)]
+
+    def ang_dist(a, b):
+        return abs((a - b + math.pi) % math.tau - math.pi)
+
+    def radius_profile(z, ang):
+        t = max(0.0, min(1.0, (z + 1.0) / 14.6))
+        base_r = 11.4 * (1.0 - t) ** 0.76 + 2.45 * t
+        east_shelf = 1.85 * max(0.0, math.cos(ang + 0.25)) * (1.0 - t) ** 1.35
+        ridge = (
+            0.78 * math.sin(ang * 5.0 + z * 0.22)
+            + 0.46 * math.cos(ang * 8.0 - z * 0.34)
+            + 0.24 * math.sin(ang * 12.0 + 0.9)
+        ) * (0.28 + 0.72 * (1.0 - t * 0.62))
+        gully = 0.0
+        for sa in stream_angles:
+            d = ang_dist(ang, sa)
+            if d < 0.36:
+                notch = math.cos((d / 0.36) * (math.pi * 0.5)) ** 2
+                gully -= notch * (0.86 * (1.0 - t * 0.32))
+        return max(1.45, base_r + east_shelf + ridge + gully)
+
+    # Crisp 16-segment faceted low-poly mountain cone + hollow glowing caldera bowl
+    bm = bmesh.new()
+    segs = 16
+    z_levels = [-1.05, -0.25, 0.55, 1.9, 3.6, 5.6, 7.8, 10.0, 12.1, 13.6]
+    rings = []
+    for z in z_levels:
+        ring = []
+        for s in range(segs):
+            ang = (s / segs) * math.tau
+            r = radius_profile(z, ang)
+            rim_dip = 0.0
+            if z > 11.2:
+                for sa in stream_angles:
+                    d = ang_dist(ang, sa)
+                    if d < 0.32:
+                        rim_dip -= 0.95 * math.cos((d / 0.32) * (math.pi * 0.5)) ** 2
+            vz = z + rim_dip + (0.34 * math.sin(ang * 6.0) if z > 12.8 else 0.0)
+            ring.append(bm.verts.new((math.cos(ang) * r, math.sin(ang) * r, vz)))
+        rings.append(ring)
+
+    inner_rim = []
+    for s in range(segs):
+        ang = (s / segs) * math.tau
+        r = max(1.35, radius_profile(13.6, ang) * 0.70)
+        inner_rim.append(bm.verts.new((math.cos(ang) * r, math.sin(ang) * r, 12.1)))
+    inner_bot = []
+    for s in range(segs):
+        ang = (s / segs) * math.tau
+        r = max(0.95, radius_profile(13.6, ang) * 0.48)
+        inner_bot.append(bm.verts.new((math.cos(ang) * r, math.sin(ang) * r, 10.9)))
+
+    all_rings = rings + [inner_rim, inner_bot]
+    for r_idx in range(len(all_rings) - 1):
+        r0 = all_rings[r_idx]
+        r1 = all_rings[r_idx + 1]
+        for s in range(segs):
+            ns = (s + 1) % segs
+            f = bm.faces.new((r0[s], r0[ns], r1[ns], r1[s]))
+            ang = ((s + 0.5) / segs) * math.tau
+            min_lava_d = min(ang_dist(ang, sa) for sa in stream_angles)
+            if r_idx >= len(rings) - 1:
+                f.material_index = 3  # glowing caldera bowl
+            elif min_lava_d < 0.24 and r_idx >= 2:
+                f.material_index = 3 if r_idx >= 6 else 2  # warm scorched channel walls
+            elif r_idx in (1, 2) and min_lava_d > 0.46 and (s % 4 != 0):
+                f.material_index = 4  # vibrant mossy foothill shelf wrapping mountain skirt
+            elif (s // 2) % 2 == 0:
+                f.material_index = 0 if r_idx < 6 else 1
+            else:
+                f.material_index = 1 if r_idx >= 3 else 0
+    cap = bm.faces.new(all_rings[-1])
+    cap.material_index = 3
+
+    cone_obj = _new_bmesh_obj("VolcanoCone", bm, mat=basalt_dark, flat=True)
+    cone_obj.data.materials.append(basalt_mid)
+    cone_obj.data.materials.append(basalt_warm)
+    cone_obj.data.materials.append(basalt_scorched)
+    cone_obj.data.materials.append(basalt_ledge)
+    parent_to(cone_obj, root)
+
+    # Vibrant sandy + mossy foothill ledges placed cleanly outside the mountain skirt
+    apron_spots = [
+        (-9.6, -5.8, 0.32, (2.7, 2.2, 0.48), basalt_sand),
+        (-3.8, -10.8, 0.22, (2.9, 2.0, 0.40), basalt_sand),
+        (-10.8, 4.8, 0.55, (3.0, 2.4, 0.65), basalt_ledge),
+        (4.2, 10.6, 0.62, (3.0, 2.3, 0.62), basalt_ledge),
+        (10.8, 6.4, 0.48, (2.6, 2.1, 0.56), basalt_ledge),
+    ]
+    for idx, (ax, ay, az, ascale, amat) in enumerate(apron_spots):
+        p = _add_icosphere_part(f"VolcanoLedge_{idx}", (ax, ay, az), ascale, amat, subdivisions=1, jitter=0.08, seed=idx + 11)
+        parent_to(p, root)
+
+    # Heroic faceted craggy basalt & warm stone buttress outcrops around base perimeter
+    rock_spots = [
+        (-10.2, -7.2, 0.65, (1.85, 1.55, 1.65), 21, basalt_mid),
+        (-5.6, -11.4, 0.58, (1.95, 1.65, 1.75), 22, basalt_dark),
+        (2.8, -11.2, 0.60, (1.75, 1.55, 1.55), 23, basalt_warm),
+        (11.4, -6.8, 0.55, (2.10, 1.80, 1.90), 24, basalt_dark),
+        (13.2, 0.8, 0.35, (1.85, 1.65, 1.60), 25, basalt_mid),
+        (9.2, 9.4, 0.65, (1.75, 1.60, 1.65), 26, basalt_warm),
+        (-2.2, 11.2, 0.72, (1.90, 1.65, 1.75), 27, basalt_mid),
+        (-11.4, 0.8, 0.62, (1.80, 1.50, 1.60), 28, basalt_dark),
+    ]
+    for idx, (rx, ry, rz, rscale, rseed, rmat) in enumerate(rock_spots):
+        rk = _add_icosphere_part(f"VolcanoCliffRock_{idx}", (rx, ry, rz), rscale, rmat, subdivisions=1, jitter=0.09, seed=rseed)
+        parent_to(rk, root)
+
+    # Stylized upper-foothill pines + coastal tropical palms standing cleanly outside the basalt skirt
+    pine_spots = [
+        (-9.6, 5.8, 1.05, 1.25),
+        (-7.6, 8.6, 1.15, 1.05),
+        (4.0, 10.6, 1.02, 1.18),
+        (10.6, 6.8, 0.96, 1.08),
+    ]
+    for idx, (px, py, pz, ps) in enumerate(pine_spots):
+        trunk = _build_loft_part(
+            f"VolcanoPineTrunk_{idx}",
+            [
+                (pz - 0.35, px, py, 0.18 * ps, 0.18 * ps, 6, None),
+                (pz + 1.20 * ps, px, py, 0.09 * ps, 0.09 * ps, 6, None),
+            ],
+            trunk_mat,
+        )
+        parent_to(trunk, root)
+        for tier, (tz0, tr0, tz1) in enumerate([(0.70, 0.96, 1.85), (1.45, 0.76, 2.55), (2.15, 0.54, 3.15)]):
+            cone = _build_loft_part(
+                f"VolcanoPineCrown_{idx}_{tier}",
+                [
+                    (pz + tz0 * ps, px, py, tr0 * ps, tr0 * ps, 6, None),
+                    (pz + tz1 * ps, px, py, 0.06 * ps, 0.06 * ps, 6, None),
+                ],
+                pine_mat,
+            )
+            parent_to(cone, root)
+
+    palm_spots = [
+        (-11.4, -3.2, 0.52, 1.20, -0.35),
+        (-11.8, 2.6, 0.55, 1.12, -0.25),
+    ]
+    for idx, (px, py, pz, ps, lean) in enumerate(palm_spots):
+        trunk = _build_loft_part(
+            f"VolcanoPalmTrunk_{idx}",
+            [
+                (pz - 0.25, px, py, 0.16 * ps, 0.16 * ps, 6, None),
+                (pz + 1.3 * ps, px + lean * 0.45, py + lean * 0.2, 0.12 * ps, 0.12 * ps, 6, None),
+                (pz + 2.6 * ps, px + lean * 0.9, py + lean * 0.4, 0.08 * ps, 0.08 * ps, 6, None),
+            ],
+            trunk_mat,
+        )
+        parent_to(trunk, root)
+        top_x, top_y, top_z = px + lean * 0.9, py + lean * 0.4, pz + 2.6 * ps
+        for f_idx in range(6):
+            fa = (f_idx / 6) * math.tau
+            frond = _add_box_part(
+                f"VolcanoPalmFrond_{idx}_{f_idx}",
+                (top_x + math.cos(fa) * 0.72 * ps, top_y + math.sin(fa) * 0.72 * ps, top_z - 0.08),
+                (1.45 * ps, 0.36 * ps, 0.07 * ps),
+                palm_leaf_mat,
+                rot=(0.0, 0.26, fa),
+            )
+            parent_to(frond, root)
+
+    # Blazing sunken molten caldera pool inside crater (kept snugly inside crater bowl)
+    crater_lava = _build_loft_part(
+        "LavaCrater",
+        [
+            (11.1, 0.0, 0.0, 1.55, 1.55, 12, None),
+            (12.15, 0.0, 0.0, 1.48, 1.48, 12, None),
+            (12.40, 0.0, 0.0, 0.85, 0.85, 12, None),
+        ],
+        lava_core_mat,
+        cap_bottom=False,
+    )
+    parent_to(crater_lava, root)
+
+    # 3 primary wide liquid lava rivers + 1 forked cove tributary (LavaStream_0..3)
+    for s_idx, sa in enumerate(stream_angles):
+        pts = []
+        steps = 18
+        for k in range(steps):
+            u = k / (steps - 1)
+            z = 12.25 * (1.0 - u) + (-0.52) * u
+            wiggle = math.sin(u * math.tau * 1.15 + s_idx * 1.8) * (0.16 * math.sin(u * math.pi))
+            ang = sa + wiggle
+            r = radius_profile(max(-0.5, z), ang) + 0.14 + 0.18 * u
+            half_w = 0.56 + 1.05 * (u ** 1.15)
+            thick = 0.28 - 0.08 * u
+            pts.append((math.cos(ang) * r, math.sin(ang) * r, z, half_w, thick))
+        stream = _make_lava_channel_mesh(f"LavaStream_{s_idx}", pts, lava_crust_mat, lava_edge_mat, lava_core_mat, segs=10)
+        parent_to(stream, root)
+
+        # Wide shoreline Lava Delta Pool where the river meets beach rock / sea level
+        last_x, last_y, _, _, _ = pts[-1]
+        delta = _make_lava_delta_pool(
+            f"LavaDelta_{s_idx}",
+            last_x * 1.03,
+            last_y * 1.03,
+            -0.22,
+            2.15,
+            1.75,
+            lava_crust_mat,
+            lava_edge_mat,
+            lava_core_mat,
+            seed=s_idx + 1,
+        )
+        parent_to(delta, root)
+
+    # Forked tributary lava vein splitting cleanly from main WSW stream down to cove pool
+    fork_pts = []
+    for k in range(12):
+        u = k / 11
+        z = 7.4 * (1.0 - u) + (-0.32) * u
+        u_main = (12.25 - 7.4) / (12.25 + 0.52)
+        main_wiggle = math.sin(u_main * math.tau * 1.15) * (0.16 * math.sin(u_main * math.pi))
+        base_sa = stream_angles[0] + main_wiggle
+        ang = base_sa * (1.0 - u) + math.radians(-105.0) * u
+        r = radius_profile(max(-0.3, z), ang) + 0.10 + 0.18 * u
+        half_w = 0.34 + 0.60 * u
+        fork_pts.append((math.cos(ang) * r, math.sin(ang) * r, z, half_w, 0.20))
+    fork_stream = _make_lava_channel_mesh("LavaStream_3", fork_pts, lava_crust_mat, lava_edge_mat, lava_core_mat, segs=10)
+    parent_to(fork_stream, root)
+
+    # Tall stylized glowing-ember -> ash-grey eruption cloud column above crater
+    smoke_puffs = [
+        (0.0, 0.0, 14.2, (1.28, 1.24, 1.08), smoke_ember_mat),
+        (0.42, -0.30, 15.6, (1.58, 1.48, 1.25), smoke_ember_mat),
+        (-0.32, 0.36, 17.1, (1.88, 1.76, 1.45), smoke_ash_mat),
+        (0.48, 0.20, 18.8, (2.22, 2.02, 1.62), smoke_ash_mat),
+        (0.12, -0.24, 20.6, (2.52, 2.28, 1.78), smoke_ash_mat),
+    ]
+    for idx, (sx, sy, sz, sscale, smat) in enumerate(smoke_puffs):
+        puff = _add_icosphere_part(f"CraterSmoke_{idx}", (sx, sy, sz), sscale, smat, subdivisions=2, jitter=0.06, seed=40 + idx)
+        parent_to(puff, root)
+
+    # Sea-entry steam billows around lava delta ocean mouths
+    for s_idx in range(len(stream_angles)):
+        sa = stream_angles[s_idx]
+        r_sea = radius_profile(-0.25, sa) + 1.05
+        cx, cy = math.cos(sa) * r_sea, math.sin(sa) * r_sea
+        for sub_idx, (dx, dy, dz, sc) in enumerate([
+            (0.0, 0.0, 0.42, 1.20),
+            (0.72, -0.58, 1.05, 1.42),
+            (-0.55, 0.65, 1.62, 1.10),
+        ]):
+            puff = _add_icosphere_part(
+                f"OceanSteam_{s_idx}_{sub_idx}",
+                (cx + dx, cy + dy, dz),
+                (sc, sc * 0.92, sc * 0.78),
+                steam_mat,
+                subdivisions=1,
+                jitter=0.07,
+                seed=70 + s_idx * 10 + sub_idx,
+            )
+            parent_to(puff, root)
+
+    export_asset("volcano_island")
+
+
+def _add_skull_flag_assembly(name_prefix, mast_x, mast_y, z_bot, height, width, flag_bg_mat, flag_skull_mat, wood_mat, root):
+    """Creates a tapered wooden mast pole with a wavy low-poly skull flag banner (two material slots for faction tinting)."""
+    pole = _build_loft_part(
+        f"{name_prefix}_Pole",
+        [
+            (z_bot, mast_x, mast_y, 0.055, 0.055, 6, None),
+            (z_bot + height, mast_x, mast_y, 0.032, 0.032, 6, None),
+        ],
+        wood_mat,
+    )
+    parent_to(pole, root)
+
+    # Billowing flag blowing backward (-Y in Blender = +Z in glTF)
+    bm = bmesh.new()
+    segs_y = 6
+    segs_z = 3
+    verts = []
+    fz_top = z_bot + height - 0.06
+    fz_bot = fz_top - width * 0.64
+    for iz in range(segs_z):
+        uz = iz / (segs_z - 1)
+        z = fz_bot * (1.0 - uz) + fz_top * uz
+        row = []
+        for iy in range(segs_y):
+            uy = iy / (segs_y - 1)
+            y = mast_y - uy * width
+            wave_x = math.sin(uy * math.pi * 1.45) * 0.14 * uy
+            taper_z = (1.0 - abs(uz - 0.5) * 0.18 * uy)
+            row.append(bm.verts.new((mast_x + wave_x, y, fz_bot + (z - fz_bot) * taper_z)))
+        verts.append(row)
+
+    for iz in range(segs_z - 1):
+        for iy in range(segs_y - 1):
+            bm.faces.new((verts[iz][iy], verts[iz][iy + 1], verts[iz + 1][iy + 1], verts[iz + 1][iy]))
+
+    flag_obj = _new_bmesh_obj(f"{name_prefix}_Banner", bm, mat=flag_bg_mat, flat=True)
+    parent_to(flag_obj, root)
+
+    # Stylized white skull & crossbones emblem on both faces of banner
+    cy = mast_y - width * 0.45
+    cz = (fz_top + fz_bot) * 0.5
+    cx = mast_x + 0.06
+    skull = _add_box_part(f"{name_prefix}_Skull", (cx, cy, cz + 0.03), (0.09, width * 0.24, width * 0.20), flag_skull_mat, bevel=0.015)
+    parent_to(skull, root)
+    jaw = _add_box_part(f"{name_prefix}_Jaw", (cx, cy, cz - 0.08 * width), (0.085, width * 0.14, width * 0.08), flag_skull_mat)
+    parent_to(jaw, root)
+    for rot_x in (0.68, -0.68):
+        bone = _add_box_part(
+            f"{name_prefix}_Bone_{rot_x:.1f}",
+            (cx, cy, cz - 0.04 * width),
+            (0.08, width * 0.38, width * 0.065),
+            flag_skull_mat,
+            rot=(rot_x, 0.0, 0.0),
+        )
+        parent_to(bone, root)
+
+
+def _add_ship_sail(name, mast_y, z_bot, z_top, width, bulge, sail_mat, spar_mat, root, skull_mat=None):
+    """Builds a curved billowing low-poly square sail with horizontal yardarm spar."""
+    bm = bmesh.new()
+    segs_x = 6
+    segs_z = 5
+    grid = []
+    for iz in range(segs_z):
+        uz = iz / (segs_z - 1)
+        z = z_bot * (1.0 - uz) + z_top * uz
+        row = []
+        for ix in range(segs_x):
+            ux = (ix / (segs_x - 1)) * 2.0 - 1.0
+            x = ux * (width * 0.5) * (1.0 - 0.08 * (1.0 - uz))
+            bell = math.sin(uz * math.pi) * math.cos(ux * math.pi * 0.45) * bulge
+            row.append(bm.verts.new((x, mast_y + 0.16 + bell, z)))
+        grid.append(row)
+
+    for iz in range(segs_z - 1):
+        for ix in range(segs_x - 1):
+            bm.faces.new((grid[iz][ix], grid[iz][ix + 1], grid[iz + 1][ix + 1], grid[iz + 1][ix]))
+
+    sail = _new_bmesh_obj(name, bm, mat=sail_mat, flat=True)
+    parent_to(sail, root)
+
+    for tag, sz in (("Top", z_top), ("Bot", z_bot)):
+        spar = _add_box_part(f"{name}_Spar_{tag}", (0.0, mast_y + 0.10, sz), (width * 1.12, 0.12, 0.12), spar_mat)
+        parent_to(spar, root)
+
+    if skull_mat is not None:
+        cz = (z_bot + z_top) * 0.52
+        cy = mast_y + 0.16 + bulge * 0.96
+        cr = width * 0.18
+        sk = _add_box_part(f"{name}_CrestSkull", (0.0, cy, cz + cr * 0.25), (cr * 1.15, 0.12, cr * 1.0), skull_mat, bevel=0.03)
+        parent_to(sk, root)
+        jw = _add_box_part(f"{name}_CrestJaw", (0.0, cy, cz - cr * 0.35), (cr * 0.70, 0.11, cr * 0.42), skull_mat)
+        parent_to(jw, root)
+        for ry in (0.65, -0.65):
+            bn = _add_box_part(f"{name}_CrestBone_{ry:.1f}", (0.0, cy - 0.02, cz - cr * 0.18), (cr * 1.85, 0.09, cr * 0.32), skull_mat, rot=(0.0, ry, 0.0))
+            parent_to(bn, root)
+
+
+def build_pirate_boat_small():
+    """Faction 1 Coastal Raiders landing rowboat with oars, cargo crates, barrels & skull flag (+Y bow)."""
+    clear_scene()
+    root = create_collection_root("PirateBoatSmallRoot")
+
+    hull_wood = make_material("BoatWoodHull", srgb_color(0.46, 0.27, 0.13), roughness=0.80)
+    trim_wood = make_material("BoatWoodDark", srgb_color(0.30, 0.17, 0.08), roughness=0.84)
+    deck_wood = make_material("BoatDeckLight", srgb_color(0.58, 0.38, 0.20), roughness=0.78)
+    iron_mat = make_material("BoatIron", srgb_color(0.24, 0.26, 0.30), roughness=0.45, metallic=0.82)
+    crate_mat = make_material("BoatCrate", srgb_color(0.68, 0.46, 0.22), roughness=0.78)
+    flag_bg = make_material("PirateFlagBg", srgb_color(0.82, 0.14, 0.14), roughness=0.72)
+    flag_skull = make_material("PirateFlagSkull", srgb_color(0.96, 0.96, 0.96), roughness=0.60)
+
+    # Multi-station boat hull (+Y forward bow, tapered stern, hollow deck recess)
+    hull = _build_loft_part(
+        "BoatHull",
+        [
+            (-0.32, 0.0, -0.10, 0.56, 1.55, 12, 0.28),
+            (0.08, 0.0, -0.05, 0.82, 2.05, 12, 0.22),
+            (0.56, 0.0, 0.0, 0.96, 2.35, 12, 0.18),
+        ],
+        hull_wood,
+    )
+    parent_to(hull, root)
+
+    # Inner deck floor plank plate + gunwale rim rail
+    deck = _add_box_part("BoatDeck", (0.0, -0.08, 0.22), (1.35, 3.25, 0.10), deck_wood)
+    parent_to(deck, root)
+    keel = _add_box_part("BoatKeel", (0.0, 0.10, -0.34), (0.16, 3.45, 0.16), trim_wood)
+    parent_to(keel, root)
+
+    for side in (-1, 1):
+        rail = _add_box_part(f"BoatGunwale_{side}", (side * 0.84, -0.05, 0.62), (0.14, 3.25, 0.14), trim_wood, rot=(0.0, 0.0, side * -0.08))
+        parent_to(rail, root)
+
+    # 3 wooden bench seats across beam
+    for idx, sy in enumerate((-1.05, 0.0, 1.05)):
+        w = 1.48 if idx == 1 else 1.24
+        seat = _add_box_part(f"BoatSeat_{idx}", (0.0, sy, 0.42), (w, 0.30, 0.09), trim_wood)
+        parent_to(seat, root)
+
+    # Paired wooden oars resting on starboard & port oarlocks
+    for side in (-1, 1):
+        for idx, oy in enumerate((-0.45, 0.55)):
+            shaft = _add_box_part(
+                f"BoatOar_{side}_{idx}",
+                (side * 1.15, oy - 0.12, 0.32),
+                (1.25, 0.07, 0.07),
+                deck_wood,
+                rot=(0.0, side * 0.34, side * -0.22),
+            )
+            parent_to(shaft, root)
+            blade = _add_box_part(
+                f"BoatPaddle_{side}_{idx}",
+                (side * 1.72, oy - 0.22, 0.08),
+                (0.46, 0.20, 0.04),
+                crate_mat,
+                rot=(0.0, side * 0.34, side * -0.22),
+            )
+            parent_to(blade, root)
+
+    # Cargo crate + banded barrel aft
+    crate = _add_box_part("BoatCrate", (-0.28, -1.42, 0.50), (0.56, 0.56, 0.52), crate_mat)
+    parent_to(crate, root)
+    barrel = _build_loft_part(
+        "BoatBarrel",
+        [
+            (0.24, 0.32, -1.45, 0.22, 0.22, 8, None),
+            (0.52, 0.32, -1.45, 0.26, 0.26, 8, None),
+            (0.80, 0.32, -1.45, 0.22, 0.22, 8, None),
+        ],
+        trim_wood,
+    )
+    parent_to(barrel, root)
+    hoop = _add_box_part("BoatBarrelHoop", (0.32, -1.45, 0.52), (0.54, 0.54, 0.08), iron_mat)
+    parent_to(hoop, root)
+
+    # Stern faction skull flag
+    _add_skull_flag_assembly("BoatFlag", 0.0, -1.95, 0.45, 2.35, 1.15, flag_bg, flag_skull, trim_wood, root)
+
+    export_asset("pirate_boat_small")
+
+
+def build_pirate_ship_medium():
+    """Faction 2 Black Tide Pirates two-masted brigantine sailing ship with cannons & faction sails."""
+    clear_scene()
+    root = create_collection_root("PirateShipMediumRoot")
+
+    hull_wood = make_material("ShipMedWood", srgb_color(0.42, 0.24, 0.12), roughness=0.80)
+    trim_wood = make_material("ShipMedTrim", srgb_color(0.25, 0.15, 0.08), roughness=0.84)
+    deck_wood = make_material("ShipMedDeck", srgb_color(0.60, 0.42, 0.22), roughness=0.76)
+    sail_main = make_material("PirateSailPrimary", srgb_color(0.14, 0.19, 0.30), roughness=0.78)
+    sail_trim = make_material("PirateSailSecondary", srgb_color(0.92, 0.89, 0.80), roughness=0.80)
+    iron_mat = make_material("ShipMedIron", srgb_color(0.22, 0.24, 0.28), roughness=0.42, metallic=0.84)
+    gold_mat = make_material("ShipMedBrass", srgb_color(0.86, 0.66, 0.18), roughness=0.30, metallic=0.85)
+    flag_bg = make_material("PirateFlagBg", srgb_color(0.12, 0.22, 0.44), roughness=0.72)
+    flag_skull = make_material("PirateFlagSkull", srgb_color(0.96, 0.96, 0.96), roughness=0.60)
+
+    # Swept 10.6m ship hull
+    hull = _build_loft_part(
+        "ShipMedHull",
+        [
+            (-0.65, 0.0, -0.20, 1.15, 3.85, 14, 0.28),
+            (0.35, 0.0, -0.10, 1.72, 4.95, 14, 0.22),
+            (1.45, 0.0, 0.0, 1.92, 5.45, 14, 0.18),
+        ],
+        hull_wood,
+    )
+    parent_to(hull, root)
+
+    deck = _add_box_part("ShipMedDeck", (0.0, -0.15, 1.25), (3.15, 8.60, 0.20), deck_wood)
+    parent_to(deck, root)
+    aft_deck = _add_box_part("ShipMedQuarterdeck", (0.0, -3.55, 1.88), (2.95, 2.75, 1.10), hull_wood)
+    parent_to(aft_deck, root)
+    aft_trim = _add_box_part("ShipMedAftTrim", (0.0, -3.55, 2.50), (3.08, 2.82, 0.16), trim_wood)
+    parent_to(aft_trim, root)
+
+    # Bowsprit spar jutting cleanly forward (+Y)
+    bowsprit = _add_box_part("ShipMedBowsprit", (0.0, 5.85, 2.05), (0.20, 3.20, 0.20), trim_wood, rot=(0.24, 0.0, 0.0))
+    parent_to(bowsprit, root)
+
+    # Side bulwark rails + 2 broadside cannons per side
+    for side in (-1, 1):
+        rail = _add_box_part(f"ShipMedRail_{side}", (side * 1.72, 0.0, 1.70), (0.18, 8.40, 0.45), trim_wood)
+        parent_to(rail, root)
+        for c_idx, cy in enumerate((-0.85, 1.35)):
+            cannon = _add_box_part(
+                f"ShipMedCannon_{side}_{c_idx}",
+                (side * 1.78, cy, 1.48),
+                (0.92, 0.26, 0.26),
+                iron_mat,
+                rot=(0.0, side * -0.06, 0.0),
+            )
+            parent_to(cannon, root)
+
+    # Foremast + Taller Mainmast with billowing sails
+    fore_mast = _build_loft_part("ShipMedForeMast", [(1.25, 0.0, 2.15, 0.16, 0.16, 8, None), (6.5, 0.0, 2.15, 0.10, 0.10, 8, None)], trim_wood)
+    parent_to(fore_mast, root)
+    _add_ship_sail("SailFore", 2.15, 2.35, 5.35, 3.15, 0.55, sail_trim, trim_wood, root)
+
+    main_mast = _build_loft_part("ShipMedMainMast", [(1.25, 0.0, -0.55, 0.20, 0.20, 8, None), (8.4, 0.0, -0.55, 0.11, 0.11, 8, None)], trim_wood)
+    parent_to(main_mast, root)
+    _add_ship_sail("SailMain", -0.55, 2.45, 6.45, 4.15, 0.72, sail_main, trim_wood, root, skull_mat=flag_skull)
+
+    # Helm wheel + masthead Pirate Flag
+    helm = _add_box_part("ShipMedHelm", (0.0, -2.55, 2.75), (0.68, 0.12, 0.68), gold_mat)
+    parent_to(helm, root)
+    _add_skull_flag_assembly("ShipMedFlag", 0.0, -0.55, 7.2, 2.2, 1.65, flag_bg, flag_skull, trim_wood, root)
+
+    export_asset("pirate_ship_medium")
+
+
+def build_pirate_warship_large():
+    """Faction 3 Blood Skull & Faction 4 Legendary 3-masted pirate galleon matching reference screenshot."""
+    clear_scene()
+    root = create_collection_root("PirateWarshipLargeRoot")
+
+    hull_wood = make_material("GalleonWoodMain", srgb_color(0.45, 0.25, 0.12), roughness=0.78)
+    hull_dark = make_material("GalleonWoodDark", srgb_color(0.24, 0.14, 0.08), roughness=0.84)
+    deck_wood = make_material("GalleonDeckPlank", srgb_color(0.62, 0.43, 0.22), roughness=0.76)
+    gold_trim = make_material("GalleonGoldTrim", srgb_color(0.88, 0.68, 0.20), roughness=0.28, metallic=0.86)
+    cabin_glow = make_material(
+        "GalleonWindowGlow",
+        srgb_color(1.0, 0.80, 0.28),
+        roughness=0.20,
+        emission=srgb_color(1.0, 0.72, 0.18),
+        emission_strength=1.4,
+    )
+    sail_black = make_material("PirateSailPrimary", srgb_color(0.11, 0.12, 0.16), roughness=0.76)
+    sail_white = make_material("PirateSailSecondary", srgb_color(0.94, 0.91, 0.82), roughness=0.78)
+    iron_mat = make_material("GalleonCannonIron", srgb_color(0.20, 0.22, 0.26), roughness=0.38, metallic=0.86)
+    flag_bg = make_material("PirateFlagBg", srgb_color(0.76, 0.10, 0.12), roughness=0.70)
+    flag_skull = make_material("PirateFlagSkull", srgb_color(0.97, 0.97, 0.97), roughness=0.58)
+
+    # 16.0m Towering Galleon Hull
+    hull = _build_loft_part(
+        "GalleonHull",
+        [
+            (-0.95, 0.0, -0.25, 1.55, 5.45, 14, 0.28),
+            (0.45, 0.0, -0.10, 2.38, 7.15, 14, 0.22),
+            (2.15, 0.0, 0.0, 2.65, 8.05, 14, 0.18),
+        ],
+        hull_wood,
+    )
+    parent_to(hull, root)
+
+    # Main deck + High Aft Stern Castle + Raised Bow Forecastle
+    main_deck = _add_box_part("GalleonMainDeck", (0.0, -0.20, 1.92), (4.45, 12.6, 0.24), deck_wood)
+    parent_to(main_deck, root)
+
+    stern_castle = _add_box_part("GalleonSternCastle", (0.0, -5.25, 2.95), (4.15, 3.85, 2.05), hull_wood)
+    parent_to(stern_castle, root)
+    stern_roof = _add_box_part("GalleonSternTrim", (0.0, -5.25, 4.05), (4.35, 4.00, 0.20), gold_trim)
+    parent_to(stern_roof, root)
+    for wx in (-1.15, 0.0, 1.15):
+        win = _add_box_part(f"GalleonCabinWin_{wx:.1f}", (wx, -7.20, 3.05), (0.62, 0.12, 0.72), cabin_glow)
+        parent_to(win, root)
+
+    forecastle = _add_box_part("GalleonForecastle", (0.0, 5.15, 2.48), (3.15, 2.75, 1.05), hull_dark)
+    parent_to(forecastle, root)
+    bowsprit = _add_box_part("GalleonBowsprit", (0.0, 8.25, 3.15), (0.28, 4.85, 0.28), hull_dark, rot=(0.24, 0.0, 0.0))
+    parent_to(bowsprit, root)
+
+    # Triangular White Fore-Jib Sail on Bowsprit
+    bm_jib = bmesh.new()
+    v0 = bm_jib.verts.new((0.0, 4.05, 6.9))
+    v1 = bm_jib.verts.new((0.0, 4.05, 3.4))
+    v2 = bm_jib.verts.new((0.28, 8.65, 3.3))
+    bm_jib.faces.new((v0, v1, v2))
+    jib_obj = _new_bmesh_obj("SailBowJib", bm_jib, mat=sail_black, flat=True)
+    parent_to(jib_obj, root)
+
+    # Bulwark timber rails + external hull ribs + 4 broadside cannons per side
+    for side in (-1, 1):
+        rail = _add_box_part(f"GalleonRail_{side}", (side * 2.48, -0.1, 2.42), (0.24, 12.2, 0.65), hull_dark)
+        parent_to(rail, root)
+        stripe = _add_box_part(f"GalleonStripe_{side}", (side * 2.62, -0.2, 1.98), (0.12, 13.8, 0.22), gold_trim)
+        parent_to(stripe, root)
+        for r_idx, ry in enumerate((-3.2, -1.1, 1.0, 3.1)):
+            rib = _add_box_part(f"GalleonRib_{side}_{r_idx}", (side * 2.50, ry, 1.15), (0.16, 0.28, 1.85), hull_dark)
+            parent_to(rib, root)
+            cannon = _add_box_part(
+                f"CannonPort_{'L' if side < 0 else 'R'}_{r_idx}",
+                (side * 2.55, ry + 0.55, 1.55),
+                (1.15, 0.34, 0.34),
+                iron_mat,
+                rot=(0.0, side * -0.05, 0.0),
+            )
+            parent_to(cannon, root)
+
+    # 3 Masts: Fore (y=3.6), Tall Main with Crow's Nest (y=-0.3), Mizzen (y=-4.4)
+    fore_m = _build_loft_part("GalleonForeMast", [(1.9, 0.0, 3.6, 0.22, 0.22, 8, None), (9.6, 0.0, 3.6, 0.13, 0.13, 8, None)], hull_dark)
+    parent_to(fore_m, root)
+    _add_ship_sail("SailGalleonFore", 3.6, 3.65, 7.65, 4.4, 0.72, sail_black, hull_dark, root)
+
+    main_m = _build_loft_part("GalleonMainMast", [(1.9, 0.0, -0.3, 0.28, 0.28, 8, None), (12.4, 0.0, -0.3, 0.14, 0.14, 8, None)], hull_dark)
+    parent_to(main_m, root)
+    nest = _build_loft_part("GalleonCrowsNest", [(9.1, 0.0, -0.3, 0.58, 0.58, 8, None), (9.65, 0.0, -0.3, 0.72, 0.72, 8, None)], hull_dark)
+    parent_to(nest, root)
+    _add_ship_sail("SailGalleonMainLower", -0.3, 3.25, 8.45, 6.2, 1.05, sail_black, hull_dark, root, skull_mat=flag_skull)
+    _add_ship_sail("SailGalleonMainTop", -0.3, 9.75, 11.65, 3.4, 0.48, sail_white, hull_dark, root)
+
+    mizzen_m = _build_loft_part("GalleonMizzenMast", [(3.8, 0.0, -4.4, 0.20, 0.20, 8, None), (9.8, 0.0, -4.4, 0.12, 0.12, 8, None)], hull_dark)
+    parent_to(mizzen_m, root)
+    _add_ship_sail("SailGalleonMizzen", -4.4, 4.65, 8.25, 3.6, 0.55, sail_black, hull_dark, root)
+
+    # Towering Mainmast Skull Pennant + Stern Faction Flag
+    _add_skull_flag_assembly("GalleonPeakFlag", 0.0, -0.3, 11.2, 2.6, 2.2, flag_bg, flag_skull, hull_dark, root)
+    _add_skull_flag_assembly("GalleonSternFlag", 0.0, -6.9, 4.0, 2.8, 1.65, flag_bg, flag_skull, hull_dark, root)
+
+    export_asset("pirate_warship_large")
+
+
+def build_cutlass():
+    """Curved steel pirate saber with brass basket guard oriented +Y/+Z for HandSocket_R."""
+    clear_scene()
+    root = create_collection_root("CutlassRoot")
+
+    grip_mat = make_material("CutlassLeather", srgb_color(0.24, 0.13, 0.08), roughness=0.72)
+    brass_mat = make_material("CutlassBrass", srgb_color(0.88, 0.68, 0.22), roughness=0.26, metallic=0.88)
+    blade_mat = make_material("CutlassSteel", srgb_color(0.76, 0.80, 0.86), roughness=0.22, metallic=0.92)
+    spine_mat = make_material("CutlassSpine", srgb_color(0.36, 0.40, 0.46), roughness=0.36, metallic=0.84)
+
+    # Leather grip at origin (HandSocket_R) + brass pommel + curved D-guard
+    grip = _build_loft_part(
+        "CutlassGrip",
+        [
+            (-0.08, 0.0, 0.0, 0.018, 0.022, 8, None),
+            (0.08, 0.0, 0.0, 0.017, 0.021, 8, None),
+        ],
+        grip_mat,
+    )
+    parent_to(grip, root)
+    pommel = _add_box_part("CutlassPommel", (0.0, 0.0, -0.095), (0.044, 0.048, 0.036), brass_mat, bevel=0.008)
+    parent_to(pommel, root)
+    guard_plate = _add_box_part("CutlassGuard", (0.0, 0.0, 0.095), (0.075, 0.095, 0.022), brass_mat, bevel=0.004)
+    parent_to(guard_plate, root)
+    knuckle_bow = _add_box_part("CutlassBow", (0.0, -0.052, 0.0), (0.018, 0.018, 0.18), brass_mat)
+    parent_to(knuckle_bow, root)
+
+    # Curved scimitar blade extending +Z/+Y from hilt
+    blade_dir = Vector((0.0, 0.30, 0.95)).normalized()
+    blade_fwd = Vector((0.0, 0.95, -0.30)).normalized()
+    pts = [
+        (blade_dir * 0.10 + blade_fwd * 0.0, 0.010, 0.046),
+        (blade_dir * 0.28 + blade_fwd * 0.018, 0.009, 0.052),
+        (blade_dir * 0.48 + blade_fwd * 0.055, 0.008, 0.058),
+        (blade_dir * 0.66 + blade_fwd * 0.115, 0.006, 0.044),
+        (blade_dir * 0.78 + blade_fwd * 0.165, 0.003, 0.014),
+    ]
+    _add_loft_along_axis(
+        "CutlassBlade",
+        [(p, rx, rz, blade_dir, blade_fwd) for p, rx, rz in pts],
+        blade_mat,
+        parent_obj=root,
+    )
+    spine = _add_box_part("CutlassSpineRib", (0.0, 0.16, 0.38), (0.014, 0.018, 0.45), spine_mat, rot=(-0.32, 0.0, 0.0))
+    parent_to(spine, root)
+
+    export_asset("cutlass")
+
+
+def build_pirate():
+    """Animated rigged 11-bone Pirate Raider (+Y forward -> -Z in glTF) with tintable faction bandana/vest & HandSocket_R."""
+    clear_scene()
+    bpy.context.scene.render.fps = 30
+
+    skin_mat = make_material("PirateSkin", srgb_color(0.84, 0.59, 0.41), roughness=0.60)
+    beard_mat = make_material("PirateBeard", srgb_color(0.20, 0.12, 0.08), roughness=0.80)
+    shirt_mat = make_material("PirateShirt", srgb_color(0.92, 0.89, 0.82), roughness=0.72)
+    vest_mat = make_material("PirateFactionCloth", srgb_color(0.78, 0.16, 0.16), roughness=0.74)
+    sash_mat = make_material("PirateSash", srgb_color(0.68, 0.14, 0.18), roughness=0.72)
+    pants_mat = make_material("PiratePants", srgb_color(0.20, 0.22, 0.28), roughness=0.82)
+    boot_mat = make_material("PirateBoots", srgb_color(0.24, 0.15, 0.09), roughness=0.62)
+    gold_mat = make_material("PirateGold", srgb_color(0.92, 0.72, 0.20), roughness=0.26, metallic=0.88)
+    hat_mat = make_material("PirateTricorneHat", srgb_color(0.14, 0.14, 0.17), roughness=0.74)
+    eye_mat = make_material("PirateEye", srgb_color(0.12, 0.10, 0.10), roughness=0.25)
+
+    bpy.ops.object.armature_add(enter_editmode=True, location=(0.0, 0.0, 0.0))
+    arm = bpy.context.active_object
+    arm.name = "PirateRig"
+    edit_bones = arm.data.edit_bones
+    edit_bones.remove(edit_bones[0])
+
+    def add_bone(b_name, head, tail, parent=None, align_z=(0.0, 1.0, 0.0)):
+        bone = edit_bones.new(b_name)
+        bone.head = Vector(head)
+        bone.tail = Vector(tail)
+        bone.align_roll(Vector(align_z))
+        if parent:
+            bone.parent = parent
+        return bone
+
+    b_pelvis = add_bone("Pelvis", (0.0, 0.0, 0.82), (0.0, 0.0, 0.94), align_z=(0.0, -1.0, 0.0))
+    b_torso = add_bone("Torso", (0.0, 0.0, 0.94), (0.0, 0.0, 1.40), b_pelvis, align_z=(0.0, -1.0, 0.0))
+    add_bone("Head", (0.0, 0.0, 1.40), (0.0, 0.0, 1.76), b_torso, align_z=(0.0, -1.0, 0.0))
+
+    b_arm_l = add_bone("Arm_L", (-0.23, 0.0, 1.34), (-0.29, 0.0, 1.08), b_torso, align_z=(0.0, 1.0, 0.0))
+    add_bone("Forearm_L", (-0.29, 0.0, 1.08), (-0.33, 0.03, 0.78), b_arm_l, align_z=(0.0, 1.0, 0.0))
+
+    b_arm_r = add_bone("Arm_R", (0.23, 0.0, 1.34), (0.29, 0.0, 1.08), b_torso, align_z=(0.0, 1.0, 0.0))
+    add_bone("Forearm_R", (0.29, 0.0, 1.08), (0.33, 0.03, 0.78), b_arm_r, align_z=(0.0, 1.0, 0.0))
+
+    b_leg_l = add_bone("Leg_L", (-0.11, 0.0, 0.84), (-0.12, 0.0, 0.44), b_pelvis, align_z=(0.0, 1.0, 0.0))
+    add_bone("Shin_L", (-0.12, 0.0, 0.44), (-0.12, 0.0, 0.04), b_leg_l, align_z=(0.0, 1.0, 0.0))
+
+    b_leg_r = add_bone("Leg_R", (0.11, 0.0, 0.84), (0.12, 0.0, 0.44), b_pelvis, align_z=(0.0, 1.0, 0.0))
+    add_bone("Shin_R", (0.12, 0.0, 0.44), (0.12, 0.0, 0.04), b_leg_r, align_z=(0.0, 1.0, 0.0))
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # Pelvis + Pirate Waist Sash + Gold Buckle
+    pelvis_m = _build_loft_part(
+        "PPelvisMesh",
+        [(0.76, 0.0, 0.0, 0.18, 0.115, 10, 1.0), (0.92, 0.0, 0.0, 0.175, 0.112, 10, 1.0)],
+        pants_mat,
+    )
+    _attach_to_bone(pelvis_m, arm, "Pelvis")
+    sash_m = _build_loft_part(
+        "PSashBelt",
+        [(0.86, 0.0, 0.004, 0.188, 0.124, 10, 1.0), (0.95, 0.0, 0.004, 0.188, 0.124, 10, 1.0)],
+        sash_mat,
+    )
+    _attach_to_bone(sash_m, arm, "Pelvis")
+    buckle = _add_box_part("PBeltBuckle", (0.0, 0.128, 0.905), (0.072, 0.025, 0.072), gold_mat, bevel=0.005)
+    _attach_to_bone(buckle, arm, "Pelvis")
+
+    # Torso Shirt + Open Pirate Vest Panels
+    torso_m = _build_loft_part(
+        "PTorsoShirt",
+        [
+            (0.92, 0.0, 0.0, 0.168, 0.108, 10, 1.0),
+            (1.16, 0.0, 0.006, 0.212, 0.132, 10, 0.96),
+            (1.36, 0.0, 0.004, 0.228, 0.135, 10, 0.95),
+            (1.42, 0.0, 0.0, 0.092, 0.084, 10, 1.0),
+        ],
+        shirt_mat,
+    )
+    _attach_to_bone(torso_m, arm, "Torso")
+    for side in (-1, 1):
+        vest = _add_box_part(
+            f"PirateVest_{side}",
+            (side * 0.125, 0.015, 1.15),
+            (0.145, 0.245, 0.39),
+            vest_mat,
+            rot=(0.0, side * -0.05, 0.0),
+            bevel=0.006,
+        )
+        _attach_to_bone(vest, arm, "Torso")
+    vest_back = _add_box_part("PirateVestBack", (0.0, -0.095, 1.15), (0.34, 0.08, 0.39), vest_mat, bevel=0.006)
+    _attach_to_bone(vest_back, arm, "Torso")
+
+    # Arms + Rolled Linen Sleeves + Forearms + HandSocket_R
+    for side_label, side in (("L", -1), ("R", 1)):
+        sleeve = _build_loft_part(
+            f"PSleeve_{side_label}",
+            [(1.08, side * 0.27, 0.0, 0.072, 0.072, 8, 1.0), (1.34, side * 0.23, 0.0, 0.078, 0.078, 8, 1.0)],
+            shirt_mat,
+        )
+        _attach_to_bone(sleeve, arm, f"Arm_{side_label}")
+        forearm = _build_loft_part(
+            f"PForearm_{side_label}",
+            [(0.84, side * 0.32, 0.024, 0.048, 0.048, 8, 1.0), (1.09, side * 0.275, 0.0, 0.060, 0.060, 8, 1.0)],
+            skin_mat,
+        )
+        _attach_to_bone(forearm, arm, f"Forearm_{side_label}")
+        hand = _add_box_part(f"PHand_{side_label}", (side * 0.328, 0.032, 0.80), (0.054, 0.078, 0.092), skin_mat, bevel=0.008)
+        _attach_to_bone(hand, arm, f"Forearm_{side_label}")
+
+    hand_socket_r = bpy.data.objects.new("HandSocket_R", None)
+    bpy.context.scene.collection.objects.link(hand_socket_r)
+    hand_socket_r.location = (0.324, 0.042, 0.808)
+    hand_socket_r.rotation_euler = (-math.pi / 2, 0.0, 0.0)
+    _attach_to_bone(hand_socket_r, arm, "Forearm_R")
+
+    # Trousers + Folded Cuff Pirate Boots
+    for side_label, side in (("L", -1), ("R", 1)):
+        thigh = _build_loft_part(
+            f"PThigh_{side_label}",
+            [(0.44, side * 0.114, 0.0, 0.082, 0.086, 8, 1.0), (0.84, side * 0.105, 0.0, 0.092, 0.096, 8, 1.0)],
+            pants_mat,
+        )
+        _attach_to_bone(thigh, arm, f"Leg_{side_label}")
+        shin = _build_loft_part(
+            f"PShin_{side_label}",
+            [(0.12, side * 0.118, 0.0, 0.072, 0.076, 8, 1.0), (0.44, side * 0.114, 0.0, 0.084, 0.088, 8, 1.0)],
+            boot_mat,
+        )
+        _attach_to_bone(shin, arm, f"Shin_{side_label}")
+        boot_cuff = _build_loft_part(
+            f"PBootCuff_{side_label}",
+            [(0.40, side * 0.114, 0.0, 0.092, 0.096, 8, 1.0), (0.47, side * 0.114, 0.0, 0.098, 0.102, 8, 1.0)],
+            boot_mat,
+        )
+        _attach_to_bone(boot_cuff, arm, f"Shin_{side_label}")
+        foot = _add_box_part(f"PFoot_{side_label}", (side * 0.118, 0.045, 0.07), (0.12, 0.23, 0.14), boot_mat, bevel=0.012)
+        _attach_to_bone(foot, arm, f"Shin_{side_label}")
+
+    # Head, Stern Beard, Eyes, Faction Bandana + Removable Captain Hat
+    head_m = _build_loft_part(
+        "PHeadMesh",
+        [
+            (1.40, 0.0, 0.01, 0.088, 0.096, 10, 1.0),
+            (1.52, 0.0, 0.01, 0.128, 0.136, 10, 0.94),
+            (1.66, 0.0, 0.0, 0.122, 0.130, 10, 0.98),
+            (1.74, 0.0, 0.0, 0.086, 0.092, 10, 1.0),
+        ],
+        skin_mat,
+    )
+    _attach_to_bone(head_m, arm, "Head")
+    beard = _add_box_part("PBeard", (0.0, 0.085, 1.445), (0.145, 0.105, 0.115), beard_mat, bevel=0.012)
+    _attach_to_bone(beard, arm, "Head")
+    for side in (-1, 1):
+        eye = _add_box_part(f"PEye_{side}", (side * 0.048, 0.128, 1.565), (0.028, 0.020, 0.028), eye_mat)
+        _attach_to_bone(eye, arm, "Head")
+
+    bandana = _build_loft_part(
+        "PirateBandana",
+        [
+            (1.61, 0.0, 0.0, 0.136, 0.142, 10, 1.0),
+            (1.72, 0.0, -0.01, 0.122, 0.132, 10, 1.0),
+            (1.77, 0.0, -0.02, 0.074, 0.086, 10, 1.0),
+        ],
+        vest_mat,
+    )
+    _attach_to_bone(bandana, arm, "Head")
+    knot = _add_box_part("PirateBandanaTail", (-0.05, -0.145, 1.63), (0.07, 0.12, 0.05), vest_mat, rot=(-0.45, 0.25, 0.2))
+    _attach_to_bone(knot, arm, "Head")
+
+    # Captain Tricorne Hat (visible only on Captain role via Three.js)
+    hat_brim = _build_loft_part(
+        "CaptainHatBrim",
+        [(1.68, 0.0, 0.01, 0.23, 0.21, 6, 0.8), (1.75, 0.0, 0.01, 0.25, 0.23, 6, 0.8)],
+        hat_mat,
+    )
+    _attach_to_bone(hat_brim, arm, "Head")
+    hat_crown = _build_loft_part(
+        "CaptainHatCrown",
+        [(1.74, 0.0, 0.0, 0.14, 0.14, 8, 1.0), (1.90, 0.0, 0.0, 0.11, 0.11, 8, 1.0)],
+        hat_mat,
+    )
+    _attach_to_bone(hat_crown, arm, "Head")
+    hat_trim = _add_box_part("CaptainHatEmblem", (0.0, 0.215, 1.75), (0.09, 0.025, 0.09), gold_mat)
+    _attach_to_bone(hat_trim, arm, "Head")
+
+    # Animations matching Pirate/Zombie expectations
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="POSE")
+    arm.animation_data_create()
+
+    _author_action(arm, "Idle", [
+        (1, {"Torso": {"rot": (-0.04, 0.0, 0.03)}, "Arm_R": {"rot": (0.35, 0.0, -0.10)}, "Forearm_R": {"rot": (0.55, 0.0, 0.0)}}),
+        (24, {"Torso": {"rot": (-0.08, 0.0, -0.03)}, "Arm_R": {"rot": (0.45, 0.0, -0.14)}, "Forearm_R": {"rot": (0.65, 0.0, 0.0)}}),
+        (48, {"Torso": {"rot": (-0.04, 0.0, 0.03)}, "Arm_R": {"rot": (0.35, 0.0, -0.10)}, "Forearm_R": {"rot": (0.55, 0.0, 0.0)}}),
+    ])
+
+    _author_action(arm, "Walk", [
+        (1, {"Pelvis": {"loc": (0.0, -0.02, 0.0)}, "Torso": {"rot": (-0.12, 0.0, 0.08)}, "Leg_L": {"rot": (0.56, 0.0, 0.0)}, "Shin_L": {"rot": (-0.18, 0.0, 0.0)}, "Leg_R": {"rot": (-0.52, 0.0, 0.0)}, "Shin_R": {"rot": (-0.36, 0.0, 0.0)}, "Arm_L": {"rot": (-0.42, 0.0, 0.12)}, "Arm_R": {"rot": (0.72, 0.0, -0.14)}, "Forearm_R": {"rot": (0.62, 0.0, 0.0)}}),
+        (13, {"Pelvis": {"loc": (0.0, 0.04, 0.0)}, "Torso": {"rot": (-0.14, 0.0, -0.08)}, "Leg_L": {"rot": (-0.52, 0.0, 0.0)}, "Shin_L": {"rot": (-0.36, 0.0, 0.0)}, "Leg_R": {"rot": (0.56, 0.0, 0.0)}, "Shin_R": {"rot": (-0.18, 0.0, 0.0)}, "Arm_L": {"rot": (0.48, 0.0, 0.12)}, "Arm_R": {"rot": (0.38, 0.0, -0.14)}, "Forearm_R": {"rot": (0.78, 0.0, 0.0)}}),
+        (25, {"Pelvis": {"loc": (0.0, -0.02, 0.0)}, "Torso": {"rot": (-0.12, 0.0, 0.08)}, "Leg_L": {"rot": (0.56, 0.0, 0.0)}, "Shin_L": {"rot": (-0.18, 0.0, 0.0)}, "Leg_R": {"rot": (-0.52, 0.0, 0.0)}, "Shin_R": {"rot": (-0.36, 0.0, 0.0)}, "Arm_L": {"rot": (-0.42, 0.0, 0.12)}, "Arm_R": {"rot": (0.72, 0.0, -0.14)}, "Forearm_R": {"rot": (0.62, 0.0, 0.0)}}),
+    ])
+
+    _author_action(arm, "Attack", [
+        (1, {"Torso": {"rot": (0.14, 0.0, -0.22)}, "Arm_R": {"rot": (2.15, 0.0, -0.15)}, "Forearm_R": {"rot": (0.35, 0.0, 0.0)}}),
+        (7, {"Torso": {"rot": (-0.34, 0.0, 0.28)}, "Arm_R": {"rot": (0.45, 0.0, 0.25)}, "Forearm_R": {"rot": (0.25, 0.0, 0.0)}}),
+        (14, {"Torso": {"rot": (-0.08, 0.0, 0.0)}, "Arm_R": {"rot": (0.72, 0.0, -0.10)}, "Forearm_R": {"rot": (0.65, 0.0, 0.0)}}),
+    ])
+
+    _author_action(arm, "Celebrate", [
+        (1, {"Arm_L": {"rot": (2.3, 0.0, 0.2)}, "Arm_R": {"rot": (2.4, 0.0, -0.2)}}),
+        (10, {"Pelvis": {"loc": (0.0, 0.14, 0.0)}, "Arm_L": {"rot": (2.5, 0.0, 0.3)}, "Arm_R": {"rot": (2.6, 0.0, -0.3)}}),
+        (20, {"Pelvis": {"loc": (0.0, 0.0, 0.0)}, "Arm_L": {"rot": (2.3, 0.0, 0.2)}, "Arm_R": {"rot": (2.4, 0.0, -0.2)}}),
+    ])
+
+    _author_action(arm, "Death", [
+        (1, {"Pelvis": {"loc": (0.0, 0.0, 0.0), "rot": (0.0, 0.0, 0.0)}}),
+        (10, {"Pelvis": {"loc": (0.0, -0.24, -0.22), "rot": (0.80, 0.0, 0.10)}, "Arm_L": {"rot": (0.3, 0.0, 0.5)}, "Arm_R": {"rot": (0.3, 0.0, -0.5)}}),
+        (20, {"Pelvis": {"loc": (0.0, -0.58, -0.45), "rot": (1.52, 0.0, 0.14)}, "Arm_L": {"rot": (-0.2, 0.0, 0.65)}, "Arm_R": {"rot": (-0.2, 0.0, -0.65)}}),
+    ])
+
+    _reset_pose(arm)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    export_asset("pirate")
+
+
+def build_wooden_dock():
+    """Coastal timber pier dock extending over water (+Y) with pilings, crates, barrels & fire braziers."""
+    clear_scene()
+    root = create_collection_root("WoodenDockRoot")
+
+    wood_plank = make_material("DockPlank", srgb_color(0.58, 0.39, 0.21), roughness=0.82)
+    wood_post = make_material("DockPostDark", srgb_color(0.36, 0.22, 0.12), roughness=0.86)
+    crate_mat = make_material("DockCrate", srgb_color(0.70, 0.48, 0.24), roughness=0.78)
+    iron_mat = make_material("DockIron", srgb_color(0.24, 0.26, 0.30), roughness=0.45, metallic=0.82)
+    fire_mat = make_material(
+        "DockFireGlow",
+        srgb_color(1.0, 0.62, 0.10),
+        roughness=0.2,
+        emission=srgb_color(1.0, 0.45, 0.04),
+        emission_strength=3.6,
+    )
+
+    # Underwater support pilings & crossbeams (deck height sits safely at z=+0.55 above ocean)
+    for py in (-4.2, -1.4, 1.4, 4.2):
+        for px in (-1.45, 1.45):
+            post_h = 2.6 if py in (-4.2, 4.2) else 2.2
+            post = _build_loft_part(
+                f"DockPost_{px:.1f}_{py:.1f}",
+                [(-1.85, px, py, 0.17, 0.17, 8, None), (post_h - 1.0, px, py, 0.15, 0.15, 8, None)],
+                wood_post,
+            )
+            parent_to(post, root)
+        cross = _add_box_part(f"DockBeam_{py:.1f}", (0.0, py, 0.42), (3.25, 0.24, 0.22), wood_post)
+        parent_to(cross, root)
+
+    # Side stringers & individual weathered deck planks
+    for px in (-1.15, 0.0, 1.15):
+        strg = _add_box_part(f"DockStringer_{px:.1f}", (px, 0.0, 0.48), (0.20, 9.6, 0.16), wood_post)
+        parent_to(strg, root)
+    for i in range(18):
+        py = -4.6 + i * 0.54
+        plank = _add_box_part(f"DockPlank_{i}", (0.0, py, 0.60), (3.35, 0.46, 0.10), wood_plank)
+        parent_to(plank, root)
+
+    # Shore approach ramp step + end T-head apron
+    ramp = _add_box_part("DockShoreRamp", (0.0, -5.25, 0.36), (3.15, 1.45, 0.14), wood_plank, rot=(-0.22, 0.0, 0.0))
+    parent_to(ramp, root)
+
+    # Cargo crates, barrel & glowing iron fire braziers (from reference screenshot!)
+    c1 = _add_box_part("DockCrateA", (-1.05, 1.2, 0.96), (0.72, 0.72, 0.62), crate_mat)
+    parent_to(c1, root)
+    c2 = _add_box_part("DockCrateB", (-0.98, 2.05, 0.92), (0.64, 0.64, 0.54), crate_mat, rot=(0.0, 0.0, 0.25))
+    parent_to(c2, root)
+    barrel = _build_loft_part(
+        "DockBarrel",
+        [(0.66, -1.12, 2.75, 0.24, 0.24, 8, None), (1.02, -1.12, 2.75, 0.29, 0.29, 8, None), (1.36, -1.12, 2.75, 0.24, 0.24, 8, None)],
+        wood_post,
+    )
+    parent_to(barrel, root)
+
+    for side in (-1, 1):
+        bx = side * 1.45
+        by = 4.2
+        bowl = _build_loft_part(
+            f"DockBrazierBowl_{side}",
+            [(1.52, bx, by, 0.20, 0.20, 8, None), (1.76, bx, by, 0.36, 0.36, 8, None)],
+            iron_mat,
+        )
+        parent_to(bowl, root)
+        flame = _add_icosphere_part(
+            f"DockBrazierFlame_{side}",
+            (bx, by, 1.98),
+            (0.24, 0.24, 0.36),
+            fire_mat,
+            subdivisions=1,
+            jitter=0.10,
+            seed=5 + side,
+        )
+        parent_to(flame, root)
+
+    export_asset("wooden_dock")
+
+
+def build_watchtower():
+    """Elevated walkable 3.2m wooden defense watchtower with sloped ramp stairs & parapet deck."""
+    clear_scene()
+    root = create_collection_root("WatchtowerRoot")
+
+    beam_mat = make_material("TowerWoodDark", srgb_color(0.42, 0.26, 0.13), roughness=0.84)
+    plank_mat = make_material("TowerPlankLight", srgb_color(0.64, 0.43, 0.22), roughness=0.78)
+    crate_mat = make_material("TowerCrate", srgb_color(0.72, 0.50, 0.26), roughness=0.76)
+
+    # 4 corner timber legs descending cleanly into terrain (-0.4..4.35)
+    for sx in (-1.38, 1.38):
+        for sy in (-1.38, 1.38):
+            leg = _add_box_part(f"TowerLeg_{sx:.1f}_{sy:.1f}", (sx, sy, 1.95), (0.24, 0.24, 4.75), beam_mat)
+            parent_to(leg, root)
+
+    # X-brace timber struts on 3 sides (leave +Y front clear for ladder/ramp)
+    for brace_pos, rot_z in [
+        ((0.0, -1.38, 1.55), (0.0, 0.72, 0.0)),
+        ((0.0, -1.38, 1.55), (0.0, -0.72, 0.0)),
+        ((-1.38, 0.0, 1.55), (0.72, 0.0, 0.0)),
+        ((-1.38, 0.0, 1.55), (-0.72, 0.0, 0.0)),
+        ((1.38, 0.0, 1.55), (0.72, 0.0, 0.0)),
+        ((1.38, 0.0, 1.55), (-0.72, 0.0, 0.0)),
+    ]:
+        st = _add_box_part("TowerBrace", brace_pos, (0.14, 0.14, 3.65), beam_mat, rot=rot_z)
+        parent_to(st, root)
+
+    # Walkable Elevated Platform at z=3.15m (size 3.3m x 3.3m)
+    deck = _add_box_part("TowerDeck", (0.0, 0.0, 3.12), (3.30, 3.30, 0.20), plank_mat)
+    parent_to(deck, root)
+
+    # Chest-high timber parapet railings (opening centered on +Y for stairs/ladder entry!)
+    _add_box_part("TowerRailBack", (0.0, -1.48, 4.02), (3.10, 0.16, 0.18), beam_mat).parent = root
+    _add_box_part("TowerRailLeft", (-1.48, 0.0, 4.02), (0.16, 3.10, 0.18), beam_mat).parent = root
+    _add_box_part("TowerRailRight", (1.48, 0.0, 4.02), (0.16, 3.10, 0.18), beam_mat).parent = root
+    _add_box_part("TowerRailMidBack", (0.0, -1.48, 3.58), (3.00, 0.12, 0.14), plank_mat).parent = root
+    _add_box_part("TowerRailMidLeft", (-1.48, 0.0, 3.58), (0.12, 3.00, 0.14), plank_mat).parent = root
+    _add_box_part("TowerRailMidRight", (1.48, 0.0, 3.58), (0.12, 3.00, 0.14), plank_mat).parent = root
+
+    # Walkable sloped access ramp/stairs along +Y face from ground (y=4.8, z=0) up to deck (y=1.6, z=3.15)
+    for side in (-0.52, 0.52):
+        stringer = _add_box_part(f"TowerStairRail_{side:.1f}", (side, 3.15, 1.56), (0.14, 4.50, 0.22), beam_mat, rot=(-0.78, 0.0, 0.0))
+        parent_to(stringer, root)
+    for step in range(9):
+        u = step / 8.0
+        sy = 4.65 * (1.0 - u) + 1.65 * u
+        sz = 0.22 + u * 2.90
+        tread = _add_box_part(f"TowerStep_{step}", (0.0, sy, sz), (1.02, 0.42, 0.12), plank_mat)
+        parent_to(tread, root)
+
+    # Supply crate & barrel on deck (matching bottom-left of reference image!)
+    _add_box_part("TowerCrate", (0.88, -0.82, 3.50), (0.58, 0.58, 0.56), crate_mat).parent = root
+    _build_loft_part(
+        "TowerBarrel",
+        [(3.22, 0.92, -0.15, 0.22, 0.22, 8, None), (3.54, 0.92, -0.15, 0.26, 0.26, 8, None), (3.86, 0.92, -0.15, 0.22, 0.22, 8, None)],
+        beam_mat,
+    ).parent = root
+
+    export_asset("watchtower")
+
+
+def build_treasure_chest():
+    """Pirate loot / reward chest bursting with gold coins."""
+    clear_scene()
+    root = create_collection_root("TreasureChestRoot")
+
+    wood_mat = make_material("ChestWood", srgb_color(0.46, 0.26, 0.12), roughness=0.76)
+    gold_mat = make_material("ChestGold", srgb_color(0.96, 0.78, 0.18), roughness=0.22, metallic=0.88)
+    gem_mat = make_material("ChestGem", srgb_color(0.86, 0.18, 0.92), roughness=0.18, emission=srgb_color(0.65, 0.12, 0.80), emission_strength=0.6)
+
+    _add_box_part("ChestBase", (0.0, 0.0, 0.22), (0.86, 0.56, 0.44), wood_mat, bevel=0.012).parent = root
+    _add_box_part("ChestTrimBase", (0.0, 0.0, 0.43), (0.90, 0.60, 0.06), gold_mat).parent = root
+    for sx in (-0.34, 0.34):
+        _add_box_part(f"ChestStrap_{sx:.1f}", (sx, 0.0, 0.22), (0.08, 0.59, 0.46), gold_mat).parent = root
+    _add_box_part("ChestLock", (0.0, 0.29, 0.40), (0.14, 0.05, 0.16), gold_mat).parent = root
+
+    # Open tilted lid + golden coin mound inside
+    _add_box_part("ChestLid", (0.0, -0.22, 0.58), (0.88, 0.54, 0.24), wood_mat, rot=(-0.62, 0.0, 0.0), bevel=0.015).parent = root
+    coins = _add_icosphere_part("ChestGoldHoard", (0.0, 0.0, 0.42), (0.34, 0.20, 0.14), gold_mat, subdivisions=1, jitter=0.10, seed=9)
+    parent_to(coins, root)
+    gem = _add_icosphere_part("ChestRuby", (0.12, 0.06, 0.52), (0.08, 0.08, 0.08), gem_mat, subdivisions=1)
+    parent_to(gem, root)
+
+    export_asset("treasure_chest")
+
+
+def build_alarm_bell():
+    """Island village alarm bell post for sounding incoming pirate warnings."""
+    clear_scene()
+    root = create_collection_root("AlarmBellRoot")
+
+    wood_mat = make_material("BellPostWood", srgb_color(0.45, 0.28, 0.14), roughness=0.82)
+    brass_mat = make_material("BellBrass", srgb_color(0.92, 0.72, 0.20), roughness=0.26, metallic=0.88)
+    iron_mat = make_material("BellIron", srgb_color(0.24, 0.25, 0.28), roughness=0.45, metallic=0.82)
+
+    _add_box_part("BellPost", (0.0, 0.0, 1.35), (0.22, 0.22, 2.75), wood_mat).parent = root
+    _add_box_part("BellArm", (0.28, 0.0, 2.55), (0.85, 0.18, 0.18), wood_mat).parent = root
+    _add_box_part("BellBrace", (0.18, 0.0, 2.25), (0.55, 0.12, 0.12), wood_mat, rot=(0.0, 0.78, 0.0)).parent = root
+    _add_box_part("BellChain", (0.54, 0.0, 2.38), (0.06, 0.06, 0.24), iron_mat).parent = root
+
+    bell = _build_loft_part(
+        "AlarmBellBody",
+        [
+            (1.92, 0.54, 0.0, 0.24, 0.24, 10, None),
+            (2.04, 0.54, 0.0, 0.18, 0.18, 10, None),
+            (2.26, 0.54, 0.0, 0.14, 0.14, 10, None),
+            (2.32, 0.54, 0.0, 0.06, 0.06, 10, None),
+        ],
+        brass_mat,
+        cap_bottom=False,
+    )
+    parent_to(bell, root)
+
+    export_asset("alarm_bell")
+
+
 def main():
     extra = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     builders = {
@@ -2773,6 +4005,16 @@ def main():
         "wooden_fence": build_wooden_fence,
         "tractor_trailer": build_tractor_trailer,
         "storage_silo": build_storage_silo,
+        "volcano_island": build_volcano_island,
+        "pirate_boat_small": build_pirate_boat_small,
+        "pirate_ship_medium": build_pirate_ship_medium,
+        "pirate_warship_large": build_pirate_warship_large,
+        "cutlass": build_cutlass,
+        "pirate": build_pirate,
+        "wooden_dock": build_wooden_dock,
+        "watchtower": build_watchtower,
+        "treasure_chest": build_treasure_chest,
+        "alarm_bell": build_alarm_bell,
     }
     if extra:
         for target in extra:

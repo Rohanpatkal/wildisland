@@ -20,6 +20,7 @@ import { FarmEquipment, Tractor } from '../entities/Tractor.js';
 import { Vehicle } from '../entities/Vehicle.js';
 import { ZombieManager } from '../entities/Zombie.js';
 import { FarmSystem } from '../world/FarmSystem.js';
+import { PirateRaidManager } from '../world/PirateRaidManager.js';
 import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
 
@@ -202,6 +203,20 @@ export class Game {
         this.hud.showBanner('🧟 Zombie Horde Wave Started (2:00)!', 3000);
         this._emitWorldAction('trigger_wave', {});
       },
+      onTriggerPirateRaid: () => {
+        if (!this.pirates) return;
+        const started = this.pirates.triggerRaid({
+          devMetrics: this._getIslandDevMetrics(),
+          world: this.world,
+        });
+        if (!started) {
+          this.hud.showBanner('🏴‍☠️ A Pirate Raid is already active!', 2200);
+          return;
+        }
+        this.hud.setPirateRaidStatus(this.pirates.getStatus());
+        this.hud.showBanner(started.banner, 3600);
+        this.toggleAdmin();
+      },
       onEndWave: () => {
         if (!this.zombies) return;
         this.zombies.endWaveNow();
@@ -242,6 +257,7 @@ export class Game {
     this.world = new World(this.engine.scene, this.assets);
     this.applyUserSettings(this.settingsManager.data);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
+    this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
 
     const { model, animations } = this.assets.createInstance('player');
     this.player = new Player(model, animations);
@@ -995,6 +1011,30 @@ export class Game {
       return;
     }
 
+    if (this.world.isNearAlarmBell(this.player.mesh.position)) {
+      this.sound.playClick(980, 0.14);
+      const pStatus = this.pirates?.getStatus();
+      if (!pStatus || pStatus.state === 'Idle' || pStatus.state === 'Cooldown') {
+        const nextRaid = this.pirates?.triggerRaid({
+          devMetrics: this._getIslandDevMetrics(),
+          world: this.world,
+        });
+        if (nextRaid?.banner) {
+          this.hud.showBanner(`🔔 Alarm Bell Rung! ${nextRaid.banner}`, 3500);
+          this.hud.setPirateRaidStatus(this.pirates.getStatus());
+        } else {
+          this.hud.showBanner('🔔 Alarm Bell rung — Ocean horizon clear!', 2000);
+        }
+      } else {
+        const f = pStatus.faction;
+        this.hud.showBanner(
+          `🔔 ${f?.name || 'Pirates'} (${f?.flagLabel || 'Hostile'}) · Phase: ${pStatus.state} · ${pStatus.alivePirates} Raiders`,
+          3000
+        );
+      }
+      return;
+    }
+
     const collector = this._findNearSandCollector(this.player.mesh.position);
     if (collector) {
       if (collector.completed) {
@@ -1456,6 +1496,7 @@ export class Game {
     this.storage.reset();
     this.weapons.reset();
     this.zombies?.reset();
+    this.pirates?.reset();
     this.world.reset();
     for (const eq of this.equipments) {
       eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
@@ -1467,6 +1508,7 @@ export class Game {
     this.sandCollectors = [];
     this.hud.setKills(0);
     this.hud.setWaveStatus(this.zombies.getSessionStatus());
+    this.hud.setPirateRaidStatus(this.pirates?.getStatus());
     this.hud.setCoins(this.coins);
     this.hud.setResources(this.inventory);
     this.hud.setInteractPrompt('');
@@ -1922,6 +1964,7 @@ export class Game {
       muzzleWorldPos: muzzlePos,
       inventory: this.inventory,
       zombieMeshes: this.zombies.getHitMeshes(),
+      pirateMeshes: this.pirates ? this.pirates.getHitMeshes() : [],
       worldMeshes: this.world.obstacleMeshes,
       remotePlayerMeshes,
     });
@@ -1958,6 +2001,14 @@ export class Game {
           isHead: Boolean(weaponResult.hitResult.isHead),
           source: `${weaponResult.hitResult.weaponId?.toUpperCase() || 'Gun'} PvP`,
         });
+      } else if (weaponResult.hitResult.type === 'pirate') {
+        if (weaponResult.hitResult.killed) {
+          this._onPirateKilled(
+            weaponResult.hitResult.x,
+            weaponResult.hitResult.z,
+            weaponResult.hitResult.isHead
+          );
+        }
       } else if (weaponResult.hitResult.type === 'zombie') {
         if (this.net.mode === 'client' && weaponResult.hitResult.zombieNetId) {
           this._emitWorldAction('hit_zombie', {
@@ -2086,6 +2137,84 @@ export class Game {
       this.hud.showBanner(`-${zResult.playerDamage} HP (${hitSrc})`, 1300);
     }
 
+    // Pirate Raid & Island Defence update
+    if (this.pirates) {
+      const pResult = this.pirates.update(dt, this.elapsed, {
+        playerPos: this.player.mesh.position,
+        world: this.world,
+        storage: this.storage,
+        farm: this.farm,
+        devMetrics: this._getIslandDevMetrics(),
+        attackRangeOverride: this.drivingMode ? zombieReach : 0,
+        cameraPos: this.engine.camera.position,
+        reducedMotion: this.reducedMotion,
+      });
+
+      if (pResult.cannonExplosion) {
+        this.sound.playExplosion();
+      }
+      if (pResult.fenceHit) {
+        this.sound.playChopWood();
+      }
+      if (pResult.fenceDestroyed) {
+        this.hud.showBanner('🏴‍☠️ Pirates broke down a Wooden Fence!', 2200);
+      }
+      if (pResult.banners?.length > 0) {
+        this.hud.showBanner(pResult.banners[pResult.banners.length - 1], 3400);
+      }
+
+      if (pResult.rewards) {
+        const rw = pResult.rewards;
+        if (rw.coins > 0) {
+          this.coins += rw.coins;
+          this.hud.setCoins(this.coins);
+        }
+        for (const [id, count] of Object.entries(rw.items || {})) {
+          if (count > 0) {
+            this.inventory.addItem(id, count);
+          }
+        }
+        if (rw.blueprint) {
+          this.hud.showBanner(`✨ Rare Blueprint Unlocked: ${rw.blueprint}!`, 3800);
+        }
+        this.sound.playPickup(true);
+        this.hud.renderInventory(this.inventory);
+        this.hud.setResources(this.inventory);
+      }
+
+      if (pResult.playerDamage > 0 && this.player.takeDamage(pResult.playerDamage)) {
+        if (this.drivingMode) {
+          const activeVeh =
+            this.drivingMode === 'tractor'
+              ? this.tractor
+              : this.drivingMode === 'tank'
+                ? this.tank
+                : this.vehicle;
+          activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
+        }
+        this.sound.playPlayerHurt();
+        if (this.player.dead) {
+          this.drivingMode = null;
+          this.tractor.toolActive = false;
+          this.sound.updateEngineSound(false);
+          this.input.exitPointerLock();
+          this.hud.setCrosshair({ visible: false });
+          this._syncVitals();
+          this.hud.setDead(true, 'You fell defending the island against Pirates.');
+          return;
+        }
+        this.hud.showBanner(`-${pResult.playerDamage} HP (🏴‍☠️ Pirate Attack!)`, 1300);
+      }
+
+      this.hud.setPirateRaidStatus(this.pirates.getStatus());
+      this.hud.updatePirateRadar({
+        pos: this.player.mesh.position,
+        yaw: this.moveYaw,
+        world: this.world,
+        markers: this.pirates.getRadarMarkers(),
+      });
+    }
+
     // Farm crop growth & harvest
     const farmResult = this.farm.update(
       dt,
@@ -2201,6 +2330,8 @@ export class Game {
       this.hud.setInteractPrompt(
         `🏛️ Press G to Open Farm Grain Silo (${this.storage.getTotalStored()}/${this.storage.capacity} stored · Wheat 🪙 ${this.market.getPrice('crop')})`
       );
+    } else if (this.world.isNearAlarmBell(this.player.mesh.position)) {
+      this.hud.setInteractPrompt('🔔 Press G to Ring Village Alarm Bell & Scout Ocean');
     } else if (this.world.isNearStore(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🏪 Press G to Open Supply Store');
     } else if (this.tractor?.isNear(this.player.mesh.position)) {
@@ -2209,6 +2340,31 @@ export class Game {
       this.hud.setInteractPrompt('🛡️ Press V to Command Armored Tank');
     } else if (this.vehicle?.isNear(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🚙 Press V to Drive Off-Road Buggy');
+    } else if (this.world.isInLava(this.player.mesh.position)) {
+      this.hud.setInteractPrompt('🔥 MOLTEN LAVA HAZARD — Step back or burn!');
+      if (this.player.takeDamage(16)) {
+        if (this.drivingMode) {
+          const activeVeh =
+            this.drivingMode === 'tractor'
+              ? this.tractor
+              : this.drivingMode === 'tank'
+                ? this.tank
+                : this.vehicle;
+          activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 4);
+        }
+        this.sound.playPlayerHurt();
+        if (this.player.dead) {
+          this.drivingMode = null;
+          this.tractor.toolActive = false;
+          this.sound.updateEngineSound(false);
+          this.input.exitPointerLock();
+          this.hud.setCrosshair({ visible: false });
+          this._syncVitals();
+          this.hud.setDead(true, 'You burned in molten volcanic lava.');
+          return;
+        }
+        this.hud.showBanner('-16 HP (🔥 Molten Lava Burn!)', 1100);
+      }
     } else if (this.world.isInWater(this.player.mesh.position)) {
       this.player.heal(2.5 * dt, this.player.maxHealth);
       this.hud.setInteractPrompt('💧 Oasis Water Pool (+2.5 HP/s cooling)');
@@ -2704,6 +2860,28 @@ export class Game {
         }
       }
     }
+
+    if (this.pirates) {
+      for (const p of this.pirates.pirates) {
+        if (p.dead) continue;
+        const dx = p.mesh.position.x - vehPos.x;
+        const dz = p.mesh.position.z - vehPos.z;
+        if (dx * dx + dz * dz <= 2.3 * 2.3) {
+          const canDamageVeh = this.elapsed - (p._lastVehHitAt ?? -9) >= 0.55;
+          const res = p.takeDamage(dmg, false, vehPos);
+          if (res && canDamageVeh) {
+            p._lastVehHitAt = this.elapsed;
+            veh.damageVehicle?.(selfDamage);
+          }
+          if (res?.killed) {
+            this.sound.playZombieDeath();
+            this._onPirateKilled(p.mesh.position.x, p.mesh.position.z, false);
+          } else if (res) {
+            this.sound.playZombieHit();
+          }
+        }
+      }
+    }
   }
 
   _handleToolAction(toolId) {
@@ -2800,6 +2978,40 @@ export class Game {
         break;
       }
     }
+
+    if (this.pirates) {
+      const nearPirate = this.pirates.findNearestPirate(pos, 2.5);
+      if (nearPirate) {
+        const res = nearPirate.takeDamage(30, false, pos);
+        if (res) {
+          this.hud.flashHitMarker(false);
+          if (res.killed) {
+            this.sound.playZombieDeath();
+            this._onPirateKilled(nearPirate.mesh.position.x, nearPirate.mesh.position.z, false);
+          } else {
+            this.sound.playZombieHit();
+          }
+        }
+      }
+    }
+  }
+
+  _getIslandDevMetrics() {
+    return {
+      coins: this.coins,
+      storedTotal: this.storage?.getTotalStored() || 0,
+      defenseCount: (this.world?.fences?.length || 0) + 1,
+      hasWatchtower: true,
+      hasTank: Boolean(this.tank?.owned),
+      hasRifle: this.inventory.getItemCount('rifle') > 0,
+    };
+  }
+
+  _onPirateKilled(x, z, isHead) {
+    this.hud.setKills((this.zombies?.kills || 0) + (this.pirates?.pirateKills || 0));
+    const cCount = isHead ? 35 : 25;
+    const dCoin = this.world.spawnDrop('coin', cCount, x, z);
+    this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
   }
 
   _onZombieKilled(x, z, isHead) {

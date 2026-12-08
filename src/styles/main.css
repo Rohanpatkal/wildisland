@@ -1791,6 +1791,72 @@ body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
   animation: pubg-pulse 0.8s ease-in-out infinite alternate;
 }
 
+.pirate-pill {
+  background: rgba(124, 45, 18, 0.88);
+  border-color: #fdba74;
+  color: #fff7ed;
+  font-weight: 800;
+}
+
+.pirate-pill.is-alert {
+  background: rgba(185, 28, 28, 0.92);
+  border-color: #fca5a5;
+  animation: pubg-pulse 0.75s ease-in-out infinite alternate;
+}
+
+.pirate-radar-box {
+  position: fixed;
+  top: 58px;
+  right: 16px;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: rgba(8, 24, 44, 0.74);
+  border: 2px solid rgba(186, 230, 253, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pirate-radar-box canvas {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+}
+
+.radar-dir {
+  position: absolute;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  text-shadow: 0 1px 2px #000;
+}
+.radar-n { top: 2px; left: 50%; transform: translateX(-50%); }
+.radar-s { bottom: 2px; left: 50%; transform: translateX(-50%); }
+.radar-e { right: 4px; top: 50%; transform: translateY(-50%); }
+.radar-w { left: 4px; top: 50%; transform: translateY(-50%); }
+
+body.is-driving .pirate-radar-box {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .pirate-radar-box {
+    width: 96px;
+    height: 96px;
+    top: 54px;
+    right: 10px;
+  }
+  .pirate-radar-box canvas {
+    width: 90px;
+    height: 90px;
+  }
+}
+
 .admin-panel {
   width: min(640px, 100%);
 }
