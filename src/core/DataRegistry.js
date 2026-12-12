@@ -1,3 +1,4 @@
+import cropsData from '../../data/crops/wheat.json' with { type: 'json' };
 import itemsData from '../../data/items/items.json' with { type: 'json' };
 import shopData from '../../data/items/shop.json' with { type: 'json' };
 import weaponsData from '../../data/items/weapons.json' with { type: 'json' };
@@ -24,6 +25,7 @@ function deepFreeze(obj) {
 export class DataRegistry {
   constructor() {
     this._categories = new Map();
+    this.registerCategory('crops', cropsData);
     this.registerCategory('items', itemsData);
     this.registerCategory('shop', shopData);
     this.registerCategory('weapons', weaponsData);
