@@ -8,11 +8,12 @@
   "categories": [
     { "id": "all", "icon": "🏪", "label": "All Items" },
     { "id": "farming_vehicles", "icon": "🚜", "label": "Farming Vehicles" },
-    { "id": "farming_tools", "icon": "🔧", "label": "Farming Tools" },
-    { "id": "combat_vehicles", "icon": "🛡️", "label": "Combat Vehicles" },
-    { "id": "weapons_ammo", "icon": "🔫", "label": "Weapons & Bullets" },
-    { "id": "base_harvest", "icon": "🏗️", "label": "Base & Harvest" },
-    { "id": "supplies", "icon": "🩹", "label": "Medical & Boost" }
+    { "id": "farming_tools", "icon": "🔧", "label": "Farming Equipment" },
+    { "id": "seeds", "icon": "🌱", "label": "Seeds & Saplings" },
+    { "id": "combat_vehicles", "icon": "🛡️", "label": "Vehicles & Tank" },
+    { "id": "weapons_ammo", "icon": "🔫", "label": "Weapons & Ammo" },
+    { "id": "base_harvest", "icon": "🏗️", "label": "Tools & Building" },
+    { "id": "supplies", "icon": "🩹", "label": "Survival Supplies" }
   ],
   "catalog": [
     {
@@ -20,6 +21,7 @@
       "category": "farming_vehicles",
       "modelKey": "tractor",
       "badge": "FARM",
+      "compatibility": "Supports Plow, Seed Drill, Water Sprayer & Crop Trolley",
       "name": "Vintage Tractor",
       "icon": "🚜",
       "price": 260,
@@ -71,6 +73,7 @@
       "category": "farming_tools",
       "modelKey": "tractorPlow",
       "equipmentType": "plow",
+      "compatibility": "Hitches to Vintage Tractor (T)",
       "name": "Tractor Plow",
       "icon": "🌾",
       "price": 110,
@@ -88,6 +91,7 @@
       "category": "farming_tools",
       "modelKey": "tractorSeeder",
       "equipmentType": "seeder",
+      "compatibility": "Hitches to Vintage Tractor (T) · Uses Wheat Seed Bag",
       "name": "Seed Drill",
       "icon": "🌱",
       "price": 130,
@@ -105,6 +109,7 @@
       "category": "farming_tools",
       "modelKey": "tractorPump",
       "equipmentType": "pump",
+      "compatibility": "Hitches to Vintage Tractor (T) · Refills at Pool/Ocean",
       "name": "Water Sprayer",
       "icon": "💧",
       "price": 140,
@@ -123,6 +128,7 @@
       "modelKey": "tractorTrailer",
       "equipmentType": "trailer",
       "badge": "CARGO",
+      "compatibility": "Hitches to Vintage Tractor (T) · Hauls Wheat (+10%)",
       "name": "Crop Trolley",
       "icon": "🛺",
       "price": 160,
@@ -137,7 +143,8 @@
     },
     {
       "id": "wheatseed",
-      "category": "farming_tools",
+      "category": "seeds",
+      "compatibility": "Refills Seed Drill Hopper (R in Tractor)",
       "name": "Wheat Seed Bag",
       "icon": "🌰",
       "price": 18,
@@ -152,8 +159,9 @@
     },
     {
       "id": "sapling",
-      "category": "farming_tools",
+      "category": "seeds",
       "modelKey": "pineTree",
+      "compatibility": "Plants directly on Island Grass",
       "name": "Pine Sapling",
       "icon": "🌲",
       "price": 14,

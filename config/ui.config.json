@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "hud": {
+    "collapseVehicleControlsByDefault": true,
+    "showDuplicateVehicleCoins": false,
+    "topBarMaxPillsMobile": 4,
+    "autoCollapseStatsOnMobile": true
+  },
+  "store": {
+    "confirmPurchaseMinCoins": 200,
+    "showInsufficientCoinsBanner": true,
+    "enableSearchFilter": true,
+    "farmingTabs": [
+      { "id": "farm_overview", "icon": "🌾", "label": "Field & Crops" },
+      { "id": "farm_vehicles", "icon": "🚜", "label": "Farming Vehicles" },
+      { "id": "farm_equipment", "icon": "🔧", "label": "Implements" },
+      { "id": "farm_seeds", "icon": "🌱", "label": "Seeds & Trees" }
+    ],
+    "storeCategories": [
+      { "id": "all", "icon": "🏪", "label": "All Store Items" },
+      { "id": "farming_vehicles", "icon": "🚜", "label": "Farming Vehicles" },
+      { "id": "farming_tools", "icon": "🔧", "label": "Farming Equipment" },
+      { "id": "seeds", "icon": "🌱", "label": "Seeds & Saplings" },
+      { "id": "combat_vehicles", "icon": "🛡️", "label": "Vehicles & Tank" },
+      { "id": "weapons_ammo", "icon": "🔫", "label": "Weapons & Ammo" },
+      { "id": "base_harvest", "icon": "🏗️", "label": "Tools & Building" },
+      { "id": "supplies", "icon": "🩹", "label": "Survival Supplies" }
+    ]
+  },
+  "touch": {
+    "minTargetPx": 44,
+    "joystickMaxRadiusPx": 44,
+    "vehiclePedalGapPx": 8,
+    "enableRifleFireModeButton": true,
+    "enableTractorUndoButton": true,
+    "enableTractorCenterCamButton": true
+  }
+}

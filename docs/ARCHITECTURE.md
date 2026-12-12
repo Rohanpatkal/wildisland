@@ -99,7 +99,21 @@ saveSystem.registerProvider('mySystem', {
 
 ---
 
-## 6. Verification Commands
+## 6. Modular UI Architecture & Mobile Touch System
+
+### 6.1 Configuration & Design Tokens
+- **`config/ui.config.json`**: Centralizes HUD defaults (`collapseVehicleControlsByDefault: true`, `showDuplicateVehicleCoins: false`), Store purchase confirmation threshold (`confirmPurchaseMinCoins: 200`), Farming Hub tabs, and mobile touch constraints (`minTargetPx: 44`), loaded through `ConfigManager`.
+- **`src/styles/tokens.css` & `src/styles/main.css`**: Shared color, spacing, z-index, and high-contrast tokens imported cleanly into `main.css` with responsive rules for desktop, tablet, mobile landscape (`844x390`), and mobile portrait (`390x844`).
+
+### 6.2 Modular UI Panels (`src/ui/panels/`)
+- **`src/ui/HUD.js`**: Thin coordinator for top status bar, vitals/hotbar, modals, and pause menu grouping, delegating specialized panels to:
+  - **`src/ui/panels/StoreAndFarmingUI.js`**: Store categories (including dedicated Seeds & Saplings), live search filter, purchase confirmation guard, insufficient-coin feedback, Garage, Sell Market, and Farming Management Hub (`O` key / `🌾 Farm` button) showing live Field & Crops, Vintage Tractor & Implements with compatibility metadata, and Seeds/Saplings.
+  - **`src/ui/panels/VehicleHUDUI.js`**: Collapsible desktop controls cheat card (`[H]`), weather/time bar, attached equipment readout, radial speedometer, and island minimap.
+  - **`src/ui/panels/TouchControlsUI.js`**: Left movement joystick & vehicle steering + Exit + Center Camera (`C`), right PUBG action arc + Rifle Fire Mode (`B`), and contextual Tractor driving actions (`T` Hitch, `N` Tool Start/Stop, `X` Undo Furrow, `R` Refill, `G` Grass Mode / Sell).
+
+---
+
+## 7. Verification Commands
 
 Run after any change:
 ```bash
@@ -115,4 +129,5 @@ node scripts/tests/test_phase4_vehicles.mjs
 node scripts/tests/test_phase4_world.mjs
 node scripts/tests/test_phase4_ui_mp.mjs
 node scripts/tests/test_phase5_architecture.mjs
+node scripts/tests/test_stage6_ui.mjs
 ```

@@ -37,7 +37,7 @@ assert.equal(mockPlayer.health, 60);
 
 // 2. ShopCatalog & MarketSystem
 assert.equal(SELL_VALUES.crop, 22);
-assert.equal(SHOP_CATEGORIES.length, 7);
+assert.equal(SHOP_CATEGORIES.length, 8);
 assert.equal(SHOP_CATALOG.length, 23);
 
 const market = new MarketSystem();

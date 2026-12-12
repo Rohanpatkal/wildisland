@@ -1,32 +1,4 @@
-:root {
-  --hud-bg: rgba(16, 24, 32, 0.8);
-  --hud-text: #f4f7fb;
-  --hud-border: rgba(255, 255, 255, 0.24);
-  --accent: #4ade80;
-  --accent-text: #062814;
-  --panel-bg: rgba(18, 26, 36, 0.94);
-  --focus-ring: #fde047;
-  --slot-bg: rgba(24, 30, 38, 0.88);
-  --slot-border: rgba(255, 255, 255, 0.28);
-  --slot-active: #ffffff;
-  --health-color: #ef4444;
-  --energy-color: #38bdf8;
-}
-
-body.high-contrast {
-  --hud-bg: #000000;
-  --hud-text: #ffffff;
-  --hud-border: #ffffff;
-  --accent: #ffff00;
-  --accent-text: #000000;
-  --panel-bg: #000000;
-  --focus-ring: #00ffff;
-  --slot-bg: #000000;
-  --slot-border: #ffffff;
-  --slot-active: #ffff00;
-  --health-color: #ff3b30;
-  --energy-color: #00e5ff;
-}
+@import './tokens.css';
 
 * {
   box-sizing: border-box;
@@ -1227,6 +1199,83 @@ kbd {
   color: #cbd5e1;
 }
 
+.fs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fs-search-input {
+  flex: 1 1 210px;
+  min-width: 140px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hud-border);
+  background: rgba(8, 13, 20, 0.85);
+  color: var(--hud-text);
+  font-size: 0.86rem;
+}
+
+.fs-search-input:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.fs-store-notice {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.fs-farm-info-card {
+  border-color: rgba(163, 230, 53, 0.4);
+  background: rgba(20, 32, 24, 0.85);
+}
+
+.fs-insp-compat {
+  margin: 4px 0 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(163, 230, 53, 0.14);
+  border: 1px solid rgba(163, 230, 53, 0.35);
+  color: #bef264;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.fs-insp-hint {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fde047;
+}
+
+.fs-insp-hint.is-error {
+  color: #fca5a5;
+}
+
+.fs-confirm-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fs-confirm-row[hidden],
+.fs-buy-now[hidden] {
+  display: none;
+}
+
+.fs-buy-now.is-confirm {
+  flex: 1;
+  background: linear-gradient(180deg, #facc15, #ca8a04);
+  color: #140f02;
+}
+
 @media (max-width: 1060px) {
   .fs-store-body {
     grid-template-columns: 185px minmax(0, 1fr) 265px;
@@ -1360,9 +1409,24 @@ body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
   z-index: 12;
 }
 
-.veh-controls-card {
+.veh-help-pill {
   position: fixed;
   top: 60px;
+  left: 16px;
+  pointer-events: auto;
+  z-index: 13;
+  font-size: 0.76rem;
+  padding: 6px 11px;
+}
+
+.veh-help-pill.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.veh-controls-card {
+  position: fixed;
+  top: 98px;
   left: 16px;
   width: 215px;
   padding: 8px 11px;
@@ -1779,9 +1843,15 @@ body.is-driving .bottom-hud .boost-row:not(#oxygen-row) {
 
 @media (max-width: 900px) {
   .veh-controls-card,
+  .veh-help-pill,
   .veh-minimap-card {
     display: none;
   }
+}
+
+body.has-touch-ui .veh-help-pill,
+body.has-touch-ui .veh-controls-card {
+  display: none;
 }
 
 .wave-pill.is-wave {
@@ -1917,16 +1987,18 @@ body.is-driving .pirate-radar-box {
 
 /* Modern Game-Style Pause Menu */
 .game-menu-panel {
-  width: min(400px, 92vw);
-  padding: 26px 24px 22px;
+  width: min(410px, 92vw);
+  padding: 18px 20px 16px;
   background: linear-gradient(165deg, rgba(16, 24, 34, 0.95), rgba(10, 15, 22, 0.97));
   border: 1.5px solid rgba(163, 230, 53, 0.35);
   box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(163, 230, 53, 0.45) rgba(255, 255, 255, 0.04);
 }
 
 .game-menu-hero {
   text-align: center;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 
 .game-menu-kicker {
@@ -1959,7 +2031,7 @@ body.is-driving .pirate-radar-box {
 .game-menu-stack {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 6px;
 }
 
 .game-menu-btn {
@@ -1967,12 +2039,12 @@ body.is-driving .pirate-radar-box {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 12px 15px;
+  padding: 9px 13px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: #f1f5f9;
-  font-size: 0.96rem;
+  font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
   transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
@@ -2420,6 +2492,12 @@ body.is-left-handed #touch-foot-right {
   height: 54px;
 }
 
+.touch-veh-actions-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .touch-veh-steer-row,
 .touch-pedals-row {
   display: flex;
@@ -2435,8 +2513,12 @@ body.is-left-handed #touch-foot-right {
 }
 
 .touch-pill-btn {
-  padding: 8px 16px;
-  min-height: 40px;
+  padding: 8px 14px;
+  min-height: var(--ui-touch-min);
+}
+
+.touch-ctx-btn {
+  min-height: var(--ui-touch-min);
 }
 
 .touch-pedal-btn {
@@ -2509,10 +2591,11 @@ body.is-left-handed #touch-foot-right {
   }
 
   body.has-touch-ui .veh-speedo-card {
-    bottom: 124px;
-    right: 12px;
-    transform: scale(0.76);
-    transform-origin: bottom right;
+    left: 50%;
+    right: auto;
+    bottom: max(6px, env(safe-area-inset-bottom));
+    transform: translateX(-50%) scale(0.72);
+    transform-origin: bottom center;
   }
 
   body.has-touch-ui .veh-topright-stack {
@@ -2532,7 +2615,7 @@ body.is-left-handed #touch-foot-right {
 @media (max-width: 780px) and (orientation: portrait) {
   body.has-touch-ui .touch-left-zone,
   body.has-touch-ui .touch-right-zone {
-    bottom: calc(118px + env(safe-area-inset-bottom));
+    bottom: calc(134px + env(safe-area-inset-bottom));
   }
 }
 
@@ -3074,9 +3157,11 @@ body.is-editing-layout .layout-editable.is-dragging {
     font-size: 0.72rem;
   }
   body.has-touch-ui .veh-speedo-card {
-    bottom: 118px;
-    right: 10px;
-    transform: scale(0.68);
+    left: 50%;
+    right: auto;
+    bottom: max(4px, env(safe-area-inset-bottom));
+    transform: translateX(-50%) scale(0.62);
+    transform-origin: bottom center;
   }
 }
 
@@ -3397,5 +3482,81 @@ body.is-editing-layout .layout-editable.is-dragging {
 @media (max-width: 680px) {
   .mp-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.hud-farm-pill {
+  border-color: rgba(163, 230, 53, 0.45);
+  color: #d9f99d;
+}
+
+.game-menu-group-label {
+  margin: 8px 2px 2px;
+  font-size: var(--ui-text-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hud-text-muted);
+}
+
+.game-menu-panel {
+  max-height: min(92dvh, 720px);
+  overflow-y: auto;
+}
+
+@media (max-width: 680px) {
+  #mp-hud-pill,
+  #resources-toggle {
+    padding: 6px 9px;
+  }
+  .hud-pill,
+  .hud-button {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 460px) {
+  .hud {
+    gap: 4px;
+  }
+  #mp-hud-pill:not(.is-live) {
+    display: none;
+  }
+  .hud-pill,
+  .hud-button {
+    padding: 5px 7px;
+    font-size: 0.72rem;
+  }
+  .hud-btn-text {
+    display: none;
+  }
+  #mp-hud-pill {
+    max-width: 68px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pirate-radar-box {
+    top: 52px;
+    width: 84px;
+    height: 84px;
+  }
+  .pirate-radar-box canvas {
+    width: 78px;
+    height: 78px;
+  }
+}
+
+/* Keep driving context buttons right-aligned away from centered speedometer */
+#touch-veh-right .touch-context-row {
+  max-width: min(285px, 38vw);
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-height: 540px) and (pointer: coarse) {
+  #touch-veh-right .touch-ctx-btn {
+    min-height: 38px;
+    padding: 5px 9px;
+    font-size: 0.75rem;
   }
 }

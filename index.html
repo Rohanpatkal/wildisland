@@ -84,6 +84,16 @@
             🧭 <span id="compass-text">N · 0°</span>
           </div>
           <button
+            id="farm-hub-toggle"
+            class="hud-button hud-farm-pill"
+            type="button"
+            title="Farming Manager &amp; Catalog (O)"
+            aria-expanded="false"
+            aria-controls="shop-menu"
+          >
+            🌾 <span class="hud-btn-text">Farm</span>
+          </button>
+          <button
             id="bag-toggle"
             class="hud-button"
             type="button"
@@ -91,7 +101,7 @@
             aria-expanded="false"
             aria-controls="inventory-menu"
           >
-            🎒 Bag
+            🎒 <span class="hud-btn-text">Bag</span>
           </button>
           <button
             id="menu-toggle"
@@ -101,7 +111,7 @@
             aria-expanded="false"
             aria-controls="pause-menu"
           >
-            ☰ Menu
+            ☰ <span class="hud-btn-text">Menu</span>
           </button>
         </div>
       </header>
@@ -159,8 +169,18 @@
 
       <!-- In-Vehicle FS25-Inspired HUD Overlay -->
       <section id="vehicle-hud" class="veh-hud" aria-label="Vehicle dashboard" hidden>
-        <!-- Top-left Controls Panel -->
-        <aside class="veh-controls-card" id="veh-controls-card" aria-label="Vehicle driving controls">
+        <!-- Top-left Compact Controls Toggle + Collapsible Keybind Card -->
+        <button
+          id="veh-controls-toggle"
+          class="hud-button veh-help-pill"
+          type="button"
+          title="Toggle Vehicle Controls [H]"
+          aria-expanded="false"
+          aria-controls="veh-controls-card"
+        >
+          ⌨️ Controls [H]
+        </button>
+        <aside class="veh-controls-card" id="veh-controls-card" aria-label="Vehicle driving controls" hidden>
           <div class="veh-card-title">
             <span>CONTROLS</span>
             <span class="veh-controls-hint">[H]</span>
@@ -168,7 +188,7 @@
           <ul class="veh-controls-list" id="veh-controls-list"></ul>
         </aside>
 
-        <!-- Top-right Weather / Temp / Clock / Date / Money + Equipment & Seeding Card -->
+        <!-- Top-right Weather / Temp / Clock / Date + Equipment & Seeding Card -->
         <div class="veh-topright-stack">
           <div class="veh-status-bar" id="veh-status-bar">
             <span id="veh-weather-icon">☀️</span>
@@ -177,8 +197,6 @@
             <strong id="veh-clock">08:00</strong>
             <span class="veh-sep">|</span>
             <span>📅 <strong id="veh-date">Aug 1</strong></span>
-            <span class="veh-sep">|</span>
-            <span class="veh-coins">🪙 <strong id="veh-coins">150</strong></span>
           </div>
 
           <aside class="veh-equip-card" id="veh-equip-card">
@@ -209,13 +227,6 @@
             <div>
               <strong id="veh-alert-1-title">Farm Plots</strong>
               <span id="veh-alert-1-sub">0 tilled</span>
-            </div>
-          </div>
-          <div class="veh-alert-pill is-ok" id="veh-alert-2">
-            <span>✅</span>
-            <div>
-              <strong id="veh-alert-2-title">Tool Status</strong>
-              <span id="veh-alert-2-sub">Ready</span>
             </div>
           </div>
           <div class="veh-alert-pill is-warn" id="veh-alert-3" hidden>
@@ -375,7 +386,10 @@
             <button id="touch-steer-left" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Left">◀</button>
             <button id="touch-steer-right" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Right">▶</button>
           </div>
-          <button id="touch-exit-btn" class="touch-btn touch-pill-btn" type="button">🚪 Exit</button>
+          <div class="touch-veh-actions-row">
+            <button id="touch-exit-btn" class="touch-btn touch-pill-btn" type="button">🚪 Exit</button>
+            <button id="touch-cam-btn" class="touch-btn touch-pill-btn" type="button" hidden>🎥 Cam</button>
+          </div>
         </div>
 
         <!-- Right PUBG Mobile Shooting Arc (On Foot) -->
@@ -384,6 +398,7 @@
             <button id="touch-interact-btn" class="touch-btn touch-ctx-btn" type="button" hidden>🤝 Interact</button>
             <button id="touch-drive-btn" class="touch-btn touch-ctx-btn" type="button" hidden>🚜 Drive</button>
             <button id="touch-use-btn" class="touch-btn touch-ctx-btn" type="button" hidden>💊 Use</button>
+            <button id="touch-mode-btn" class="touch-btn touch-ctx-btn" type="button" hidden>🔁 AUTO</button>
           </div>
           <div class="pubg-action-arc">
             <button id="touch-aim-btn" class="touch-btn pubg-circle-btn pubg-arc-aim" type="button" aria-label="Scope / Aim">🎯</button>
@@ -400,7 +415,8 @@
         <div id="touch-veh-right" class="touch-right-zone" hidden>
           <div id="touch-tractor-row" class="touch-context-row" hidden>
             <button id="touch-hitch-btn" class="touch-btn touch-ctx-btn" type="button">🔗 Hitch</button>
-            <button id="touch-tool-btn" class="touch-btn touch-ctx-btn" type="button">▶️ Tool</button>
+            <button id="touch-tool-btn" class="touch-btn touch-ctx-btn" type="button">▶️ Start</button>
+            <button id="touch-undo-btn" class="touch-btn touch-ctx-btn" type="button" hidden>↩ Undo</button>
             <button id="touch-refill-btn" class="touch-btn touch-ctx-btn" type="button">💧 Refill</button>
             <button id="touch-veh-interact-btn" class="touch-btn touch-ctx-btn" type="button" hidden>💲 Sell</button>
           </div>
@@ -465,9 +481,12 @@
               <span class="fs-brand-sub" id="shop-title">ISLAND STORE</span>
             </div>
 
-            <nav class="fs-top-tabs" id="shop-top-tabs" aria-label="Store views">
+            <nav class="fs-top-tabs" id="shop-top-tabs" aria-label="Store and Farming views">
               <button type="button" class="fs-top-tab is-active" data-top-tab="store">
                 🛒 STORE
+              </button>
+              <button type="button" class="fs-top-tab" data-top-tab="farming">
+                🌾 FARMING
               </button>
               <button type="button" class="fs-top-tab" data-top-tab="garage">
                 🏠 GARAGE
@@ -501,6 +520,16 @@
             </aside>
 
             <main class="fs-main-area">
+              <div class="fs-toolbar">
+                <input
+                  id="shop-search-input"
+                  class="fs-search-input"
+                  type="search"
+                  placeholder="🔍 Search vehicles, tools, seeds, weapons..."
+                  aria-label="Search store and farming items"
+                />
+                <span class="fs-store-notice" id="shop-location-notice" hidden></span>
+              </div>
               <div class="fs-sell-strip" id="shop-sell-bar"></div>
               <div class="fs-item-grid" id="shop-grid"></div>
             </main>
@@ -511,6 +540,7 @@
               </div>
               <div class="fs-insp-stage" id="shop-insp-stage" title="Drag to rotate 3D preview"></div>
               <h3 class="fs-insp-name" id="shop-insp-name">Select an Item</h3>
+              <p class="fs-insp-compat" id="shop-insp-compat" hidden></p>
               <p class="fs-insp-desc" id="shop-insp-desc">
                 Click any vehicle, farming tool, weapon, or supply item to inspect specs.
               </p>
@@ -519,9 +549,14 @@
                 <span>Price:</span>
                 <strong id="shop-insp-price">🪙 0</strong>
               </div>
+              <p class="fs-insp-hint" id="shop-insp-hint" hidden></p>
               <button id="shop-insp-buy" class="fs-buy-now" type="button">
                 🛒 Buy Now
               </button>
+              <div id="shop-confirm-row" class="fs-confirm-row" hidden>
+                <button id="shop-confirm-yes" class="fs-buy-now is-confirm" type="button">✅ Confirm Purchase</button>
+                <button id="shop-confirm-no" class="fs-back-btn" type="button">Cancel</button>
+              </div>
             </aside>
           </div>
 
@@ -861,6 +896,24 @@
               <span>▶ Back to Game</span>
               <kbd>Esc</kbd>
             </button>
+
+            <div class="game-menu-group-label">Gameplay &amp; Farming</div>
+            <button id="menu-farm-toggle" class="game-menu-btn" type="button">
+              <span>🌾 Farming Manager</span>
+              <kbd>O</kbd>
+            </button>
+            <button
+              id="controls-toggle"
+              class="game-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="controls-menu"
+            >
+              <span>🎮 Keybinds &amp; Help</span>
+              <span class="game-menu-arrow">›</span>
+            </button>
+
+            <div class="game-menu-group-label">Worlds &amp; Online</div>
             <button
               id="multiplayer-toggle"
               class="game-menu-btn"
@@ -878,23 +931,15 @@
               aria-expanded="false"
               aria-controls="save-menu"
             >
-              <span>💾 Save &amp; Quit to Worlds</span>
+              <span>💾 Save &amp; Switch Worlds</span>
               <span class="game-menu-arrow">›</span>
             </button>
             <button id="menu-export-btn" class="game-menu-btn" type="button">
               <span>⬇️ Export World Backup (.json)</span>
               <kbd>F5</kbd>
             </button>
-            <button
-              id="controls-toggle"
-              class="game-menu-btn"
-              type="button"
-              aria-expanded="false"
-              aria-controls="controls-menu"
-            >
-              <span>🎮 Keybinds</span>
-              <span class="game-menu-arrow">›</span>
-            </button>
+
+            <div class="game-menu-group-label">Settings &amp; System</div>
             <button
               id="settings-toggle"
               class="game-menu-btn"
@@ -902,7 +947,7 @@
               aria-expanded="false"
               aria-controls="settings-menu"
             >
-              <span>🛠️ Graphics, Sensitivity &amp; Layout</span>
+              <span>🛠️ Graphics, Sensitivity &amp; Touch Layout</span>
               <span class="game-menu-arrow">›</span>
             </button>
             <button
@@ -912,7 +957,7 @@
               aria-expanded="false"
               aria-controls="admin-menu"
             >
-              <span>⚙️ Admin Tuning</span>
+              <span>⚙️ World Tuning</span>
               <kbd>F9</kbd>
             </button>
             <button id="sound-toggle" class="game-menu-btn" type="button" aria-pressed="false">

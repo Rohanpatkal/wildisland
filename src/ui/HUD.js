@@ -1,7 +1,11 @@
 import { ITEMS } from '../entities/Inventory.js';
 import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../entities/ShopCatalog.js';
+import { defaultConfigManager } from '../core/ConfigManager.js';
 import { renderPirateRadar, renderVehicleMinimap } from './RadarRenderer.js';
 import { StorePreview } from './StorePreview.js';
+import { StoreAndFarmingUI } from './panels/StoreAndFarmingUI.js';
+import { TouchControlsUI } from './panels/TouchControlsUI.js';
+import { VehicleHUDUI } from './panels/VehicleHUDUI.js';
 
 /**
  * Manages the accessible HUD: top stats/wave timer/buttons, FS25-inspired Store UI
@@ -20,6 +24,7 @@ export class HUD {
     onSendChat,
     onToggleInventory,
     onToggleShop,
+    onToggleFarmHub,
     onToggleAdmin,
     onToggleControls,
     onBackToMenuFromControls,
@@ -78,13 +83,12 @@ export class HUD {
     this.farmSubEl = document.getElementById('farm-sub');
     this.vehicleHudEl = document.getElementById('vehicle-hud');
     this.vehControlsCardEl = document.getElementById('veh-controls-card');
-    this.vehControlsCollapsed = false;
+    this.vehControlsToggleBtn = document.getElementById('veh-controls-toggle');
     this.vehControlsListEl = document.getElementById('veh-controls-list');
     this.vehWeatherIconEl = document.getElementById('veh-weather-icon');
     this.vehWeatherTextEl = document.getElementById('veh-weather-text');
     this.vehClockEl = document.getElementById('veh-clock');
     this.vehDateEl = document.getElementById('veh-date');
-    this.vehCoinsEl = document.getElementById('veh-coins');
     this.vehEquipIconEl = document.getElementById('veh-equip-icon');
     this.vehEquipNameEl = document.getElementById('veh-equip-name');
     this.vehEquipStateEl = document.getElementById('veh-equip-state');
@@ -96,9 +100,6 @@ export class HUD {
     this.vehAlert1El = document.getElementById('veh-alert-1');
     this.vehAlert1TitleEl = document.getElementById('veh-alert-1-title');
     this.vehAlert1SubEl = document.getElementById('veh-alert-1-sub');
-    this.vehAlert2El = document.getElementById('veh-alert-2');
-    this.vehAlert2TitleEl = document.getElementById('veh-alert-2-title');
-    this.vehAlert2SubEl = document.getElementById('veh-alert-2-sub');
     this.vehAlert3El = document.getElementById('veh-alert-3');
     this.vehAlert3TitleEl = document.getElementById('veh-alert-3-title');
     this.vehAlert3SubEl = document.getElementById('veh-alert-3-sub');
@@ -114,7 +115,8 @@ export class HUD {
     this.vehHealthFillEl = document.getElementById('veh-health-fill');
     this.vehHealthPctEl = document.getElementById('veh-health-pct');
     this.vehGearLabelEl = document.getElementById('veh-gear-label');
-    this.lastVehControlKey = null;
+    this.farmHubToggleBtn = document.getElementById('farm-hub-toggle');
+    this.menuFarmToggleBtn = document.getElementById('menu-farm-toggle');
     this.coinsValueEl = document.getElementById('coins-value');
     this.shopCoinsEl = document.getElementById('shop-coins');
     this.shopSellBarEl = document.getElementById('shop-sell-bar');
@@ -125,9 +127,16 @@ export class HUD {
     this.shopInspBadgeEl = document.getElementById('shop-insp-badge');
     this.shopInspNameEl = document.getElementById('shop-insp-name');
     this.shopInspDescEl = document.getElementById('shop-insp-desc');
+    this.shopInspCompatEl = document.getElementById('shop-insp-compat');
     this.shopInspSpecsEl = document.getElementById('shop-insp-specs');
     this.shopInspPriceEl = document.getElementById('shop-insp-price');
+    this.shopInspHintEl = document.getElementById('shop-insp-hint');
     this.shopInspBuyBtn = document.getElementById('shop-insp-buy');
+    this.shopConfirmRowEl = document.getElementById('shop-confirm-row');
+    this.shopConfirmYesBtn = document.getElementById('shop-confirm-yes');
+    this.shopConfirmNoBtn = document.getElementById('shop-confirm-no');
+    this.shopSearchInputEl = document.getElementById('shop-search-input');
+    this.shopLocationNoticeEl = document.getElementById('shop-location-notice');
     this.storageMenuEl = document.getElementById('storage-menu');
     this.storageCapPillEl = document.getElementById('storage-cap-pill');
     this.storageMarketStripEl = document.getElementById('storage-market-strip');
@@ -301,16 +310,19 @@ export class HUD {
     this.touchAimBtn = document.getElementById('touch-aim-btn');
     this.touchJumpBtn = document.getElementById('touch-jump-btn');
     this.touchReloadBtn = document.getElementById('touch-reload-btn');
+    this.touchModeBtn = document.getElementById('touch-mode-btn');
     this.touchUseBtn = document.getElementById('touch-use-btn');
     this.touchInteractBtn = document.getElementById('touch-interact-btn');
     this.touchDriveBtn = document.getElementById('touch-drive-btn');
     this.touchSteerLeftBtn = document.getElementById('touch-steer-left');
     this.touchSteerRightBtn = document.getElementById('touch-steer-right');
     this.touchExitBtn = document.getElementById('touch-exit-btn');
+    this.touchCamBtn = document.getElementById('touch-cam-btn');
     this.touchTractorRowEl = document.getElementById('touch-tractor-row');
     this.touchTankRowEl = document.getElementById('touch-tank-row');
     this.touchHitchBtn = document.getElementById('touch-hitch-btn');
     this.touchToolBtn = document.getElementById('touch-tool-btn');
+    this.touchUndoBtn = document.getElementById('touch-undo-btn');
     this.touchRefillBtn = document.getElementById('touch-refill-btn');
     this.touchVehInteractBtn = document.getElementById('touch-veh-interact-btn');
     this.touchTankFireBtn = document.getElementById('touch-tank-fire-btn');
@@ -366,15 +378,127 @@ export class HUD {
     this.onImportSaveFile = onImportSaveFile;
     this.market = null;
 
+    this.uiConfig = defaultConfigManager.getDomain('ui') || {};
     this.storePreview = new StorePreview();
-    this.activeTopTab = 'store'; // 'store' | 'garage' | 'sell'
-    this.activeShopCategory = 'all';
-    this.selectedShopItemId = SHOP_CATALOG[0].id;
-    this.lastShopState = { coins: 150, ownership: {}, inventory: null };
+    this.storeUI = new StoreAndFarmingUI({
+      catalog: SHOP_CATALOG,
+      categories: SHOP_CATEGORIES,
+      storePreview: this.storePreview,
+      uiConfig: this.uiConfig.store,
+      refs: {
+        topTabsEl: this.shopTopTabsEl,
+        quickSellBtn: this.shopQuickSellBtn,
+        tabsEl: this.shopTabsEl,
+        sellBarEl: this.shopSellBarEl,
+        gridEl: this.shopGridEl,
+        searchInput: this.shopSearchInputEl,
+        locationNoticeEl: this.shopLocationNoticeEl,
+        inspBadgeEl: this.shopInspBadgeEl,
+        inspStageEl: this.shopInspStageEl,
+        inspNameEl: this.shopInspNameEl,
+        inspCompatEl: this.shopInspCompatEl,
+        inspDescEl: this.shopInspDescEl,
+        inspSpecsEl: this.shopInspSpecsEl,
+        inspPriceEl: this.shopInspPriceEl,
+        inspHintEl: this.shopInspHintEl,
+        inspBuyBtn: this.shopInspBuyBtn,
+        confirmRowEl: this.shopConfirmRowEl,
+        confirmYesBtn: this.shopConfirmYesBtn,
+        confirmNoBtn: this.shopConfirmNoBtn,
+      },
+      callbacks: {
+        onPurchaseItem: (item) => this.onPurchaseItem?.(item),
+        onSellResource: (id) => this.onSellResource?.(id),
+        onSellAll: () => this.onSellAll?.(),
+        getSellPrice: (id) => this._getSellPrice(id),
+        getTrendLabel: (id) => this._getTrendLabel(id),
+      },
+    });
     this.pickedSlotIndex = null;
     this.bannerTimer = null;
 
+    this.vehicleHUD = new VehicleHUDUI({
+      rootEl: this.vehicleHudEl,
+      controlsCardEl: this.vehControlsCardEl,
+      controlsListEl: this.vehControlsListEl,
+      controlsToggleBtn: this.vehControlsToggleBtn,
+      weatherIconEl: this.vehWeatherIconEl,
+      weatherTextEl: this.vehWeatherTextEl,
+      clockEl: this.vehClockEl,
+      dateEl: this.vehDateEl,
+      equipIconEl: this.vehEquipIconEl,
+      equipNameEl: this.vehEquipNameEl,
+      equipStateEl: this.vehEquipStateEl,
+      equipFillEl: this.vehEquipFillEl,
+      equipRowsEl: this.vehEquipRowsEl,
+      minimapCtx: this.vehMinimapCtx,
+      minimapCoordsEl: this.vehMinimapCoordsEl,
+      kphEl: this.vehKphEl,
+      rpmEl: this.vehRpmEl,
+      hrsEl: this.vehHrsEl,
+      speedoArcEl: this.vehSpeedoArcEl,
+      gearDEl: this.vehGearDEl,
+      gearNEl: this.vehGearNEl,
+      gearREl: this.vehGearREl,
+      gearLabelEl: this.vehGearLabelEl,
+      fuelFillEl: this.vehFuelFillEl,
+      fuelPctEl: this.vehFuelPctEl,
+      healthFillEl: this.vehHealthFillEl,
+      healthPctEl: this.vehHealthPctEl,
+      alert1El: this.vehAlert1El,
+      alert1TitleEl: this.vehAlert1TitleEl,
+      alert1SubEl: this.vehAlert1SubEl,
+      alert3El: this.vehAlert3El,
+      alert3TitleEl: this.vehAlert3TitleEl,
+      alert3SubEl: this.vehAlert3SubEl,
+      renderMinimapFn: renderVehicleMinimap,
+      uiConfig: this.uiConfig.hud,
+    });
+
+    this.touchUI = new TouchControlsUI({
+      uiConfig: this.uiConfig.touch,
+      isEditingLayoutFn: () => Boolean(this.editingLayout),
+      refs: {
+        rootEl: this.touchControlsEl,
+        footLeftEl: this.touchFootLeftEl,
+        footRightEl: this.touchFootRightEl,
+        vehLeftEl: this.touchVehLeftEl,
+        vehRightEl: this.touchVehRightEl,
+        joyBaseEl: this.touchJoyBaseEl,
+        joyKnobEl: this.touchJoyKnobEl,
+        fireBtn: this.touchFireBtn,
+        fireLabelEl: this.touchFireLabelEl,
+        fireLeftBtn: this.touchFireLeftBtn,
+        aimBtn: this.touchAimBtn,
+        jumpBtn: this.touchJumpBtn,
+        reloadBtn: this.touchReloadBtn,
+        modeBtn: this.touchModeBtn,
+        useBtn: this.touchUseBtn,
+        interactBtn: this.touchInteractBtn,
+        driveBtn: this.touchDriveBtn,
+        weaponModeEl: this.weaponModeEl,
+        steerLeftBtn: this.touchSteerLeftBtn,
+        steerRightBtn: this.touchSteerRightBtn,
+        exitBtn: this.touchExitBtn,
+        camBtn: this.touchCamBtn,
+        tractorRowEl: this.touchTractorRowEl,
+        tankRowEl: this.touchTankRowEl,
+        hitchBtn: this.touchHitchBtn,
+        toolBtn: this.touchToolBtn,
+        undoBtn: this.touchUndoBtn,
+        refillBtn: this.touchRefillBtn,
+        vehInteractBtn: this.touchVehInteractBtn,
+        tankFireBtn: this.touchTankFireBtn,
+        brakeBtn: this.touchBrakeBtn,
+        revBtn: this.touchRevBtn,
+        gasBtn: this.touchGasBtn,
+      },
+    });
+
     this.resourcesToggleBtn?.addEventListener('click', () => this.toggleStatsDrawer());
+    this.vehControlsToggleBtn?.addEventListener('click', () => this.toggleVehicleControls());
+    this.farmHubToggleBtn?.addEventListener('click', () => onToggleFarmHub?.());
+    this.menuFarmToggleBtn?.addEventListener('click', () => onToggleFarmHub?.());
     this.menuToggleBtn.addEventListener('click', onTogglePause);
     this.resumeBtn.addEventListener('click', onTogglePause);
     this.resetBtn.addEventListener('click', onReset);
@@ -500,31 +624,6 @@ export class HUD {
       this.soundToggleBtn.setAttribute('aria-pressed', String(Boolean(muted)));
     });
 
-    this.shopTopTabsEl?.querySelectorAll('[data-top-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.activeTopTab = btn.dataset.topTab;
-        this.renderShop(
-          this.lastShopState.coins,
-          this.lastShopState.ownership,
-          this.lastShopState.inventory
-        );
-      });
-    });
-
-    this.shopQuickSellBtn?.addEventListener('click', () => {
-      this.activeTopTab = 'sell';
-      this.renderShop(
-        this.lastShopState.coins,
-        this.lastShopState.ownership,
-        this.lastShopState.inventory
-      );
-    });
-
-    this.shopInspBuyBtn?.addEventListener('click', () => {
-      const item = SHOP_CATALOG.find((i) => i.id === this.selectedShopItemId);
-      if (item) this.onPurchaseItem(item);
-    });
-
     this.reducedMotionToggle.addEventListener('change', (e) => {
       onToggleReducedMotion(e.target.checked);
     });
@@ -597,287 +696,11 @@ export class HUD {
   }
 
   bindTouchInput(input) {
-    if (!input) return;
-    let joyTouchId = null;
-    const maxRadius = 44;
-
-    const resetJoy = () => {
-      joyTouchId = null;
-      input.setTouchMove(0, 0);
-      if (this.touchJoyKnobEl) {
-        this.touchJoyKnobEl.style.transform = 'translate(0px, 0px)';
-      }
-    };
-
-    const updateJoyPoint = (clientX, clientY) => {
-      if (!this.touchJoyBaseEl) return;
-      const rect = this.touchJoyBaseEl.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxRadius) {
-        const s = maxRadius / dist;
-        dx *= s;
-        dy *= s;
-      }
-      if (this.touchJoyKnobEl) {
-        this.touchJoyKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-      }
-      input.setTouchMove(-dy / maxRadius, dx / maxRadius);
-    };
-
-    if (this.touchJoyBaseEl) {
-      this.touchJoyBaseEl.addEventListener(
-        'touchstart',
-        (e) => {
-          if (this.editingLayout) return;
-          if (e.cancelable) e.preventDefault();
-          if (joyTouchId === null && e.changedTouches.length > 0) {
-            const t = e.changedTouches[0];
-            joyTouchId = t.identifier;
-            updateJoyPoint(t.clientX, t.clientY);
-          }
-        },
-        { passive: false }
-      );
-      this.touchJoyBaseEl.addEventListener(
-        'touchmove',
-        (e) => {
-          if (this.editingLayout) return;
-          for (const t of e.changedTouches) {
-            if (t.identifier === joyTouchId) {
-              if (e.cancelable) e.preventDefault();
-              updateJoyPoint(t.clientX, t.clientY);
-              break;
-            }
-          }
-        },
-        { passive: false }
-      );
-      const endJoy = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === joyTouchId) {
-            if (e.cancelable) e.preventDefault();
-            resetJoy();
-            break;
-          }
-        }
-      };
-      this.touchJoyBaseEl.addEventListener('touchend', endJoy, { passive: false });
-      this.touchJoyBaseEl.addEventListener('touchcancel', endJoy, { passive: false });
-    }
-
-    const bindHold = (btn, holdName) => {
-      if (!btn) return;
-      const onStart = (e) => {
-        if (this.editingLayout) return;
-        if (e.cancelable) e.preventDefault();
-        btn.classList.add('is-active');
-        input.setTouchHold(holdName, true);
-      };
-      const onEnd = (e) => {
-        if (this.editingLayout) return;
-        if (e.cancelable) e.preventDefault();
-        btn.classList.remove('is-active');
-        input.setTouchHold(holdName, false);
-      };
-      btn.addEventListener('touchstart', onStart, { passive: false });
-      btn.addEventListener('touchend', onEnd, { passive: false });
-      btn.addEventListener('touchcancel', onEnd, { passive: false });
-      btn.addEventListener('mousedown', onStart);
-      btn.addEventListener('mouseup', onEnd);
-      btn.addEventListener('mouseleave', onEnd);
-    };
-
-    const bindTap = (btn, keyCode) => {
-      if (!btn) return;
-      const fireTap = (e) => {
-        if (this.editingLayout) return;
-        if (e.cancelable) e.preventDefault();
-        input.triggerTouchKey(keyCode);
-      };
-      btn.addEventListener('touchstart', fireTap, { passive: false });
-      btn.addEventListener('click', (e) => {
-        if (this.editingLayout) return;
-        // Touchstart already pulses key on touch devices; allow mouse clicks when previewing on desktop
-        if (e.detail > 0) input.triggerTouchKey(keyCode);
-      });
-    };
-
-    bindHold(this.touchFireLeftBtn, 'fire');
-    bindHold(this.touchTankFireBtn, 'fire');
-    bindHold(this.touchGasBtn, 'gas');
-    bindHold(this.touchRevBtn, 'rev');
-    bindHold(this.touchBrakeBtn, 'brake');
-    bindHold(this.touchSteerLeftBtn, 'steerLeft');
-    bindHold(this.touchSteerRightBtn, 'steerRight');
-
-    // PUBG-style Right Fire Trigger supports Drag-to-Aim while holding Fire!
-    if (this.touchFireBtn) {
-      let fireTouchId = null;
-      let fireLastX = 0;
-      let fireLastY = 0;
-
-      this.touchFireBtn.addEventListener(
-        'touchstart',
-        (e) => {
-          if (this.editingLayout) return;
-          if (e.cancelable) e.preventDefault();
-          if (fireTouchId === null && e.changedTouches.length > 0) {
-            const t = e.changedTouches[0];
-            fireTouchId = t.identifier;
-            fireLastX = t.clientX;
-            fireLastY = t.clientY;
-            this.touchFireBtn.classList.add('is-active');
-            input.setTouchHold('fire', true);
-          }
-        },
-        { passive: false }
-      );
-      this.touchFireBtn.addEventListener(
-        'touchmove',
-        (e) => {
-          if (this.editingLayout) return;
-          for (const t of e.changedTouches) {
-            if (t.identifier === fireTouchId) {
-              if (e.cancelable) e.preventDefault();
-              input.addTouchLookDelta(t.clientX - fireLastX, t.clientY - fireLastY);
-              fireLastX = t.clientX;
-              fireLastY = t.clientY;
-              break;
-            }
-          }
-        },
-        { passive: false }
-      );
-      const endFire = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === fireTouchId) {
-            if (e.cancelable) e.preventDefault();
-            fireTouchId = null;
-            this.touchFireBtn.classList.remove('is-active');
-            input.setTouchHold('fire', false);
-            break;
-          }
-        }
-      };
-      this.touchFireBtn.addEventListener('touchend', endFire, { passive: false });
-      this.touchFireBtn.addEventListener('touchcancel', endFire, { passive: false });
-      this.touchFireBtn.addEventListener('mousedown', (e) => {
-        if (this.editingLayout) return;
-        e.preventDefault();
-        this.touchFireBtn.classList.add('is-active');
-        input.setTouchHold('fire', true);
-      });
-      const stopMouseFire = () => {
-        this.touchFireBtn.classList.remove('is-active');
-        input.setTouchHold('fire', false);
-      };
-      this.touchFireBtn.addEventListener('mouseup', stopMouseFire);
-      this.touchFireBtn.addEventListener('mouseleave', stopMouseFire);
-    }
-
-    if (this.touchAimBtn) {
-      const onAimToggle = (e) => {
-        if (this.editingLayout) return;
-        if (e.cancelable) e.preventDefault();
-        const active = input.toggleTouchAim();
-        this.touchAimBtn.classList.toggle('is-active', active);
-      };
-      this.touchAimBtn.addEventListener('touchstart', onAimToggle, { passive: false });
-      this.touchAimBtn.addEventListener('click', (e) => {
-        if (e.detail > 0) onAimToggle(e);
-      });
-    }
-
-    if (this.weaponModeEl) {
-      this.weaponModeEl.addEventListener('touchstart', (e) => {
-        if (e.cancelable) e.preventDefault();
-        input.triggerTouchKey('KeyB');
-      }, { passive: false });
-      this.weaponModeEl.addEventListener('click', (e) => {
-        if (e.detail > 0) input.triggerTouchKey('KeyB');
-      });
-    }
-
-    bindTap(this.touchJumpBtn, 'Space');
-    bindTap(this.touchReloadBtn, 'KeyR');
-    bindTap(this.touchUseBtn, 'KeyF');
-    bindTap(this.touchInteractBtn, 'KeyG');
-    bindTap(this.touchDriveBtn, 'KeyV');
-    bindTap(this.touchExitBtn, 'KeyV');
-    bindTap(this.touchHitchBtn, 'KeyT');
-    bindTap(this.touchToolBtn, 'KeyN');
-    bindTap(this.touchRefillBtn, 'KeyR');
-    bindTap(this.touchVehInteractBtn, 'KeyG');
+    this.touchUI?.bindInput(input);
   }
 
   setTouchHUDState(state) {
-    if (!this.touchControlsEl) return;
-    if (!this.touchEnabled || !state) {
-      this.touchControlsEl.hidden = true;
-      return;
-    }
-
-    this.touchControlsEl.hidden = false;
-    const driving = Boolean(state.drivingMode);
-    if (this.touchFootLeftEl) this.touchFootLeftEl.hidden = driving;
-    if (this.touchFootRightEl) this.touchFootRightEl.hidden = driving;
-    if (this.touchVehLeftEl) this.touchVehLeftEl.hidden = !driving;
-    if (this.touchVehRightEl) this.touchVehRightEl.hidden = !driving;
-
-    if (!driving) {
-      if (this.touchFireBtn) {
-        this.touchFireBtn.hidden = !state.hasPrimaryAction;
-      }
-      if (this.touchFireLabelEl) {
-        this.touchFireLabelEl.textContent = state.fireShortLabel || 'FIRE';
-      }
-      if (this.touchFireLeftBtn) {
-        this.touchFireLeftBtn.hidden = !state.hasPrimaryAction;
-      }
-      if (this.touchAimBtn) {
-        this.touchAimBtn.hidden = !state.hasAimAction;
-        this.touchAimBtn.textContent = state.aimIcon || '🎯';
-        this.touchAimBtn.classList.toggle('is-active', Boolean(state.aimActive));
-      }
-      if (this.touchReloadBtn) this.touchReloadBtn.hidden = !state.hasGun;
-      if (this.touchUseBtn) this.touchUseBtn.hidden = !state.hasConsumable;
-      if (this.touchInteractBtn) {
-        this.touchInteractBtn.hidden = !state.interactLabel;
-        if (state.interactLabel) this.touchInteractBtn.textContent = state.interactLabel;
-      }
-      if (this.touchDriveBtn) {
-        this.touchDriveBtn.hidden = !state.driveLabel;
-        if (state.driveLabel) this.touchDriveBtn.textContent = state.driveLabel;
-      }
-    } else {
-      const isTractor = state.drivingMode === 'tractor';
-      const isTank = state.drivingMode === 'tank';
-      if (this.touchTractorRowEl) this.touchTractorRowEl.hidden = !isTractor;
-      if (this.touchTankRowEl) this.touchTankRowEl.hidden = !isTank;
-      if (isTractor) {
-        if (this.touchHitchBtn) {
-          this.touchHitchBtn.hidden = !state.canHitch;
-          this.touchHitchBtn.textContent = state.hasAttached ? '🔓 Detach' : '🔗 Hitch';
-        }
-        if (this.touchToolBtn) {
-          this.touchToolBtn.hidden = !state.hasAttached;
-          this.touchToolBtn.textContent = state.toolActive ? '⏸️ Stop' : '▶️ Start';
-          this.touchToolBtn.classList.toggle('is-active', Boolean(state.toolActive));
-        }
-        if (this.touchRefillBtn) {
-          this.touchRefillBtn.hidden = !state.refillLabel;
-          if (state.refillLabel) this.touchRefillBtn.textContent = state.refillLabel;
-        }
-        if (this.touchVehInteractBtn) {
-          this.touchVehInteractBtn.hidden = !state.vehInteractLabel;
-          if (state.vehInteractLabel) this.touchVehInteractBtn.textContent = state.vehInteractLabel;
-        }
-      }
-    }
+    this.touchUI?.updateState(this.touchEnabled, state);
   }
 
   _bindSettingsUI() {
@@ -1633,150 +1456,11 @@ export class HUD {
   }
 
   toggleVehicleControls() {
-    this.vehControlsCollapsed = !this.vehControlsCollapsed;
-    if (this.vehControlsCardEl) {
-      this.vehControlsCardEl.hidden = this.vehControlsCollapsed;
-    }
+    this.vehicleHUD?.toggleControls();
   }
 
   setVehicleHUD(data) {
-    if (!this.vehicleHudEl) return;
-    document.body.classList.toggle('is-driving', Boolean(data));
-    if (!data) {
-      this.vehicleHudEl.hidden = true;
-      return;
-    }
-    this.vehicleHudEl.hidden = false;
-    if (this.vehControlsCardEl) {
-      this.vehControlsCardEl.hidden = this.vehControlsCollapsed;
-    }
-
-    // 1. Compact essential Controls list
-    const controlKey = `${data.mode}:${data.attachedType || 'none'}`;
-    if (this.vehControlsListEl && this.lastVehControlKey !== controlKey) {
-      this.lastVehControlKey = controlKey;
-      const rows = [
-        ['W / S', 'Drive / Reverse'],
-        ['A / D', 'Steer Left / Right'],
-        ['SPACE', 'Hand Brake'],
-      ];
-      if (data.mode === 'tractor') {
-        rows.push(['SHIFT', 'Creep Gear']);
-        rows.push(['T / N', 'Hitch / Start Tool']);
-        rows.push(['G / X', 'Grass Undo / Mode']);
-        rows.push(['R / C', 'Refill / Center Cam']);
-      } else if (data.mode === 'tank') {
-        rows.push(['LMB', 'Fire 120mm Cannon']);
-      }
-      rows.push(['V / H', 'Exit / Hide Help']);
-      this.vehControlsListEl.innerHTML = '';
-      for (const [key, label] of rows) {
-        const li = document.createElement('li');
-        li.innerHTML = `<kbd>${key}</kbd><span>${label}</span>`;
-        this.vehControlsListEl.appendChild(li);
-      }
-    }
-
-    // 2. Game status bar: weather, temperature, time, date & money
-    if (this.vehWeatherIconEl) this.vehWeatherIconEl.textContent = data.weatherIcon || '☀️';
-    if (this.vehWeatherTextEl) this.vehWeatherTextEl.textContent = data.weatherLabel || 'Clear · 24°C';
-    if (this.vehClockEl) this.vehClockEl.textContent = data.clockStr;
-    if (this.vehDateEl) this.vehDateEl.textContent = data.dateStr;
-    if (this.vehCoinsEl) this.vehCoinsEl.textContent = Number(data.coins ?? 0).toLocaleString();
-
-    // 3. Equipment & Seeding Info Card
-    if (this.vehEquipIconEl) this.vehEquipIconEl.textContent = data.equipIcon;
-    if (this.vehEquipNameEl) this.vehEquipNameEl.textContent = data.equipName;
-    if (this.vehEquipStateEl) {
-      this.vehEquipStateEl.textContent = data.equipState;
-      this.vehEquipStateEl.className = `veh-equip-state ${data.equipStateClass || ''}`.trim();
-    }
-    if (this.vehEquipFillEl) {
-      const pct = Math.max(0, Math.min(100, Math.round(data.equipBarPct)));
-      this.vehEquipFillEl.style.width = `${pct}%`;
-      this.vehEquipFillEl.classList.toggle('is-low', pct <= 20);
-    }
-    if (this.vehEquipRowsEl) {
-      this.vehEquipRowsEl.innerHTML = '';
-      for (const [label, value, accent] of data.equipRows || []) {
-        const row = document.createElement('div');
-        row.className = 'veh-equip-row';
-        row.innerHTML = `<span>${label}</span><strong class="${accent ? 'is-accent' : ''}">${value}</strong>`;
-        this.vehEquipRowsEl.appendChild(row);
-      }
-    }
-
-    // 4. Speedometer (KPH, RPM, Engine Hours, D/N/R)
-    const absSpeed = Math.abs(data.speedMs);
-    const kph = Math.round(absSpeed * 3.6);
-    const ratio = Math.min(1, absSpeed / Math.max(1, data.maxSpeedMs));
-    const rpm = Math.round(850 + ratio * 1500 + (data.throttle ? 160 : 0));
-    const hours = (data.driveSeconds / 360).toFixed(1);
-
-    if (this.vehKphEl) this.vehKphEl.textContent = String(kph);
-    if (this.vehRpmEl) this.vehRpmEl.textContent = `${rpm} RPM`;
-    if (this.vehHrsEl) this.vehHrsEl.textContent = `⏱️ ${hours} h`;
-    if (this.vehSpeedoArcEl) {
-      const arcTotal = 273;
-      this.vehSpeedoArcEl.style.strokeDashoffset = String(Math.round(arcTotal * (1 - ratio)));
-      this.vehSpeedoArcEl.style.stroke = ratio > 0.85 ? '#facc15' : '#84cc16';
-    }
-
-    const gear = data.speedMs > 0.15 ? 'D' : data.speedMs < -0.15 ? 'R' : 'N';
-    this.vehGearDEl?.classList.toggle('is-active', gear === 'D');
-    this.vehGearNEl?.classList.toggle('is-active', gear === 'N');
-    this.vehGearREl?.classList.toggle('is-active', gear === 'R');
-    const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
-    const healthPct = Math.max(0, Math.min(100, Math.round(data.healthPct ?? 100)));
-    if (this.vehGearLabelEl) {
-      this.vehGearLabelEl.textContent = data.handbrake
-        ? 'HAND BRAKE'
-        : fuelPct <= 0
-          ? 'LOW FUEL LIMP'
-          : healthPct <= 0
-            ? 'DAMAGED LIMP'
-            : data.gearLabel;
-    }
-    if (this.vehFuelFillEl) {
-      this.vehFuelFillEl.style.height = `${fuelPct}%`;
-      this.vehFuelFillEl.classList.toggle('is-low', fuelPct <= 20);
-    }
-    if (this.vehFuelPctEl) {
-      this.vehFuelPctEl.textContent = `${fuelPct}%`;
-    }
-    if (this.vehHealthFillEl) {
-      this.vehHealthFillEl.style.height = `${healthPct}%`;
-      this.vehHealthFillEl.classList.toggle('is-low', healthPct <= 25);
-    }
-    if (this.vehHealthPctEl) {
-      this.vehHealthPctEl.textContent = `${healthPct}%`;
-    }
-
-    // 5. Action-only Bottom Alerts Strip (avoid repeating top-right panel info)
-    if (this.vehAlert1El) {
-      if (data.alert1Title) {
-        this.vehAlert1El.hidden = false;
-        this.vehAlert1TitleEl.textContent = data.alert1Title;
-        this.vehAlert1SubEl.textContent = data.alert1Sub;
-      } else {
-        this.vehAlert1El.hidden = true;
-      }
-    }
-    if (this.vehAlert2El) {
-      this.vehAlert2El.hidden = true;
-    }
-    if (this.vehAlert3El) {
-      if (data.alert3Title) {
-        this.vehAlert3El.hidden = false;
-        this.vehAlert3TitleEl.textContent = data.alert3Title;
-        this.vehAlert3SubEl.textContent = data.alert3Sub;
-      } else {
-        this.vehAlert3El.hidden = true;
-      }
-    }
-
-    // 6. Live Mini-Map
-    this._renderVehicleMinimap(data);
+    this.vehicleHUD?.update(data);
   }
 
   _renderVehicleMinimap(data) {
@@ -1799,281 +1483,31 @@ export class HUD {
     }
   }
 
+  get activeTopTab() {
+    return this.storeUI?.activeTopTab || 'store';
+  }
+
+  set activeTopTab(tab) {
+    if (this.storeUI) {
+      this.storeUI.activeTopTab = tab;
+      this.storeUI.pendingConfirmItemId = null;
+    }
+  }
+
   setShopOpen(open, coins = 0, ownership = {}, inventory = null) {
     this.shopMenuEl.hidden = !open;
     if (open) {
       this.renderShop(coins, ownership, inventory);
       this.shopCloseBtn.focus();
     } else {
+      if (this.storeUI) this.storeUI.pendingConfirmItemId = null;
       this.storePreview.stopInspectorLoop();
     }
   }
 
-  _isItemOwnedUnique(item, ownership) {
-    const {
-      tractorOwned = false,
-      vehicleOwned = false,
-      tankOwned = false,
-      equipmentsOwned = {},
-    } = ownership;
-    return (
-      (item.type === 'tractor' && tractorOwned) ||
-      (item.type === 'vehicle' && vehicleOwned) ||
-      (item.type === 'tank' && tankOwned) ||
-      (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
-    );
-  }
-
-  _renderSellStrip(inventory) {
-    if (!this.shopSellBarEl) return;
-    this.shopSellBarEl.innerHTML = '';
-    if (!inventory || this.activeTopTab === 'garage') return;
-
-    const sellSpecs = [
-      { id: 'wood', icon: '🪵', label: 'Wood' },
-      { id: 'stone', icon: '🪨', label: 'Stone' },
-      { id: 'gold', icon: '✨', label: 'Gold' },
-      { id: 'crop', icon: '🌾', label: 'Wheat' },
-    ];
-    let totalValue = 0;
-    for (const spec of sellSpecs) {
-      const count = inventory.getItemCount(spec.id);
-      const val = count * this._getSellPrice(spec.id);
-      totalValue += val;
-      if (this.activeTopTab === 'store') {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sell-btn';
-        btn.disabled = count <= 0;
-        btn.textContent = `${spec.icon} ${count} (+🪙 ${val}) ${this._getTrendLabel(spec.id)}`;
-        btn.addEventListener('click', () => this.onSellResource?.(spec.id));
-        this.shopSellBarEl.appendChild(btn);
-      }
-    }
-    const allBtn = document.createElement('button');
-    allBtn.type = 'button';
-    allBtn.className = 'sell-btn';
-    allBtn.disabled = totalValue <= 0;
-    allBtn.textContent = `💰 Sell All (+🪙 ${totalValue})`;
-    allBtn.addEventListener('click', () => this.onSellAll?.());
-    this.shopSellBarEl.appendChild(allBtn);
-  }
-
   renderShop(coins, ownership = {}, inventory = null) {
-    this.lastShopState = { coins, ownership, inventory };
     this.setCoins(coins);
-
-    this.shopTopTabsEl?.querySelectorAll('[data-top-tab]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.topTab === this.activeTopTab);
-    });
-
-    this._renderSellStrip(inventory);
-
-    if (this.shopTabsEl) {
-      this.shopTabsEl.innerHTML = '';
-      for (const cat of SHOP_CATEGORIES) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'fs-cat-btn';
-        if (this.activeTopTab === 'store' && this.activeShopCategory === cat.id) {
-          btn.classList.add('is-active');
-        }
-        const iconSpan = document.createElement('span');
-        iconSpan.className = 'fs-cat-icon';
-        iconSpan.textContent = cat.icon;
-        const textSpan = document.createElement('span');
-        textSpan.textContent = cat.label;
-        btn.append(iconSpan, textSpan);
-        btn.addEventListener('click', () => {
-          this.activeTopTab = 'store';
-          this.activeShopCategory = cat.id;
-          this.renderShop(
-            this.lastShopState.coins,
-            this.lastShopState.ownership,
-            this.lastShopState.inventory
-          );
-        });
-        this.shopTabsEl.appendChild(btn);
-      }
-    }
-
-    this.shopGridEl.innerHTML = '';
-
-    if (this.activeTopTab === 'sell') {
-      const sellSpecs = [
-        { id: 'wood', icon: '🪵', label: 'Wood Logs', desc: 'Chopped timber (also used as Sand Collector fuel).' },
-        { id: 'stone', icon: '🪨', label: 'Stone Chunks', desc: 'Mined rock harvested using Mining Pickaxe.' },
-        { id: 'gold', icon: '✨', label: 'Gold Ore', desc: 'High-value ore from golden island boulders & zombies.' },
-        { id: 'crop', icon: '🌾', label: 'Wheat Harvest', desc: 'Grown via Tractor farming loop (Plow -> Seed -> Water).' },
-      ];
-      for (const spec of sellSpecs) {
-        const count = inventory ? inventory.getItemCount(spec.id) : 0;
-        const unit = this._getSellPrice(spec.id);
-        const trend = this._getTrendLabel(spec.id);
-        const card = document.createElement('div');
-        card.className = 'fs-sell-card';
-        card.innerHTML = `
-          <h4>${spec.icon} ${spec.label}</h4>
-          <p>${spec.desc}</p>
-          <div class="fs-spec-row"><span>In Inventory:</span><strong>${count}</strong></div>
-          <div class="fs-spec-row"><span>Live Market:</span><strong>🪙 ${unit} · ${trend}</strong></div>
-        `;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'fs-buy-now';
-        btn.disabled = count <= 0;
-        btn.textContent = count > 0 ? `Sell All x${count} · +🪙 ${count * unit}` : 'None in Bag';
-        btn.addEventListener('click', () => this.onSellResource?.(spec.id));
-        card.appendChild(btn);
-        this.shopGridEl.appendChild(card);
-      }
-      return;
-    }
-
-    let items =
-      this.activeShopCategory === 'all'
-        ? SHOP_CATALOG
-        : SHOP_CATALOG.filter((i) => i.category === this.activeShopCategory);
-
-    if (this.activeTopTab === 'garage') {
-      items = SHOP_CATALOG.filter((item) => {
-        if (this._isItemOwnedUnique(item, ownership)) return true;
-        return item.type === 'item' && inventory && inventory.getItemCount(item.id) > 0;
-      });
-      if (items.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'fs-garage-empty';
-        empty.textContent = 'Your Garage & Shed is empty! Switch to STORE to buy Tractor, Tools & Vehicles.';
-        this.shopGridEl.appendChild(empty);
-        return;
-      }
-    }
-
-    if (!items.some((i) => i.id === this.selectedShopItemId) && items.length > 0) {
-      this.selectedShopItemId = items[0].id;
-    }
-
-    for (const item of items) {
-      const ownedUnique = this._isItemOwnedUnique(item, ownership);
-      const inBagCount = item.type === 'item' && inventory ? inventory.getItemCount(item.id) : 0;
-
-      const card = document.createElement('div');
-      card.className = 'fs-card';
-      if (item.id === this.selectedShopItemId) card.classList.add('is-selected');
-
-      if (ownedUnique) {
-        const tag = document.createElement('span');
-        tag.className = 'fs-card-tag is-owned';
-        tag.textContent = 'OWNED';
-        card.appendChild(tag);
-      } else if (inBagCount > 0) {
-        const tag = document.createElement('span');
-        tag.className = 'fs-card-tag is-owned';
-        tag.textContent = `x${inBagCount}`;
-        card.appendChild(tag);
-      } else if (item.badge) {
-        const tag = document.createElement('span');
-        tag.className = 'fs-card-tag';
-        tag.textContent = item.badge;
-        card.appendChild(tag);
-      }
-
-      const thumb = document.createElement('img');
-      thumb.className = 'fs-card-thumb';
-      thumb.src = this.storePreview.getThumbnailUrl(item);
-      thumb.alt = item.name;
-
-      const name = document.createElement('div');
-      name.className = 'fs-card-name';
-      name.textContent = item.name;
-
-      const bottom = document.createElement('div');
-      bottom.className = 'fs-card-bottom';
-
-      const price = document.createElement('span');
-      price.className = 'fs-card-price';
-      price.textContent = `🪙 ${item.price}`;
-
-      const quickBuy = document.createElement('button');
-      quickBuy.type = 'button';
-      quickBuy.className = 'fs-quick-buy';
-      quickBuy.title = ownedUnique ? 'Already Owned' : `Quick Buy ${item.name}`;
-      quickBuy.textContent = ownedUnique ? '✓' : '🛒';
-      quickBuy.disabled = ownedUnique || coins < item.price;
-      quickBuy.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.selectedShopItemId = item.id;
-        this.onPurchaseItem(item);
-      });
-
-      bottom.append(price, quickBuy);
-      card.append(thumb, name, bottom);
-
-      card.addEventListener('click', () => {
-        this.selectedShopItemId = item.id;
-        this.shopGridEl.querySelectorAll('.fs-card').forEach((c) => c.classList.remove('is-selected'));
-        card.classList.add('is-selected');
-        this._renderInspector(item, coins, ownership, inventory);
-      });
-
-      this.shopGridEl.appendChild(card);
-    }
-
-    const activeItem = items.find((i) => i.id === this.selectedShopItemId) || items[0];
-    if (activeItem) {
-      this._renderInspector(activeItem, coins, ownership, inventory);
-    }
-  }
-
-  _renderInspector(item, coins, ownership, inventory) {
-    const ownedUnique = this._isItemOwnedUnique(item, ownership);
-    const inBag = item.type === 'item' && inventory ? inventory.getItemCount(item.id) : 0;
-
-    if (this.shopInspBadgeEl) {
-      if (ownedUnique) {
-        this.shopInspBadgeEl.hidden = false;
-        this.shopInspBadgeEl.textContent = 'IN BAY ✅';
-      } else if (inBag > 0) {
-        this.shopInspBadgeEl.hidden = false;
-        this.shopInspBadgeEl.textContent = `IN BAG: ${inBag}`;
-      } else if (item.badge) {
-        this.shopInspBadgeEl.hidden = false;
-        this.shopInspBadgeEl.textContent = item.badge;
-      } else {
-        this.shopInspBadgeEl.hidden = true;
-      }
-    }
-
-    this.storePreview.showInspector(this.shopInspStageEl, item);
-    if (this.shopInspNameEl) this.shopInspNameEl.textContent = `${item.icon} ${item.name}`;
-    if (this.shopInspDescEl) this.shopInspDescEl.textContent = item.description;
-    if (this.shopInspPriceEl) this.shopInspPriceEl.textContent = `🪙 ${item.price}`;
-
-    if (this.shopInspSpecsEl) {
-      this.shopInspSpecsEl.innerHTML = '';
-      for (const [k, v] of item.stats || []) {
-        const row = document.createElement('div');
-        row.className = 'fs-spec-row';
-        row.innerHTML = `<span>${k}</span><strong>${v}</strong>`;
-        this.shopInspSpecsEl.appendChild(row);
-      }
-    }
-
-    if (this.shopInspBuyBtn) {
-      if (ownedUnique) {
-        this.shopInspBuyBtn.disabled = true;
-        this.shopInspBuyBtn.textContent =
-          item.type === 'tractor' || item.type === 'equipment'
-            ? '✅ Owned in Farm Bay'
-            : '✅ Parked in Bay';
-      } else if (coins < item.price) {
-        this.shopInspBuyBtn.disabled = true;
-        this.shopInspBuyBtn.textContent = `🔒 Need 🪙 ${item.price}`;
-      } else {
-        this.shopInspBuyBtn.disabled = false;
-        this.shopInspBuyBtn.textContent = `🛒 Buy Now · 🪙 ${item.price}`;
-      }
-    }
+    this.storeUI?.render(coins, ownership, inventory);
   }
 
   setCrosshair({ visible, spreadRatio = 0.4, adsActive = false }) {

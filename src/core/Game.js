@@ -127,6 +127,7 @@ export class Game {
       onSendChat: (text) => this.sendChatMessage(text),
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
+      onToggleFarmHub: () => this.toggleFarmHub(),
       onToggleAdmin: () => this.toggleAdmin(),
       onToggleControls: () => this.toggleControls(),
       onBackToMenuFromControls: () => {
@@ -891,8 +892,16 @@ export class Game {
         hasAttached: Boolean(eq),
         canHitch: Boolean(eq || nearEq),
         toolActive: Boolean(this.tractor?.toolActive),
+        canUndoPlow: eq?.type === 'plow',
         refillLabel,
-        vehInteractLabel: eq?.type === 'trailer' && nearStore && eq.supply > 0 ? '💲 Sell' : '',
+        vehInteractLabel:
+          eq?.type === 'trailer' && nearStore && eq.supply > 0
+            ? '💲 Sell'
+            : eq?.type === 'plow'
+              ? this.plowRestoreMode
+                ? '🌾 Plow Mode'
+                : '🌱 Grass Mode'
+              : '',
       });
       return;
     }
@@ -942,6 +951,7 @@ export class Game {
       aimActive: adsActive,
       hasGun,
       canToggleMode: weaponId === 'rifle',
+      fireModeLabel: this.weapons?.weaponStates?.[weaponId]?.mode || 'AUTO',
       hasConsumable: isConsumable,
       interactLabel,
       driveLabel,
@@ -963,7 +973,7 @@ export class Game {
   toggleShop() {
     if (this.paused || this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen) return;
     if (!this.shopOpen && (!this.world || !this.world.isNearStore(this.player.mesh.position))) {
-      this.hud.showBanner('Walk up to the Supply Store counter (West) to shop!', 1800);
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to shop — or press O for Farming Hub!', 2000);
       return;
     }
     this.shopOpen = !this.shopOpen;
@@ -971,6 +981,22 @@ export class Game {
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
+    }
+    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
+  }
+
+  toggleFarmHub() {
+    if (this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen || this.saveOpen || this.mpOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.shopOpen = !this.shopOpen;
+    if (this.shopOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+      this.hud.activeTopTab = 'farming';
     }
     this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
   }
@@ -1098,16 +1124,42 @@ export class Game {
     for (const eq of this.equipments) {
       equipmentsOwned[eq.type] = Boolean(eq.owned);
     }
+    const fStats = this.farm?.getStats ? this.farm.getStats() : { total: 0, tilled: 0, growing: 0, ripe: 0 };
+    const eq = this.tractor?.attachedEquipment || null;
+    const canBuyHere = Boolean(this.world && this.player && this.world.isNearStore(this.player.mesh.position));
     return {
       tractorOwned: Boolean(this.tractor?.owned),
       vehicleOwned: Boolean(this.vehicle?.owned),
       tankOwned: Boolean(this.tank?.owned),
       equipmentsOwned,
+      canBuyHere,
+      farmStats: fStats,
+      siloCropCount: this.storage?.getCount ? this.storage.getCount('crop') : 0,
+      cropMarketPrice: this.market?.getPrice ? this.market.getPrice('crop') : 22,
+      tractorStatus: {
+        fuel: Math.round(this.tractor?.fuel ?? 0),
+        maxFuel: Math.round(this.tractor?.maxFuel ?? 100),
+        health: Math.round(this.tractor?.health ?? 100),
+        maxHealth: Math.round(this.tractor?.maxHealth ?? 100),
+        attachedName: eq?.name || 'None',
+        attachedType: eq?.type || null,
+        supply: eq?.supply ?? 0,
+        maxSupply: eq?.maxSupply ?? 0,
+        toolActive: Boolean(this.tractor?.toolActive),
+      },
     };
   }
 
   purchaseShopItem(item) {
-    if (this.coins < item.price) return;
+    if (this.world && this.player && !this.world.isNearStore(this.player.mesh.position)) {
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to purchase items!', 2000);
+      return;
+    }
+    if (this.coins < item.price) {
+      const deficit = item.price - this.coins;
+      this.hud.showBanner(`Need 🪙 ${deficit} more Coins to buy ${item.name}!`, 2000);
+      return;
+    }
 
     if (item.type === 'tractor') {
       if (this.tractor.owned) return;
@@ -1560,6 +1612,8 @@ export class Game {
       this.hud.toggleStatsDrawer();
     } else if (this.input.isShopPressed() && !this.player?.dead && this.activeWorldId) {
       this._handleInteractG();
+    } else if (this.input.isFarmHubPressed() && !this.player?.dead && this.activeWorldId) {
+      this.toggleFarmHub();
     } else if (this.input.isInventoryPressed() && this.activeWorldId) {
       this.toggleInventory();
     }

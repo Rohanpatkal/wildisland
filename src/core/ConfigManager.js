@@ -9,6 +9,7 @@ import worldDefaults from '../../config/world.config.json' with { type: 'json' }
 import piratesDefaults from '../../config/pirates.config.json' with { type: 'json' };
 import performanceDefaults from '../../config/performance.config.json' with { type: 'json' };
 import graphicsDefaults from '../../config/graphics.config.json' with { type: 'json' };
+import uiDefaults from '../../config/ui.config.json' with { type: 'json' };
 
 const BUNDLED_DEFAULTS = {
   game: gameDefaults,
@@ -21,6 +22,7 @@ const BUNDLED_DEFAULTS = {
   pirates: piratesDefaults,
   performance: performanceDefaults,
   graphics: graphicsDefaults,
+  ui: uiDefaults,
 };
 
 function cloneJson(value) {

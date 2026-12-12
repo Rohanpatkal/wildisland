@@ -287,6 +287,10 @@ export class InputManager {
     return this.wasPressed('KeyG');
   }
 
+  isFarmHubPressed() {
+    return this.wasPressed('KeyO');
+  }
+
   isVehicleInteractPressed() {
     return this.wasPressed('KeyV');
   }

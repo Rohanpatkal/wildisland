@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { defaultConfigManager } from '../../src/core/ConfigManager.js';
+import { InputManager } from '../../src/core/InputManager.js';
+import { SHOP_CATALOG, SHOP_CATEGORIES } from '../../src/entities/ShopCatalog.js';
+import {
+  buildFarmingSubcategories,
+  evaluatePurchaseAction,
+  filterCatalogItems,
+} from '../../src/ui/panels/StoreAndFarmingUI.js';
+import { TouchControlsUI } from '../../src/ui/panels/TouchControlsUI.js';
+import { VehicleHUDUI } from '../../src/ui/panels/VehicleHUDUI.js';
+
+function createFakeEl(initial = {}) {
+  const classes = new Set();
+  const attrs = new Map();
+  const listeners = new Map();
+  return {
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    innerHTML: '',
+    value: '',
+    style: {},
+    dataset: {},
+    ...initial,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, force) => {
+        const next = force !== undefined ? Boolean(force) : !classes.has(c);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+      contains: (c) => classes.has(c),
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k) ?? null,
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    dispatchEvent: (ev, payload = {}) => {
+      for (const fn of listeners.get(ev) || []) {
+        fn({ cancelable: false, detail: 1, preventDefault: () => {}, ...payload });
+      }
+    },
+  };
+}
+
+// 1. UI Config validation via ConfigManager
+const uiCfg = defaultConfigManager.getDomain('ui');
+assert.equal(uiCfg.hud.collapseVehicleControlsByDefault, true);
+assert.equal(uiCfg.hud.showDuplicateVehicleCoins, false);
+assert.equal(uiCfg.store.confirmPurchaseMinCoins, 200);
+assert.ok(uiCfg.touch.minTargetPx >= 44, 'Touch minTargetPx should be >= 44px');
+
+// 2. Store Categories & Catalog Integrity (real WildLand items only)
+assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'seeds'), 'Store should expose Seeds & Saplings category');
+const filteredAll = filterCatalogItems(SHOP_CATALOG, 'all', '');
+assert.equal(filteredAll.length, SHOP_CATALOG.length);
+const filteredSeeds = filterCatalogItems(SHOP_CATALOG, 'seeds', 'wheat');
+assert.equal(filteredSeeds.length, 1);
+assert.equal(filteredSeeds[0].id, 'wheatseed');
+assert.equal(filterCatalogItems(SHOP_CATALOG, 'farming_tools', 'nonexistent_xyz').length, 0);
+
+// 3. Farming Management Subcategories (strictly existing items)
+const farmVehicles = buildFarmingSubcategories('farm_vehicles', SHOP_CATALOG);
+assert.deepEqual(farmVehicles.map((i) => i.id), ['tractor']);
+const farmEquipment = buildFarmingSubcategories('farm_equipment', SHOP_CATALOG);
+assert.deepEqual(
+  farmEquipment.map((i) => i.id),
+  ['plow', 'seeder', 'pump', 'trailer']
+);
+const farmSeeds = buildFarmingSubcategories('farm_seeds', SHOP_CATALOG);
+assert.deepEqual(farmSeeds.map((i) => i.id), ['wheatseed', 'sapling']);
+
+// 4. Store Purchase Eligibility & Confirmation Guards
+const tractorItem = SHOP_CATALOG.find((i) => i.id === 'tractor');
+const bandageItem = SHOP_CATALOG.find((i) => i.id === 'bandage');
+assert.equal(
+  evaluatePurchaseAction({ item: tractorItem, coins: 500, ownedUnique: true }).allowed,
+  false
+);
+assert.equal(
+  evaluatePurchaseAction({ item: tractorItem, coins: 500, ownedUnique: false, canBuyHere: false }).allowed,
+  false
+);
+const poorEval = evaluatePurchaseAction({ item: tractorItem, coins: 100, ownedUnique: false, canBuyHere: true });
+assert.equal(poorEval.allowed, false);
+assert.ok(poorEval.hintText.includes('160'), 'Should state exact deficit coins in hint');
+
+const highValueEval = evaluatePurchaseAction({
+  item: tractorItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  confirmMinCoins: uiCfg.store.confirmPurchaseMinCoins,
+});
+assert.equal(highValueEval.allowed, true);
+assert.equal(highValueEval.needsConfirm, true, 'High value item >=200 coins should require confirmation');
+
+const cheapEval = evaluatePurchaseAction({
+  item: bandageItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  confirmMinCoins: uiCfg.store.confirmPurchaseMinCoins,
+});
+assert.equal(cheapEval.allowed, true);
+assert.equal(cheapEval.needsConfirm, false);
+
+// 5. VehicleHUDUI: default collapsed controls & safe toggle
+const vControlsCard = createFakeEl();
+const vControlsToggle = createFakeEl();
+const vRoot = createFakeEl();
+const vHud = new VehicleHUDUI({
+  rootEl: vRoot,
+  controlsCardEl: vControlsCard,
+  controlsToggleBtn: vControlsToggle,
+  uiConfig: uiCfg.hud,
+});
+assert.equal(vHud.controlsCollapsed, true, 'Vehicle keybind help should start collapsed by default');
+vHud.update({ mode: 'tractor', speedMs: 2.5, maxSpeedMs: 4.6, driveSeconds: 36, fuelPct: 80, healthPct: 95 });
+assert.equal(vRoot.hidden, false);
+assert.equal(vControlsCard.hidden, true);
+vHud.toggleControls();
+assert.equal(vControlsCard.hidden, false);
+assert.equal(vControlsToggle.getAttribute('aria-expanded'), 'true');
+vHud.update(null);
+assert.equal(vRoot.hidden, true);
+
+// 6. TouchControlsUI: Foot Rifle Fire Mode + Tractor Undo (X) + Center Cam (C)
+const hadWindow = 'window' in globalThis;
+const prevWindow = globalThis.window;
+globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
+const input = new InputManager(null);
+const touchRefs = {
+  rootEl: createFakeEl(),
+  footLeftEl: createFakeEl(),
+  footRightEl: createFakeEl(),
+  vehLeftEl: createFakeEl(),
+  vehRightEl: createFakeEl(),
+  tractorRowEl: createFakeEl(),
+  tankRowEl: createFakeEl(),
+  fireBtn: createFakeEl(),
+  fireLabelEl: createFakeEl(),
+  fireLeftBtn: createFakeEl(),
+  aimBtn: createFakeEl(),
+  jumpBtn: createFakeEl(),
+  reloadBtn: createFakeEl(),
+  modeBtn: createFakeEl(),
+  useBtn: createFakeEl(),
+  interactBtn: createFakeEl(),
+  driveBtn: createFakeEl(),
+  steerLeftBtn: createFakeEl(),
+  steerRightBtn: createFakeEl(),
+  exitBtn: createFakeEl(),
+  camBtn: createFakeEl(),
+  hitchBtn: createFakeEl(),
+  toolBtn: createFakeEl(),
+  undoBtn: createFakeEl(),
+  refillBtn: createFakeEl(),
+  vehInteractBtn: createFakeEl(),
+  tankFireBtn: createFakeEl(),
+  brakeBtn: createFakeEl(),
+  revBtn: createFakeEl(),
+  gasBtn: createFakeEl(),
+};
+const touchUI = new TouchControlsUI({ refs: touchRefs, uiConfig: uiCfg.touch });
+touchUI.bindInput(input);
+
+touchUI.updateState(true, {
+  drivingMode: null,
+  hasPrimaryAction: true,
+  fireShortLabel: 'FIRE',
+  hasAimAction: true,
+  hasGun: true,
+  canToggleMode: true,
+  fireModeLabel: 'SINGLE',
+});
+assert.equal(touchRefs.rootEl.hidden, false);
+assert.equal(touchRefs.modeBtn.hidden, false);
+assert.ok(touchRefs.modeBtn.textContent.includes('SINGLE'));
+touchRefs.modeBtn.dispatchEvent('click');
+assert.equal(input.isFireModePressed(), true, 'Tapping mobile mode button must pulse KeyB');
+
+touchUI.updateState(true, {
+  drivingMode: 'tractor',
+  hasAttached: true,
+  canHitch: true,
+  toolActive: true,
+  canUndoPlow: true,
+  refillLabel: '',
+  vehInteractLabel: '🌱 Grass Mode',
+});
+assert.equal(touchRefs.camBtn.hidden, false);
+assert.equal(touchRefs.undoBtn.hidden, false);
+assert.equal(touchRefs.vehInteractBtn.hidden, false);
+touchRefs.undoBtn.dispatchEvent('click');
+assert.equal(input.isRestoreGrassPressed(), true, 'Tapping Undo must pulse KeyX');
+touchRefs.camBtn.dispatchEvent('click');
+assert.equal(input.isCelebratePressed(), true, 'Tapping Cam must pulse KeyC');
+
+input._onKeyDown({ code: 'KeyO', target: { tagName: 'CANVAS' } });
+assert.equal(input.isFarmHubPressed(), true, 'KeyO should open Farming Hub');
+if (hadWindow) globalThis.window = prevWindow;
+else delete globalThis.window;
+
+// 7. DOM Consistency Verification: Check key UI IDs exist in index.html
+const html = fs.readFileSync('index.html', 'utf8');
+for (const id of [
+  'farm-hub-toggle',
+  'menu-farm-toggle',
+  'veh-controls-toggle',
+  'shop-search-input',
+  'shop-location-notice',
+  'shop-confirm-row',
+  'touch-mode-btn',
+  'touch-undo-btn',
+  'touch-cam-btn',
+]) {
+  assert.ok(html.includes(`id="${id}"`), `Expected DOM id="${id}" in index.html`);
+}
+assert.ok(!html.includes('id="veh-coins"'), 'Duplicate veh-coins should stay removed');
+assert.ok(!html.includes('id="veh-alert-2"'), 'Dead veh-alert-2 should stay removed');
+
+console.log('ALL STAGE 6 UI AUTOMATED CHECKS PASSED (7 suites)');
