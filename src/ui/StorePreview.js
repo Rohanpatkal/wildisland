@@ -40,6 +40,8 @@ export class StorePreview {
     this.lastX = 0;
     this.lastY = 0;
     this.rafId = null;
+    this._onWindowMouseUp = null;
+    this._onWindowMouseMove = null;
   }
 
   _ensureRenderer() {
@@ -67,10 +69,10 @@ export class StorePreview {
       this.lastX = e.clientX;
       this.lastY = e.clientY;
     });
-    window.addEventListener('mouseup', () => {
+    this._onWindowMouseUp = () => {
       this.dragging = false;
-    });
-    window.addEventListener('mousemove', (e) => {
+    };
+    this._onWindowMouseMove = (e) => {
       if (!this.dragging) return;
       const dx = e.clientX - this.lastX;
       const dy = e.clientY - this.lastY;
@@ -78,7 +80,9 @@ export class StorePreview {
       this.lastY = e.clientY;
       this.yaw += dx * 0.012;
       this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.008, -0.35, 0.85);
-    });
+    };
+    window.addEventListener('mouseup', this._onWindowMouseUp);
+    window.addEventListener('mousemove', this._onWindowMouseMove);
     canvas.addEventListener(
       'touchstart',
       (e) => {
@@ -240,5 +244,19 @@ export class StorePreview {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+  }
+
+  dispose() {
+    this.stopInspectorLoop();
+    if (typeof window !== 'undefined') {
+      if (this._onWindowMouseUp) window.removeEventListener('mouseup', this._onWindowMouseUp);
+      if (this._onWindowMouseMove) window.removeEventListener('mousemove', this._onWindowMouseMove);
+    }
+    this._onWindowMouseUp = null;
+    this._onWindowMouseMove = null;
+    this.pivot.clear();
+    this.thumbCache.clear();
+    this.renderer?.dispose?.();
+    this.renderer = null;
   }
 }
