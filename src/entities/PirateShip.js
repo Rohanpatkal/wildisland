@@ -1,11 +1,6 @@
 import * as THREE from 'three';
-import { GAME_SETTINGS } from '../config/settings.js';
-
-function shortestAngleDiff(from, to) {
-  let diff = (to - from + Math.PI) % (Math.PI * 2);
-  if (diff < 0) diff += Math.PI * 2;
-  return diff - Math.PI;
-}
+import { defaultConfigManager } from '../core/ConfigManager.js';
+import { shortestAngleDiff } from '../lib/MathUtils.js';
 
 /**
  * Low-poly Pirate Ship / Landing Boat operating across ocean approaches,
@@ -21,9 +16,10 @@ export class PirateShip {
     this.anchorPos = anchorPos.clone();
 
     const startDist = faction.spawnDist || 96;
+    const oceanLevel = Number(defaultConfigManager.get('world', 'oceanLevel', -0.26));
     this.startPos = new THREE.Vector3(
       Math.cos(approachAngle) * startDist,
-      GAME_SETTINGS.world.oceanLevel,
+      oceanLevel,
       Math.sin(approachAngle) * startDist
     );
 
@@ -103,7 +99,7 @@ export class PirateShip {
   }
 
   update(dt, elapsed, phase, targetWorldPos = null, cannonballsOut = null) {
-    const oceanY = GAME_SETTINGS.world.oceanLevel;
+    const oceanY = Number(defaultConfigManager.get('world', 'oceanLevel', -0.26));
     const swellY = Math.sin(elapsed * 1.9 + this.bobSeed) * 0.10;
     const rollZ = Math.cos(elapsed * 1.5 + this.bobSeed) * 0.032;
 

@@ -255,6 +255,10 @@ export class Game {
     this.applyUserSettings(this.settingsManager.data);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
     this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
+    this.saves.registerProvider('pirates', {
+      exportState: () => this.pirates?.exportState?.(),
+      importState: (state) => this.pirates?.importState?.(state),
+    });
 
     const { model, animations } = this.assets.createInstance('player');
     this.player = new Player(model, animations, {

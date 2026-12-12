@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { PIRATE_ROLES } from '../config/pirateFactions.js';
+import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
+import { createHealthBarWidget } from '../lib/HealthBarWidget.js';
+import { shortestAngleDiff } from '../lib/MathUtils.js';
+import { stepPirateAI } from '../systems/pirates/PirateAI.js';
+import { PIRATE_ROLES } from '../systems/pirates/PirateConfig.js';
 
-function shortestAngleDiff(from, to) {
-  let diff = (to - from + Math.PI) % (Math.PI * 2);
-  if (diff < 0) diff += Math.PI * 2;
-  return diff - Math.PI;
-}
+const PIRATE_LOOP_ONCE = new Set(['Death', 'Attack', 'Celebrate']);
 
 /**
  * Animated low-poly Pirate enemy supporting 5 AI roles:
@@ -37,7 +37,7 @@ export class Pirate {
 
     this.attackCooldown = 0.6 + Math.random() * 0.6;
     this.lootCooldown = 0;
-    this.carriedLoot = {}; // { crop: N, wood: N, ... }
+    this.carriedLoot = {};
     this.carriedTotal = 0;
     this.returningLoot = false;
     this.targetSpot = null;
@@ -48,7 +48,9 @@ export class Pirate {
     this.hitMeshes = [];
     this.fenceAttackEvent = null;
     this.aiState = 'Invasion';
+    this._localDisposables = [];
 
+    this.animRig = { mixer: null, actions: {}, currentState: null };
     this.mixer = null;
     this.actions = {};
     this.currentState = null;
@@ -91,6 +93,7 @@ export class Pirate {
           cloned.color.copy(clothColor);
         }
         child.material = cloned;
+        this._localDisposables.push(cloned);
       }
     });
 
@@ -126,48 +129,33 @@ export class Pirate {
       scout: 0xa78bfa,
       fighter: 0xef4444,
     };
-    this.hpGroup = new THREE.Group();
-    this.hpGroup.position.set(0, 2.2, 0);
-
-    const bg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.13),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
-    );
-    const fill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.88, 0.08),
-      new THREE.MeshBasicMaterial({ color: roleColors[this.role] || 0xef4444, side: THREE.DoubleSide })
-    );
-    fill.position.z = 0.01;
-    this.hpFill = fill;
-    this.hpGroup.add(bg, fill);
-    this.hpGroup.visible = false;
+    this.hpWidget = createHealthBarWidget({
+      width: 0.88,
+      height: 0.12,
+      yOffset: 2.2,
+      bgColor: 0x0f172a,
+      fillColor: roleColors[this.role] || 0xef4444,
+    });
+    this.hpGroup = this.hpWidget.group;
+    this.hpFill = this.hpWidget.fillMesh;
+    this.hpWidget.setVisible(false);
     this.mesh.add(this.hpGroup);
   }
 
   _setupAnimations(animations) {
-    if (!animations || animations.length === 0) return;
-    this.mixer = new THREE.AnimationMixer(this.mesh);
-    for (const clip of animations) {
-      const action = this.mixer.clipAction(clip);
-      if (clip.name === 'Death' || clip.name === 'Attack' || clip.name === 'Celebrate') {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      }
-      this.actions[clip.name] = action;
+    this.animRig = bindAnimationClips(this.mesh, animations, PIRATE_LOOP_ONCE);
+    this.mixer = this.animRig.mixer;
+    this.actions = this.animRig.actions;
+    this.currentState = this.animRig.currentState;
+    if (this.actions.Idle) {
+      this._playState('Idle', 0.05);
     }
-    this._playState('Idle', 0.05);
   }
 
   _playState(name, fade = 0.18, force = false) {
-    const next = this.actions[name];
-    if (!next) return;
-    if (!force && this.currentState === name) return;
-    const prev = this.currentState ? this.actions[this.currentState] : null;
-    if (prev && prev !== next) prev.fadeOut(fade);
-    next.reset();
-    next.fadeIn(fade);
-    next.play();
-    this.currentState = name;
+    if (playClipState(this.animRig, name, fade, force)) {
+      this.currentState = this.animRig.currentState;
+    }
   }
 
   takeDamage(amount, isHeadshot = false, knockDir = null) {
@@ -180,17 +168,15 @@ export class Pirate {
       this.knockback.copy(knockDir).setY(0).normalize().multiplyScalar(isHeadshot ? 5.2 : 3.2);
     }
 
-    if (this.hpGroup) {
-      this.hpGroup.visible = this.health > 0 && this.health < this.maxHealth;
-      const ratio = Math.max(0.01, this.health / Math.max(1, this.maxHealth));
-      this.hpFill.scale.x = ratio;
-      this.hpFill.position.x = -(1 - ratio) * 0.44;
+    if (this.hpWidget) {
+      this.hpWidget.setVisible(this.health > 0 && this.health < this.maxHealth);
+      this.hpWidget.setProgress(Math.max(0.01, this.health / Math.max(1, this.maxHealth)));
     }
 
     if (this.health <= 0) {
       this.dead = true;
       this.deathTimer = 2.6;
-      this.hpGroup.visible = false;
+      this.hpWidget?.setVisible(false);
       this._playState('Death', 0.12, true);
       return { killed: true, headshot: isHeadshot, damage: finalDmg };
     }
@@ -237,7 +223,6 @@ export class Pirate {
           blockedFenceId = obs.fenceId;
         }
         const d = Math.sqrt(dSq) || 0.001;
-        // Gently slide tangentially around solid obstacles so pirates don't get stuck on houses/rocks
         nextX = obs.x + (ox / d) * minD;
         nextZ = obs.z + (oz / d) * minD;
       }
@@ -252,149 +237,15 @@ export class Pirate {
     return blockedFenceId;
   }
 
-  /**
-   * Executes one AI step for this Pirate based on raid phase & modular role.
-   */
-  update(dt, {
-    raidPhase,
-    playerPos,
-    obstacles = [],
-    peers = [],
-    boatPos,
-    getFloorY = null,
-    lootTargets = [],
-    onStealLoot = null,
-    attackRangeOverride = 0,
-    cameraPos = null,
-    reducedMotion = false,
-  }) {
-    this.fenceAttackEvent = null;
-    if (this.mixer) this.mixer.update(dt);
+  update(dt, context) {
+    return stepPirateAI(this, dt, context);
+  }
 
-    if (this.flashTimer > 0) {
-      this.flashTimer = Math.max(0, this.flashTimer - dt);
-      const emissiveHex = this.flashTimer > 0 ? 0xff4500 : 0x000000;
-      for (const m of this.hitMeshes) {
-        if (m.material?.emissive) m.material.emissive.setHex(emissiveHex);
-      }
+  dispose() {
+    this.hpWidget?.dispose?.();
+    for (let i = 0; i < this._localDisposables.length; i += 1) {
+      this._localDisposables[i]?.dispose?.();
     }
-
-    if (this.dead) {
-      this.deathTimer -= dt;
-      if (this.deathTimer <= 0) this.readyToRemove = true;
-      return { playerDamage: 0 };
-    }
-
-    if (this.hpGroup?.visible && cameraPos) {
-      this.hpGroup.lookAt(cameraPos);
-    }
-
-    if (this.knockback.lengthSq() > 0.01) {
-      this.mesh.position.x += this.knockback.x * dt;
-      this.mesh.position.z += this.knockback.z * dt;
-      this.knockback.multiplyScalar(Math.max(0, 1 - dt * 10));
-    }
-
-    if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
-    if (this.lootCooldown > 0) this.lootCooldown = Math.max(0, this.lootCooldown - dt);
-
-    const floorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z) : 0;
-    this.mesh.position.y = Math.max(-0.26, floorY);
-
-    // Phase 1: Escape back to home boat cleanly
-    if (raidPhase === 'Escape' || this.returningLoot) {
-      this.aiState = 'Escape';
-      const distToBoat = Math.hypot(boatPos.x - this.mesh.position.x, boatPos.z - this.mesh.position.z);
-      if (distToBoat <= 2.4) {
-        this.boarded = true;
-        return { playerDamage: 0 };
-      }
-      this._moveTowardPoint(boatPos.x, boatPos.z, dt, obstacles, peers, 1.08);
-      return { playerDamage: 0 };
-    }
-
-    const dxP = playerPos.x - this.mesh.position.x;
-    const dzP = playerPos.z - this.mesh.position.z;
-    const distP = Math.hypot(dxP, dzP);
-    const meleeReach = Math.max(this.attackRange, attackRangeOverride || 0);
-    const hasLootCapacity = this.roleSpec.carryCapacity && this.carriedTotal < this.roleSpec.carryCapacity;
-
-    // Close-quarters melee combat overrides all non-escaping roles
-    if (distP <= meleeReach) {
-      this.aiState = 'Combat';
-      const faceYaw = Math.atan2(-dxP, -dzP);
-      this.yaw += shortestAngleDiff(this.yaw, faceYaw) * Math.min(1, dt * 12);
-      this.mesh.rotation.y = this.yaw;
-      if (this.attackCooldown <= 0) {
-        this.attackCooldown = 1.35;
-        this._playState('Attack', 0.1, true);
-        return { playerDamage: this.damage };
-      }
-      return { playerDamage: 0 };
-    }
-
-    // Role-specific target selection
-    if (this.role === 'looter' && hasLootCapacity && lootTargets.length > 0 && distP > 5.5) {
-      this.aiState = 'Looting';
-      // Pick closest rich loot target (Silo, Ripe Crops, Drops)
-      let best = lootTargets[0];
-      let bestDistSq = Infinity;
-      for (const lt of lootTargets) {
-        const dSq = (lt.x - this.mesh.position.x) ** 2 + (lt.z - this.mesh.position.z) ** 2;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          best = lt;
-        }
-      }
-      if (bestDistSq <= 2.4 * 2.4) {
-        this._playState('Idle', 0.15);
-        if (this.lootCooldown <= 0 && onStealLoot) {
-          this.lootCooldown = 2.6;
-          const stolen = onStealLoot(this, best);
-          if (stolen > 0) {
-            this._playState('Celebrate', 0.1, true);
-            if (this.carriedTotal >= (this.roleSpec.carryCapacity || 5)) {
-              this.returningLoot = true;
-            }
-          }
-        }
-      } else {
-        const blockedFenceId = this._moveTowardPoint(best.x, best.z, dt, obstacles, peers, 1.0);
-        if (blockedFenceId && this.attackCooldown <= 0) {
-          this.attackCooldown = 1.4;
-          this._playState('Attack', 0.1, true);
-          this.fenceAttackEvent = { fenceId: blockedFenceId, damage: Math.round(this.damage * 1.1) };
-        }
-      }
-      return { playerDamage: 0 };
-    }
-
-    // Guard sticks near nearest active Looter unless Player closes within 12m
-    if (this.role === 'guard' && distP > 12) {
-      const activeLooter = peers.find((p) => !p.dead && p.role === 'looter' && !p.boarded);
-      if (activeLooter) {
-        this.aiState = 'Guarding';
-        const dLooter = Math.hypot(activeLooter.mesh.position.x - this.mesh.position.x, activeLooter.mesh.position.z - this.mesh.position.z);
-        if (dLooter > 3.2) {
-          this._moveTowardPoint(activeLooter.mesh.position.x, activeLooter.mesh.position.z, dt, obstacles, peers, 0.95);
-        } else {
-          this._playState('Idle', 0.2);
-        }
-        return { playerDamage: 0 };
-      }
-    }
-
-    // Fighter, Captain, Scout, or alerted Guard engage Player (or island core if far)
-    const targetX = distP <= this.detectRange || this.health < this.maxHealth ? playerPos.x : 0;
-    const targetZ = distP <= this.detectRange || this.health < this.maxHealth ? playerPos.z : 0;
-    this.aiState = distP <= this.detectRange ? 'Combat' : 'Invasion';
-    const blockedFenceId = this._moveTowardPoint(targetX, targetZ, dt, obstacles, peers, this.aiState === 'Combat' ? 1.05 : 0.92);
-    if (blockedFenceId && this.attackCooldown <= 0) {
-      this.attackCooldown = 1.3;
-      this._playState('Attack', 0.1, true);
-      this.fenceAttackEvent = { fenceId: blockedFenceId, damage: Math.round(this.damage * 1.4) };
-    }
-
-    return { playerDamage: 0 };
+    this._localDisposables.length = 0;
   }
 }
