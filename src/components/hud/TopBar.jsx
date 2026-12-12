@@ -1,0 +1,176 @@
+import React from 'react';
+import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
+
+function formatWaveLabel(wave) {
+  const total = Math.max(0, Math.ceil(wave?.remainingSeconds ?? 300));
+  const mm = String(Math.floor(total / 60)).padStart(2, '0');
+  const ss = String(total % 60).padStart(2, '0');
+  if (wave?.phase === 'active') {
+    return `🧟 WAVE ${wave.waveNumber} · ${mm}:${ss} (${wave.aliveCount})`;
+  }
+  return `☀️ Calm · ${mm}:${ss}`;
+}
+
+function getPirateText(status) {
+  if (!status || status.state === 'Idle' || status.state === 'Cooldown') return null;
+  const f = status.faction;
+  const alertActive = ['Warning', 'Invasion', 'Looting', 'Combat'].includes(status.state);
+  let text = `🏴‍☠️ ${f?.name || 'Pirates'} · ${status.alivePirates} Left`;
+  if (status.state === 'Detection' || status.state === 'Warning') {
+    text = `🔭 ${f?.name || 'Pirates'} (${f?.flagLabel || ''}) · ${status.phaseTimer}s`;
+  } else if (status.state === 'Approaching' || status.state === 'Landing') {
+    text = `⛵ ${f?.name || 'Pirates'} Landing`;
+  } else if (status.state === 'Escape') {
+    text = '💨 Pirates Retreating';
+  } else if (status.state === 'Defeat') {
+    text = '🏆 Raid Defeated!';
+  }
+  return { text, alertActive };
+}
+
+/**
+ * Top gameplay status bar: collapsible resources drawer, wave/pirate alerts,
+ * multiplayer status/chat, coins, compass, and quick navigation pills.
+ */
+export function TopBar() {
+  const topHud = useUISlice('topHud');
+  const mp = useUISlice('mp');
+  const inv = useUISlice('inventory');
+  const pause = useUISlice('pause');
+  const shop = useUISlice('shop');
+  const actions = defaultUIStore.actions;
+
+  const summary = mp.summary || {};
+  const isLive = summary.mode === 'host' || (summary.mode === 'client' && summary.status === 'connected');
+  const pirate = getPirateText(topHud.pirateRaid);
+
+  return (
+    <header className="hud" aria-label="Game status">
+      <div className="hud-group hud-left">
+        <button
+          id="resources-toggle"
+          className={`hud-button hud-icon-pill${topHud.statsVisible ? ' is-active' : ''}`}
+          type="button"
+          title="Show / Hide Resources & Kills (U)"
+          aria-expanded={topHud.statsVisible}
+          aria-controls="hud-stats-drawer"
+          onClick={() => actions.onToggleStatsDrawer?.()}
+        >
+          📊 U
+        </button>
+
+        <div className="hud-stats-drawer" id="hud-stats-drawer" hidden={!topHud.statsVisible}>
+          <div className="hud-pill" id="kills-display" aria-live="polite">
+            🧟 <strong id="kills-value">{topHud.kills}</strong>
+          </div>
+          <div className="hud-pill" id="resources-display" aria-live="polite">
+            🪵 <strong id="wood-value">{topHud.resources.wood}</strong> · 🪨{' '}
+            <strong id="stone-value">{topHud.resources.stone}</strong> · ✨{' '}
+            <strong id="gold-value">{topHud.resources.gold}</strong> · 🌾{' '}
+            <strong id="crop-value">{topHud.resources.crop}</strong>
+          </div>
+        </div>
+
+        <div
+          className={`hud-pill wave-pill${topHud.wave?.phase === 'active' ? ' is-wave' : ''}`}
+          id="wave-display"
+          aria-live="polite"
+        >
+          <span id="wave-text">{formatWaveLabel(topHud.wave)}</span>
+        </div>
+
+        {pirate ? (
+          <div
+            className={`hud-pill pirate-pill${pirate.alertActive ? ' is-alert' : ''}`}
+            id="pirate-raid-display"
+            aria-live="polite"
+          >
+            <span id="pirate-raid-text">{pirate.text}</span>
+          </div>
+        ) : null}
+
+        <button
+          id="mp-hud-pill"
+          className={`hud-button hud-mp-pill${isLive && !mp.friendlyFire ? ' is-live' : ''}${isLive && mp.friendlyFire ? ' is-pvp' : ''}`}
+          type="button"
+          title="Multiplayer Co-op / PvP Room"
+          aria-controls="multiplayer-menu"
+          onClick={() => actions.onToggleMultiplayer?.()}
+        >
+          {isLive ? `${mp.friendlyFire ? '⚔️' : '🟢'} ${summary.playerCount}P · ${summary.roomCode}` : '🌐 Solo'}
+        </button>
+
+        {isLive ? (
+          <button
+            id="chat-toggle"
+            className="hud-button hud-icon-pill"
+            type="button"
+            title="Multiplayer Chat (M)"
+            aria-expanded={mp.chatOpen}
+            aria-controls="mp-chat-drawer"
+            onClick={() => actions.onToggleChatDrawer?.()}
+          >
+            💬
+          </button>
+        ) : null}
+
+        {topHud.freeLook ? (
+          <div className="hud-pill hud-accent" id="freelook-badge" aria-live="polite">
+            Free Look (Alt)
+          </div>
+        ) : null}
+
+        {topHud.fps ? (
+          <div className="hud-pill hud-fps-pill" id="fps-badge">
+            {topHud.fps}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="hud-center">
+        <div className="hud-pill coins-center-pill" id="coins-display" aria-live="polite">
+          🪙 <strong id="coins-value">{topHud.coins}</strong>
+        </div>
+      </div>
+
+      <div className="hud-group hud-right">
+        <div className="hud-pill compass-dir" id="compass-bar" aria-hidden="true">
+          🧭 <span id="compass-text">{topHud.compassText}</span>
+        </div>
+        <button
+          id="farm-hub-toggle"
+          className="hud-button hud-farm-pill"
+          type="button"
+          title="Farming Manager & Catalog (O)"
+          aria-expanded={shop.open}
+          aria-controls="shop-menu"
+          onClick={() => actions.onToggleFarmHub?.()}
+        >
+          🌾 <span className="hud-btn-text">Farm</span>
+        </button>
+        <button
+          id="bag-toggle"
+          className="hud-button"
+          type="button"
+          title="Inventory (I)"
+          aria-expanded={inv.open}
+          aria-controls="inventory-menu"
+          onClick={() => actions.onToggleInventory?.()}
+        >
+          🎒 <span className="hud-btn-text">Bag</span>
+        </button>
+        <button
+          id="menu-toggle"
+          className="hud-button"
+          type="button"
+          title="Menu (Esc)"
+          aria-expanded={pause.open}
+          aria-controls="pause-menu"
+          onClick={() => actions.onTogglePause?.()}
+        >
+          ☰ <span className="hud-btn-text">Menu</span>
+        </button>
+      </div>
+    </header>
+  );
+}

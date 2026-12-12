@@ -208,8 +208,19 @@ assert.equal(input.isFarmHubPressed(), true, 'KeyO should open Farming Hub');
 if (hadWindow) globalThis.window = prevWindow;
 else delete globalThis.window;
 
-// 7. DOM Consistency Verification: Check key UI IDs exist in index.html
-const html = fs.readFileSync('index.html', 'utf8');
+// 7. React Component Consistency Verification: Check key UI IDs exist in src/components/ & index.html
+import path from 'node:path';
+const collectJsx = (dir) => {
+  let buf = '';
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) buf += collectJsx(full);
+    else if (entry.name.endsWith('.jsx') || entry.name.endsWith('.js')) buf += fs.readFileSync(full, 'utf8');
+  }
+  return buf;
+};
+const uiSources = fs.readFileSync('index.html', 'utf8') + collectJsx('src/components');
+assert.ok(uiSources.includes('id="root"'), 'Expected React root mount in index.html');
 for (const id of [
   'farm-hub-toggle',
   'menu-farm-toggle',
@@ -221,9 +232,9 @@ for (const id of [
   'touch-undo-btn',
   'touch-cam-btn',
 ]) {
-  assert.ok(html.includes(`id="${id}"`), `Expected DOM id="${id}" in index.html`);
+  assert.ok(uiSources.includes(`id="${id}"`), `Expected UI component id="${id}" in React tree`);
 }
-assert.ok(!html.includes('id="veh-coins"'), 'Duplicate veh-coins should stay removed');
-assert.ok(!html.includes('id="veh-alert-2"'), 'Dead veh-alert-2 should stay removed');
+assert.ok(!uiSources.includes('id="veh-coins"'), 'Duplicate veh-coins should stay removed');
+assert.ok(!uiSources.includes('id="veh-alert-2"'), 'Dead veh-alert-2 should stay removed');
 
 console.log('ALL STAGE 6 UI AUTOMATED CHECKS PASSED (7 suites)');

@@ -14,8 +14,8 @@ WildLand enforces a **strict acyclic dependency graph (`0` circular ESM imports 
 | **Layer 1 — Shared Libraries** | `src/lib/*.js` | Pure, reusable helpers with zero game-system dependencies (`MathUtils`, `CollisionUtils`, `MovementUtils`, `ObjectPool`, `SpatialGrid`, `AnimationUtils`, `CharacterWeaponPose`, `HealthBarWidget`). |
 | **Layer 2 — Core Framework** | `src/core/*.js` | Application lifecycle, config/data registries, event bus, scene/camera/assets/audio/input/save/performance/debug managers. |
 | **Layer 3 — Gameplay Systems & Entities** | `src/systems/*`, `src/entities/*`, `src/world/*`, `src/multiplayer/*` | Independent domain subsystems (`player/SurvivalSystem`, `combat/ZombieWaveManager`, `pirates/*`, `farming/FarmSystem`, `vehicles/BaseVehicle` & `FarmEquipment`, `OceanShaderSystem`). Never import `HUD` or `Game`. |
-| **Layer 4 — UI** | `src/ui/*` | HUD overlay, shared 2D canvas `RadarRenderer`, 3D `StorePreview` (with `.dispose()`), and menus. |
-| **Layer 5 — Entry Coordinator** | `src/main.js`, `src/core/Game.js`, `src/core/GameManager.js` | Wires systems, core managers, and frame loop together. |
+| **Layer 4 — UI & Components** | `src/components/**`, `src/ui/*` | React 19 UI component tree (`common`, `hud`, `store`, `vehicle`, `touch`, `modals`) subscribed via `UIStore` + shared 2D canvas `RadarRenderer` and 3D `StorePreview`. |
+| **Layer 5 — Entry Coordinator** | `src/main.jsx`, `src/App.jsx`, `src/core/Game.js`, `src/core/GameManager.js` | Mounts WebGL `<canvas>` in React `<App />` and coordinates systems, core managers, and frame loop. |
 
 ---
 
@@ -105,11 +105,17 @@ saveSystem.registerProvider('mySystem', {
 - **`config/ui.config.json`**: Centralizes HUD defaults (`collapseVehicleControlsByDefault: true`, `showDuplicateVehicleCoins: false`), Store purchase confirmation threshold (`confirmPurchaseMinCoins: 200`), Farming Hub tabs, and mobile touch constraints (`minTargetPx: 44`), loaded through `ConfigManager`.
 - **`src/styles/tokens.css` & `src/styles/main.css`**: Shared color, spacing, z-index, and high-contrast tokens imported cleanly into `main.css` with responsive rules for desktop, tablet, mobile landscape (`844x390`), and mobile portrait (`390x844`).
 
-### 6.2 Modular UI Panels (`src/ui/panels/`)
-- **`src/ui/HUD.js`**: Thin coordinator for top status bar, vitals/hotbar, modals, and pause menu grouping, delegating specialized panels to:
-  - **`src/ui/panels/StoreAndFarmingUI.js`**: Store categories (including dedicated Seeds & Saplings), live search filter, purchase confirmation guard, insufficient-coin feedback, Garage, Sell Market, and Farming Management Hub (`O` key / `🌾 Farm` button) showing live Field & Crops, Vintage Tractor & Implements with compatibility metadata, and Seeds/Saplings.
-  - **`src/ui/panels/VehicleHUDUI.js`**: Collapsible desktop controls cheat card (`[H]`), weather/time bar, attached equipment readout, radial speedometer, and island minimap.
-  - **`src/ui/panels/TouchControlsUI.js`**: Left movement joystick & vehicle steering + Exit + Center Camera (`C`), right PUBG action arc + Rifle Fire Mode (`B`), and contextual Tractor driving actions (`T` Hitch, `N` Tool Start/Stop, `X` Undo Furrow, `R` Refill, `G` Grass Mode / Sell).
+### 6.2 React Component Architecture & Reactive Bridge (`src/components/`, `src/ui/UIStore.js`)
+- **`src/App.jsx` & `src/main.jsx`**: Mounts `<canvas id="game-canvas">` via `useRef` + `useEffect` (StrictMode-guarded) and renders the reactive UI tree over the Three.js WebGL viewport.
+- **`src/ui/UIStore.js`**: Slice-isolated external store (`useSyncExternalStore` via `useUISlice`) so 60 FPS telemetry updates (compass, vitals, speedometer) never trigger unrelated modal re-renders.
+- **`src/ui/HUD.js`**: React Bridge Adapter preserving the full `Game.js` HUD API while updating `UIStore` slices cleanly.
+- **Reusable Components (`src/components/`)**:
+  - `common/Modal.jsx`, `common/SlotButton.jsx`
+  - `hud/TopBar.jsx`, `hud/BottomVitalsAndHotbar.jsx`, `hud/CombatOverlays.jsx`
+  - `store/StoreAndFarmingModal.jsx` (Store categories, live search, purchase confirmation, insufficient-coin feedback, Garage, Sell Market, Farming Hub `O`)
+  - `vehicle/VehicleDashboard.jsx` (Collapsible `[H]` controls card, equipment card, radial speedometer, minimap)
+  - `touch/TouchControls.jsx` (Passive-safe touch bindings via `TouchControlsUI.js` + drag layout alignment)
+  - `modals/*`: `PauseModal`, `InventoryModal`, `StorageModal`, `SettingsModal`, `WorldsModal`, `MultiplayerModal`, `ChatDrawer`, `AdminModal`, `ControlsModal`, `DeathModal`, `RotatePrompt`.
 
 ---
 
@@ -129,5 +135,6 @@ node scripts/tests/test_phase4_vehicles.mjs
 node scripts/tests/test_phase4_world.mjs
 node scripts/tests/test_phase4_ui_mp.mjs
 node scripts/tests/test_phase5_architecture.mjs
+node scripts/tests/test_react_ui.mjs
 node scripts/tests/test_stage6_ui.mjs
 ```
