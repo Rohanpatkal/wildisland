@@ -200,18 +200,59 @@ export class HUD {
   }
 
   async requestLandscapeFullscreen() {
-    if (typeof document === 'undefined') return;
-    try {
-      const el = document.documentElement;
-      if (!document.fullscreenElement && el?.requestFullscreen) {
-        await el.requestFullscreen();
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const el = document.documentElement;
+    const withTimeout = (promise, ms = 160) =>
+      Promise.race([Promise.resolve(promise).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+
+    const applyLandscapeState = (locked = false) => {
+      const isNativeLandscape =
+        window.matchMedia?.('(orientation: landscape)')?.matches || window.innerWidth >= window.innerHeight;
+      if (!isNativeLandscape) {
+        document.body.classList.add('force-landscape');
+        document.body.classList.remove('allow-portrait');
+        window.dispatchEvent(new Event('resize'));
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        if (!locked) {
+          this.showBanner('📱 Horizontal Fullscreen enabled!', 2000);
+        }
+      } else {
+        document.body.classList.remove('force-landscape');
+        window.dispatchEvent(new Event('resize'));
       }
-      if (typeof screen !== 'undefined' && screen.orientation?.lock) {
-        await screen.orientation.lock('landscape');
+    };
+
+    try {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        if (el?.requestFullscreen) {
+          await withTimeout(el.requestFullscreen({ navigationUI: 'hide' }).catch(() => el.requestFullscreen()));
+        } else if (el?.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        }
       }
     } catch {
-      // Ignore user-gesture/desktop lock rejections cleanly
+      // Ignore fullscreen rejection on iOS / embedded views
     }
+
+    let locked = false;
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation?.lock) {
+        await withTimeout(
+          screen.orientation
+            .lock('landscape-primary')
+            .catch(() => screen.orientation.lock('landscape'))
+            .then(() => {
+              locked = true;
+            }),
+          160
+        );
+      }
+    } catch {
+      locked = false;
+    }
+
+    applyLandscapeState(locked);
+    setTimeout(() => applyLandscapeState(locked), 220);
   }
 
   setTouchEnabled(enabled) {

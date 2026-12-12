@@ -1,4 +1,26 @@
 /**
+ * Maps physical screen touch offsets/deltas into game-space coordinates when CSS
+ * portrait-to-landscape rotation (`transform: rotate(90deg)`) is active.
+ * @param {number} dxScreen
+ * @param {number} dyScreen
+ * @param {boolean} isCssRotated
+ * @returns {{ dx: number, dy: number }}
+ */
+export function mapTouchToGameAxes(dxScreen, dyScreen, isCssRotated) {
+  if (!isCssRotated) return { dx: dxScreen, dy: dyScreen };
+  return { dx: dyScreen, dy: -dxScreen };
+}
+
+function isCssLandscapeRotated() {
+  return (
+    typeof document !== 'undefined' &&
+    typeof window !== 'undefined' &&
+    document.body.classList.contains('force-landscape') &&
+    window.innerHeight > window.innerWidth
+  );
+}
+
+/**
  * Modular Touch Controls UI controller for Mobile Combat, Vehicle Driving, and Tractor Farming.
  * Isolates joystick/pedal/action bindings and contextual visibility from HUD.js.
  */
@@ -38,8 +60,7 @@ export class TouchControlsUI {
       const rect = r.joyBaseEl.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+      let { dx, dy } = mapTouchToGameAxes(clientX - cx, clientY - cy, isCssLandscapeRotated());
       const dist = Math.hypot(dx, dy);
       if (dist > maxRadius) {
         const s = maxRadius / dist;
@@ -166,7 +187,12 @@ export class TouchControlsUI {
           for (const t of e.changedTouches) {
             if (t.identifier === fireTouchId) {
               if (e.cancelable) e.preventDefault();
-              input.addTouchLookDelta(t.clientX - fireLastX, t.clientY - fireLastY);
+              const { dx, dy } = mapTouchToGameAxes(
+                t.clientX - fireLastX,
+                t.clientY - fireLastY,
+                isCssLandscapeRotated()
+              );
+              input.addTouchLookDelta(dx, dy);
               fireLastX = t.clientX;
               fireLastY = t.clientY;
               break;

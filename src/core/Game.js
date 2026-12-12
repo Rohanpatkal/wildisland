@@ -238,7 +238,16 @@ export class Game {
     });
     this.hud.bindTouchInput(this.input);
 
-    this._onResize = () => this.engine.resize();
+    this._onResize = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.body.classList.contains('force-landscape') &&
+        window.innerWidth >= window.innerHeight
+      ) {
+        document.body.classList.remove('force-landscape');
+      }
+      this.engine.resize();
+    };
     this._loop = this._loop.bind(this);
     window.addEventListener('resize', this._onResize);
     window.addEventListener('beforeunload', () => {

@@ -8,7 +8,7 @@ import {
   evaluatePurchaseAction,
   filterCatalogItems,
 } from '../../src/ui/panels/StoreAndFarmingUI.js';
-import { TouchControlsUI } from '../../src/ui/panels/TouchControlsUI.js';
+import { TouchControlsUI, mapTouchToGameAxes } from '../../src/ui/panels/TouchControlsUI.js';
 import { VehicleHUDUI } from '../../src/ui/panels/VehicleHUDUI.js';
 
 function createFakeEl(initial = {}) {
@@ -205,6 +205,11 @@ assert.equal(input.isCelebratePressed(), true, 'Tapping Cam must pulse KeyC');
 
 input._onKeyDown({ code: 'KeyO', target: { tagName: 'CANVAS' } });
 assert.equal(input.isFarmHubPressed(), true, 'KeyO should open Farming Hub');
+
+// CSS portrait-to-landscape (+90deg) touch mapping check
+assert.deepEqual(mapTouchToGameAxes(12, -8, false), { dx: 12, dy: -8 });
+assert.deepEqual(mapTouchToGameAxes(-10, 25, true), { dx: 25, dy: 10 });
+
 if (hadWindow) globalThis.window = prevWindow;
 else delete globalThis.window;
 

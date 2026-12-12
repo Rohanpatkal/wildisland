@@ -203,7 +203,7 @@ export class UIStore {
   }
 
   setActions(actions) {
-    this.actions = { ...this.actions, ...actions };
+    Object.assign(this.actions, actions);
   }
 
   setRef(key, value) {

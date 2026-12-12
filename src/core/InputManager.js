@@ -88,13 +88,27 @@ export class InputManager {
     }
   }
 
+  _isCssLandscapeRotated() {
+    return (
+      typeof document !== 'undefined' &&
+      typeof window !== 'undefined' &&
+      document.body.classList.contains('force-landscape') &&
+      window.innerHeight > window.innerWidth
+    );
+  }
+
   _onTouchMove(event) {
     if (!this.cameraTouch) return;
+    const rotated = this._isCssLandscapeRotated();
     for (const t of event.changedTouches) {
       if (t.identifier === this.cameraTouch.id) {
         if (event.cancelable) event.preventDefault();
-        this.lookDeltaX += (t.clientX - this.cameraTouch.lastX) * 1.45;
-        this.lookDeltaY += (t.clientY - this.cameraTouch.lastY) * 1.25;
+        const rawDx = t.clientX - this.cameraTouch.lastX;
+        const rawDy = t.clientY - this.cameraTouch.lastY;
+        const dx = rotated ? rawDy : rawDx;
+        const dy = rotated ? -rawDx : rawDy;
+        this.lookDeltaX += dx * 1.45;
+        this.lookDeltaY += dy * 1.25;
         this.cameraTouch.lastX = t.clientX;
         this.cameraTouch.lastY = t.clientY;
         break;

@@ -32,7 +32,7 @@ export class Engine {
       canvas: this.canvas,
       antialias: true,
     });
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     const maxPixelRatio = Number(defaultConfigManager.get('graphics', 'maxPixelRatio', 2));
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
@@ -179,11 +179,20 @@ export class Engine {
   }
 
   resize() {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const forcedRotated =
+      typeof document !== 'undefined' &&
+      document.body.classList.contains('force-landscape') &&
+      window.innerHeight > window.innerWidth;
+    const width = forcedRotated
+      ? Math.max(window.innerWidth, window.innerHeight)
+      : this.canvas?.clientWidth || window.innerWidth;
+    const height = forcedRotated
+      ? Math.min(window.innerWidth, window.innerHeight)
+      : this.canvas?.clientHeight || window.innerHeight;
+    if (!width || !height) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
   }
 
   render() {
