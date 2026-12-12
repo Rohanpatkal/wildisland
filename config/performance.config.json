@@ -1,0 +1,9 @@
+{
+  "aiNearDistance": 28,
+  "aiMidDistance": 52,
+  "aiFarUpdateHz": 4,
+  "hpBarVisibleDistance": 26,
+  "maxParticles": 110,
+  "shadowDistance": 72,
+  "spatialCellSize": 8
+}

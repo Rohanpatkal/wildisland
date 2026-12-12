@@ -1,0 +1,16 @@
+{
+  "maxHealth": 100,
+  "maxEnergy": 100,
+  "startEnergy": 25,
+  "boostDecayPerSec": 1.25,
+  "maxOxygen": 100,
+  "oxygenDrainPerSec": 11,
+  "oxygenRegenPerSec": 28,
+  "drownDamagePerSec": 14,
+  "futureDefaults": {
+    "hungerEnabled": false,
+    "thirstEnabled": false,
+    "maxHunger": 100,
+    "maxThirst": 100
+  }
+}

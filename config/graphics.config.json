@@ -1,0 +1,31 @@
+{
+  "defaultPreset": "high",
+  "maxPixelRatio": 2,
+  "shadowMapSize": 2048,
+  "presets": {
+    "low": {
+      "quality": "low",
+      "resolutionScale": 0.75,
+      "shadows": false,
+      "fov": 60
+    },
+    "medium": {
+      "quality": "medium",
+      "resolutionScale": 0.88,
+      "shadows": true,
+      "fov": 60
+    },
+    "high": {
+      "quality": "high",
+      "resolutionScale": 1.0,
+      "shadows": true,
+      "fov": 62
+    },
+    "ultra": {
+      "quality": "ultra",
+      "resolutionScale": 1.0,
+      "shadows": true,
+      "fov": 65
+    }
+  }
+}

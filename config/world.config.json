@@ -1,0 +1,11 @@
+{
+  "islandRadius": 27,
+  "beachWidth": 5.5,
+  "oceanRadius": 260,
+  "oceanLevel": -0.26,
+  "swimBoundary": 95,
+  "playBoundary": 29.8,
+  "skyColor": "#87ceeb",
+  "fogNear": 65,
+  "fogFar": 250
+}

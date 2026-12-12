@@ -1,0 +1,30 @@
+{
+  "normal": {
+    "maxHealth": 100,
+    "speedMin": 3.1,
+    "speedVar": 0.7,
+    "attackRange": 1.65,
+    "damage": 12
+  },
+  "blast": {
+    "maxHealth": 80,
+    "speedMin": 3.55,
+    "speedVar": 0.65,
+    "triggerRange": 2.6,
+    "blastRadius": 5.2,
+    "maxDamage": 36,
+    "fuseDuration": 1.15
+  },
+  "arrow": {
+    "maxHealth": 75,
+    "speedMin": 2.75,
+    "speedVar": 0.5,
+    "shootMaxRange": 17.0,
+    "meleeRange": 2.2,
+    "meleeDamage": 6,
+    "arrowDamage": 10,
+    "arrowRange": 18.5,
+    "aimSpreadRad": 0.28,
+    "fireInterval": 2.6
+  }
+}

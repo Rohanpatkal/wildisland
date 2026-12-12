@@ -1,0 +1,54 @@
+{
+  "scout": {
+    "id": "scout",
+    "label": "Scout",
+    "maxHealth": 75,
+    "speed": 5.1,
+    "damage": 9,
+    "detectRange": 30,
+    "attackRange": 1.75,
+    "scale": 0.96
+  },
+  "looter": {
+    "id": "looter",
+    "label": "Looter",
+    "maxHealth": 90,
+    "speed": 4.3,
+    "damage": 8,
+    "detectRange": 20,
+    "attackRange": 1.7,
+    "carryCapacity": 6,
+    "scale": 1.0
+  },
+  "fighter": {
+    "id": "fighter",
+    "label": "Fighter",
+    "maxHealth": 110,
+    "speed": 4.45,
+    "damage": 14,
+    "detectRange": 32,
+    "attackRange": 1.9,
+    "scale": 1.04
+  },
+  "guard": {
+    "id": "guard",
+    "label": "Guard",
+    "maxHealth": 130,
+    "speed": 4.1,
+    "damage": 13,
+    "detectRange": 24,
+    "attackRange": 1.95,
+    "scale": 1.08
+  },
+  "captain": {
+    "id": "captain",
+    "label": "Captain",
+    "maxHealth": 190,
+    "speed": 4.6,
+    "damage": 18,
+    "detectRange": 34,
+    "attackRange": 2.1,
+    "scale": 1.18,
+    "hasHat": true
+  }
+}

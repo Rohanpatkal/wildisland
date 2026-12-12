@@ -1,0 +1,20 @@
+{
+  "buggy": {
+    "maxForwardSpeed": 20,
+    "maxFuel": 100,
+    "maxHealth": 100,
+    "radius": 1.4
+  },
+  "tank": {
+    "maxForwardSpeed": 13,
+    "maxFuel": 100,
+    "maxHealth": 100,
+    "radius": 2.15
+  },
+  "tractor": {
+    "maxRoadSpeed": 4.6,
+    "maxFuel": 300,
+    "maxHealth": 100,
+    "radius": 1.45
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "initialDelaySeconds": 165,
+  "cooldownMinSeconds": 150,
+  "cooldownMaxSeconds": 230,
+  "detectionSeconds": 14,
+  "warningSeconds": 12,
+  "lootStealInterval": 3.5
+}

@@ -43,10 +43,15 @@ export class AssetLoader {
   constructor() {
     this.loader = new GLTFLoader();
     this.assets = new Map();
+    this._disposables = new Set();
   }
 
-  async loadAll() {
-    const entries = Object.entries(MODEL_MANIFEST);
+  /**
+   * Loads an arbitrary key->url manifest alongside or instead of MODEL_MANIFEST.
+   * @param {Record<string, string>} manifest
+   */
+  async loadFromManifest(manifest = MODEL_MANIFEST) {
+    const entries = Object.entries(manifest || {});
     await Promise.all(
       entries.map(async ([key, url]) => {
         try {
@@ -61,6 +66,10 @@ export class AssetLoader {
         }
       })
     );
+  }
+
+  async loadAll() {
+    return this.loadFromManifest(MODEL_MANIFEST);
   }
 
   clone(key) {
@@ -87,4 +96,38 @@ export class AssetLoader {
       }
     });
   }
+
+  /**
+   * Registers an explicit Three.js geometry/material/texture for cleanup during teardown.
+   * @param {{ dispose?: Function }} resource
+   */
+  registerDisposable(resource) {
+    if (resource && typeof resource.dispose === 'function') {
+      this._disposables.add(resource);
+    }
+    return resource;
+  }
+
+  /**
+   * Disposes registered resources and cached asset templates.
+   */
+  disposeAll() {
+    this._disposables.forEach((res) => res.dispose?.());
+    this._disposables.clear();
+    this.assets.forEach((entry) => {
+      entry.scene?.traverse?.((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose?.();
+          if (Array.isArray(child.material)) {
+            child.material.forEach((m) => m?.dispose?.());
+          } else {
+            child.material?.dispose?.();
+          }
+        }
+      });
+    });
+    this.assets.clear();
+  }
 }
+
+export { AssetLoader as AssetManager };

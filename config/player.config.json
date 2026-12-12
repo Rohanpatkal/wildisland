@@ -1,0 +1,26 @@
+{
+  "moveSpeed": 9,
+  "swimSpeed": 5.4,
+  "sprintMultiplier": 1.45,
+  "jumpSpeed": 9.5,
+  "gravity": 24,
+  "radius": 0.6,
+  "startPosition": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "camera": {
+    "distance": 4.6,
+    "minDistance": 2.8,
+    "maxDistance": 14,
+    "defaultPitch": 0.18,
+    "minPitch": -1.25,
+    "maxPitch": 1.25,
+    "targetHeight": 1.48,
+    "rotateSpeed": 2.0,
+    "mouseSensitivity": 0.0022,
+    "freeLookReturnSpeed": 12,
+    "followSmoothness": 16
+  }
+}

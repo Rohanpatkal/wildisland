@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_SETTINGS } from '../config/settings.js';
+import { defaultConfigManager } from './ConfigManager.js';
 
 /**
  * Wraps the Three.js Scene, PerspectiveCamera, and WebGLRenderer.
@@ -32,7 +33,8 @@ export class Engine {
       antialias: true,
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const maxPixelRatio = Number(defaultConfigManager.get('graphics', 'maxPixelRatio', 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -109,6 +111,8 @@ export class Engine {
       this.scene.add(cluster);
       this.clouds.push({ group: cluster, angle, dist, y, speed: 0.008 + (i % 3) * 0.004 });
     }
+    this._cloudMat = cloudMat;
+    this._puffGeo = puffGeo;
   }
 
   setAtmosphere(elapsed, clockMinutes = 480, stormMix = 0) {
@@ -187,6 +191,14 @@ export class Engine {
   }
 
   dispose() {
+    if (this.skyDome) {
+      this.skyDome.geometry?.dispose?.();
+      this.skyDome.material?.dispose?.();
+    }
+    this._puffGeo?.dispose?.();
+    this._cloudMat?.dispose?.();
     this.renderer.dispose();
   }
 }
+
+export { Engine as SceneManager };
