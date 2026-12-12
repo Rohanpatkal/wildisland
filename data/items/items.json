@@ -114,6 +114,14 @@
     "placeable": "sandcollector",
     "description": "Place near the ocean coast to dredge sand & expand your island (LMB Place)"
   },
+  "silo": {
+    "id": "silo",
+    "name": "Grain Silo",
+    "icon": "🏛️",
+    "maxStack": 3,
+    "placeable": "silo",
+    "description": "Place anywhere on island land to store Wheat & resources (LMB Place · RMB Move)"
+  },
   "bandage": {
     "id": "bandage",
     "name": "Bandage",

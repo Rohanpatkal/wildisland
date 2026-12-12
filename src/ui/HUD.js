@@ -1,3 +1,4 @@
+import { ITEMS } from '../entities/Inventory.js';
 import { SHOP_CATALOG } from '../entities/ShopCatalog.js';
 import { evaluatePurchaseAction } from './panels/StoreAndFarmingUI.js';
 import { renderPirateRadar, renderVehicleMinimap } from './RadarRenderer.js';
@@ -21,6 +22,10 @@ export class HUD {
     this.hitMarkerTimer = null;
     this.lastShopState = { coins: 150, ownership: {}, inventory: null };
     this.lastInventory = null;
+    this._lastRadarAt = 0;
+    this._lastVehHudAt = 0;
+    this._lastVehMinimapAt = 0;
+    this._lastVehKey = '';
 
     const initialTouch = this._detectTouchPreference();
     if (typeof document !== 'undefined') {
@@ -528,12 +533,14 @@ export class HUD {
     this.store.updateSlice('topHud', { pirateRaid: status });
   }
 
-  updatePirateRadar({ pos, yaw = 0, world = null, markers = [] } = {}) {
+  updatePirateRadar({ pos, yaw = 0, world = null, farm = null, zombies = null, markers = [] } = {}) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastRadarAt < 85) return;
+    this._lastRadarAt = now;
     const canvas = this.store.domRefs.pirateRadarCanvas;
     const ctx = canvas?.getContext?.('2d');
-    if (ctx) {
-      renderPirateRadar(ctx, { pos, yaw, world, markers });
-    }
+    if (!ctx) return;
+    renderVehicleMinimap(ctx, { pos, yaw, world, farm, zombies, pirateMarkers: markers }, null);
   }
 
   setKills(count) {
@@ -551,15 +558,31 @@ export class HUD {
     });
   }
 
+  setEnvironment({ weatherIcon = '☀️', weatherText = 'Clear 24°C', clockStr = '06:30', dateStr = 'Aug 1' } = {}) {
+    const prev = this.store.getSlice('topHud');
+    if (
+      prev.weatherIcon === weatherIcon &&
+      prev.weatherText === weatherText &&
+      prev.clockStr === clockStr &&
+      prev.dateStr === dateStr
+    ) {
+      return;
+    }
+    this.store.updateSlice('topHud', { weatherIcon, weatherText, clockStr, dateStr });
+  }
+
   setCompass(viewYawRad) {
     let deg = Math.round((-viewYawRad * 180) / Math.PI) % 360;
     if (deg < 0) deg += 360;
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const label = dirs[Math.round(deg / 45) % 8];
-    this.store.updateSlice('topHud', { compassText: `${label} · ${deg}°` });
+    const nextText = `${label} · ${deg}°`;
+    if (this.store.getSlice('topHud').compassText === nextText) return;
+    this.store.updateSlice('topHud', { compassText: nextText });
   }
 
   setFarmHUD(info) {
+    if (!info && !this.store.getSlice('farmHud')) return;
     this.store.setSlice('farmHud', info || null);
   }
 
@@ -571,15 +594,43 @@ export class HUD {
   }
 
   setVehicleHUD(data) {
-    if (typeof document !== 'undefined') {
-      document.body.classList.toggle('is-driving', Boolean(data));
+    if (!data) {
+      const prev = this.store.getSlice('vehicleHud');
+      if (!prev.visible && !prev.data) return;
+      this._lastVehKey = '';
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('is-driving');
+      }
+      this.store.updateSlice('vehicleHud', (cur) => ({
+        ...cur,
+        visible: false,
+        data: null,
+      }));
+      return;
     }
-    this.store.updateSlice('vehicleHud', (prev) => ({
-      ...prev,
-      visible: Boolean(data),
-      data: data || null,
-    }));
-    if (data) {
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = this.store.getSlice('vehicleHud');
+    const kph = Math.round(Math.abs(data.speedMs || 0) * 3.6);
+    const fuelPct = Math.round(data.fuelPct ?? 100);
+    const healthPct = Math.round(data.healthPct ?? 100);
+    const key = `${data.mode || ''}:${kph}:${fuelPct}:${healthPct}`;
+
+    if (!prev.visible || key !== this._lastVehKey || now - this._lastVehHudAt >= 100) {
+      this._lastVehKey = key;
+      this._lastVehHudAt = now;
+      if (typeof document !== 'undefined') {
+        document.body.classList.add('is-driving');
+      }
+      this.store.updateSlice('vehicleHud', (cur) => ({
+        ...cur,
+        visible: true,
+        data,
+      }));
+    }
+
+    if (now - this._lastVehMinimapAt >= 90) {
+      this._lastVehMinimapAt = now;
       const canvas = this.store.domRefs.vehMinimapCanvas;
       const ctx = canvas?.getContext?.('2d');
       if (ctx) {
@@ -589,18 +640,22 @@ export class HUD {
   }
 
   setCoins(coins) {
+    if (this.store.getSlice('topHud').coins === coins) return;
     this.store.updateSlice('topHud', { coins });
     this.store.updateSlice('shop', { coins });
   }
 
   setInteractPrompt(text) {
-    this.store.setSlice('interactPrompt', text || '');
+    const next = text || '';
+    if (this.store.getSlice('interactPrompt') === next) return;
+    this.store.setSlice('interactPrompt', next);
   }
 
-  setShopOpen(open, coins = 0, ownership = {}, inventory = null) {
+  setShopOpen(open, coins = 0, ownership = {}, inventory = null, activeTopTab = null) {
     this.store.updateSlice('shop', (prev) => ({
       ...prev,
       open: Boolean(open),
+      activeTopTab: open && activeTopTab ? activeTopTab : prev.activeTopTab,
       pendingConfirmItemId: open ? prev.pendingConfirmItemId : null,
     }));
     if (open) {
@@ -647,7 +702,17 @@ export class HUD {
   }
 
   setCrosshair({ visible, spreadRatio = 0.4, adsActive = false }) {
-    this.store.setSlice('crosshair', { visible: Boolean(visible), spreadRatio, adsActive });
+    const vis = Boolean(visible);
+    const ads = Boolean(adsActive);
+    const prev = this.store.getSlice('crosshair');
+    if (
+      prev.visible === vis &&
+      prev.adsActive === ads &&
+      (!vis || Math.abs((prev.spreadRatio ?? 0.4) - spreadRatio) < 0.015)
+    ) {
+      return;
+    }
+    this.store.setSlice('crosshair', { visible: vis, spreadRatio, adsActive: ads });
   }
 
   flashHitMarker(isHead = false) {
@@ -689,14 +754,15 @@ export class HUD {
   renderInventory(inventory) {
     this.lastInventory = inventory;
     const selected = inventory.getSelectedItem();
+    const selectedMeta = selected?.meta || (selected?.id ? ITEMS[selected.id] : null);
     this.store.updateSlice('inventory', (prev) => ({
       ...prev,
       hotbarSize: inventory.hotbarSize,
       totalSize: inventory.totalSize,
       selectedSlot: inventory.selectedSlot,
-      selectedLabel: selected?.meta ? `${selected.meta.icon} ${selected.meta.name}` : '',
+      selectedLabel: selectedMeta ? `${selectedMeta.icon} ${selectedMeta.name}` : '',
       slots: inventory.slots.map((entry) =>
-        entry ? { id: entry.id, count: entry.count, meta: entry.meta } : null
+        entry ? { id: entry.id, count: entry.count, meta: entry.meta || ITEMS[entry.id] || null } : null
       ),
     }));
   }

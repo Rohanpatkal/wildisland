@@ -111,14 +111,46 @@ export function renderPirateRadar(ctx, { pos, yaw = 0, world = null, markers = [
   drawPlayerArrow(ctx, cx, cy, yaw, { size: 5, tail: 4.5, notch: 2.2 });
 }
 
-export function renderVehicleMinimap(ctx, data, coordsEl = null) {
-  if (!ctx || !data?.world) return;
+function drawOffscreenThreatIndicator(ctx, cx, cy, mx, my, w, h, color, isShip = false) {
+  const pad = 7;
+  const dx = mx - cx;
+  const dy = my - cy;
+  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return;
 
-  const w = 168;
-  const h = 168;
+  const halfW = cx - pad;
+  const halfH = cy - pad;
+  const tx = dx !== 0 ? halfW / Math.abs(dx) : Infinity;
+  const ty = dy !== 0 ? halfH / Math.abs(dy) : Infinity;
+  const t = Math.min(tx, ty);
+  const ex = cx + dx * t;
+  const ey = cy + dy * t;
+  const ang = Math.atan2(dy, dx);
+  const size = isShip ? 5.2 : 4.0;
+
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(ang);
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.75, -size * 0.68);
+  ctx.lineTo(-size * 0.75, size * 0.68);
+  ctx.closePath();
+  ctx.fillStyle = color || '#ef4444';
+  ctx.fill();
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderVehicleMinimap(ctx, data, coordsEl = null) {
+  if (!ctx || !data?.world || !data?.pos) return;
+
+  const w = ctx.canvas?.width || 168;
+  const h = ctx.canvas?.height || 168;
   const cx = w / 2;
   const cy = h / 2;
-  const scale = 2.15;
+  const scale = 2.05 * (w / 168);
 
   ctx.fillStyle = '#0c4a6e';
   ctx.fillRect(0, 0, w, h);
@@ -137,6 +169,18 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
     strokeColor: '#d6c38d',
     lineWidth: 5,
   });
+
+  // Volcano island silhouette to the East
+  const [vx, vy] = worldToMap(52, -10.5);
+  ctx.fillStyle = '#57534e';
+  ctx.beginPath();
+  ctx.arc(vx, vy, 13 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  const [pkx, pky] = worldToMap(55, -11.5);
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  ctx.arc(pkx, pky, 4 * scale, 0, Math.PI * 2);
+  ctx.fill();
 
   // Packed countryside dirt lanes
   ctx.strokeStyle = 'rgba(180, 148, 102, 0.65)';
@@ -164,7 +208,7 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
   ctx.ellipse(poolX, poolY, 4.6 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Supply Store, Unified Parking, Grain Silo, Red Barn & Diesel Pump
+  // Supply Store, Unified Parking, Grain Silo, Red Barn, Diesel Pump, Watchtower & Dock
   const [parkX, parkY] = worldToMap(-19.5, 3.0);
   ctx.fillStyle = '#475569';
   ctx.fillRect(parkX - 6, parkY - 8, 12, 16);
@@ -181,11 +225,21 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
   ctx.fillStyle = '#b91c1c';
   ctx.fillRect(barnX - 4.5, barnY - 4, 9, 8);
 
-  const [siloX, siloY] = worldToMap(-11.5, 11.2);
-  ctx.fillStyle = '#eab308';
-  ctx.beginPath();
-  ctx.arc(siloX, siloY, 3.5, 0, Math.PI * 2);
-  ctx.fill();
+  for (const silo of data.world.silos || []) {
+    const [siloX, siloY] = worldToMap(silo.x, silo.z);
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.arc(siloX, siloY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const [wtX, wtY] = worldToMap(-7.5, 18.8);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(wtX - 2.5, wtY - 2.5, 5, 5);
+
+  const [dockX, dockY] = worldToMap(-2.0, 27.5);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(dockX - 2, dockY - 4, 4, 8);
 
   // Farm plots
   if (data.farm?.plots) {
@@ -208,14 +262,39 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
     ctx.fillRect(fx - 2, fy - 2, 4, 4);
   }
 
-  // Active Zombies
-  ctx.fillStyle = '#ef4444';
+  // Active Zombies (on-map dots + nearby perimeter threat pips)
   for (const z of data.zombies?.zombies || []) {
     if (z.dead) continue;
     const [zx, zy] = worldToMap(z.mesh.position.x, z.mesh.position.z);
-    ctx.beginPath();
-    ctx.arc(zx, zy, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    if (zx >= 6 && zx <= w - 6 && zy >= 6 && zy <= h - 6) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(zx, zy, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const distSq = (z.mesh.position.x - data.pos.x) ** 2 + (z.mesh.position.z - data.pos.z) ** 2;
+      if (distSq <= 45 * 45) {
+        drawOffscreenThreatIndicator(ctx, cx, cy, zx, zy, w, h, '#ef4444', false);
+      }
+    }
+  }
+
+  // Pirate Ships, Captains & Raiders (dots inside bounds + edge threat indicators outside)
+  const pirateMarkers = data.pirateMarkers || data.markers || [];
+  for (const m of pirateMarkers) {
+    const [mx, my] = worldToMap(m.x, m.z);
+    const inBounds = mx >= 7 && mx <= w - 7 && my >= 7 && my <= h - 7;
+    if (inBounds) {
+      ctx.fillStyle = m.color || '#ef4444';
+      ctx.beginPath();
+      ctx.arc(mx, my, m.kind === 'ship' ? 5.2 : m.kind === 'captain' ? 4.0 : 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = m.kind === 'ship' ? '#ffffff' : '#0f172a';
+      ctx.lineWidth = m.kind === 'ship' ? 1.4 : 1.0;
+      ctx.stroke();
+    } else {
+      drawOffscreenThreatIndicator(ctx, cx, cy, mx, my, w, h, m.color || '#ef4444', m.kind === 'ship');
+    }
   }
 
   drawPlayerArrow(ctx, cx, cy, data.yaw, { size: 7, tail: 6, notch: 3, strokeColor: '#0f172a' });

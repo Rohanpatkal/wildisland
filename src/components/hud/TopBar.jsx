@@ -47,6 +47,27 @@ export function TopBar() {
   return (
     <header className="hud" aria-label="Game status">
       <div className="hud-group hud-left">
+        <div className="hud-pill hud-env-pill" id="top-env-pill">
+          <span className="env-weather-icon" aria-hidden="true">
+            {topHud.weatherIcon}
+          </span>
+          <strong id="top-weather-text">{topHud.weatherText}</strong>
+          <span className="env-sep" aria-hidden="true">
+            |
+          </span>
+          <span className="env-time-chip">
+            <span aria-hidden="true">🕒</span>
+            <strong id="top-clock-text">{topHud.clockStr}</strong>
+          </span>
+          <span className="env-sep" aria-hidden="true">
+            |
+          </span>
+          <span className="env-date-chip">
+            <span aria-hidden="true">📅</span>
+            <strong id="top-date-text">{topHud.dateStr}</strong>
+          </span>
+        </div>
+
         <button
           id="resources-toggle"
           className={`hud-button hud-icon-pill${topHud.statsVisible ? ' is-active' : ''}`}
@@ -130,6 +151,16 @@ export function TopBar() {
       <div className="hud-center">
         <div className="hud-pill coins-center-pill" id="coins-display" aria-live="polite">
           🪙 <strong id="coins-value">{topHud.coins}</strong>
+          <button
+            id="coins-add-btn"
+            className="coins-plus-btn"
+            type="button"
+            title="Open Store & Market"
+            aria-label="Open Store"
+            onClick={() => actions.onOpenQuickStore?.()}
+          >
+            +
+          </button>
         </div>
       </div>
 

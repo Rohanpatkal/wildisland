@@ -378,6 +378,7 @@ export class SaveSystem {
     // 1. World terrain expansions, resource nodes, trees, saplings, fences & drops
     if (target.world?.importState) {
       target.world.importState(data.world);
+      target.storage?.setLocations?.(target.world.silos || []);
     }
 
     // 2. Farming soil stages & crop growth

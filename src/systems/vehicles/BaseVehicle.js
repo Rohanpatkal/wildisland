@@ -93,11 +93,98 @@ export class BaseVehicle {
     if (!Array.isArray(obstacles)) return false;
     for (let i = 0; i < obstacles.length; i += 1) {
       const obs = obstacles[i];
-      if (!obs || (obs.radius !== undefined && obs.radius <= 0)) continue;
+      if (!obs || obs.ignoreVehicleCollision || (obs.radius !== undefined && obs.radius <= 0)) continue;
       if (circleIntersectsObstacleXZ(x, z, this.radius, obs)) {
         return true;
       }
     }
     return false;
+  }
+
+  _isWaterBlocked(x, z, getFloorY, minLandY) {
+    if (!getFloorY) return false;
+    const y = getFloorY(x, z, this.mesh ? this.mesh.position.y : 0);
+    return y < minLandY;
+  }
+
+  /**
+   * Resolves XZ vehicle translation against obstacles, coastline boundary, and ocean water
+   * with slide-along axes and depenetration so vehicles never jam on rocks or drive into the sea.
+   */
+  resolveStepMovement(vx, vz, obstacles, getFloorY, getMaxRadius, boundary) {
+    let curX = this.mesh.position.x;
+    let curZ = this.mesh.position.z;
+    const oceanLevel = Number(this.configManager.get('world', 'oceanLevel', -0.25));
+    const minLandY = oceanLevel + 0.08;
+
+    // If vehicle is slightly overlapping an obstacle (e.g. near edge clamp), gently depenetrate first
+    if (Array.isArray(obstacles)) {
+      for (let i = 0; i < obstacles.length; i += 1) {
+        const obs = obstacles[i];
+        if (!obs || obs.ignoreVehicleCollision || (obs.radius !== undefined && obs.radius <= 0)) continue;
+        if (circleIntersectsObstacleXZ(curX, curZ, this.radius, obs)) {
+          const dx = curX - obs.x;
+          const dz = curZ - obs.z;
+          const d = Math.hypot(dx, dz);
+          const minDist = this.radius + (obs.radius ?? 0.7) + 0.04;
+          if (d > 0.0001 && d < minDist) {
+            const push = Math.min(0.25, minDist - d);
+            const px = curX + (dx / d) * push;
+            const pz = curZ + (dz / d) * push;
+            if (!this._isWaterBlocked(px, pz, getFloorY, minLandY)) {
+              curX = px;
+              curZ = pz;
+            }
+          }
+        }
+      }
+    }
+
+    const nextX = curX + vx;
+    const nextZ = curZ + vz;
+    let collided = false;
+    let blockedWater = false;
+
+    if (this._isWaterBlocked(nextX, curZ, getFloorY, minLandY)) {
+      blockedWater = true;
+    } else if (!this._collides(nextX, curZ, obstacles)) {
+      curX = nextX;
+    } else {
+      this.speed *= 0.25;
+      collided = true;
+    }
+
+    if (this._isWaterBlocked(curX, nextZ, getFloorY, minLandY)) {
+      blockedWater = true;
+    } else if (!this._collides(curX, nextZ, obstacles)) {
+      curZ = nextZ;
+    } else {
+      this.speed *= 0.25;
+      collided = true;
+    }
+
+    const maxR = getMaxRadius
+      ? getMaxRadius(curX, curZ, this.boundaryMargin)
+      : boundary;
+    clampToIsland(curX, curZ, maxR, this._clampedPos);
+    let finalX = this._clampedPos.x;
+    let finalZ = this._clampedPos.z;
+
+    if (this._isWaterBlocked(finalX, finalZ, getFloorY, minLandY)) {
+      // Keep on dry land if clamp shifted onto shallow/water edge
+      if (!this._isWaterBlocked(this.mesh.position.x, this.mesh.position.z, getFloorY, minLandY)) {
+        finalX = this.mesh.position.x;
+        finalZ = this.mesh.position.z;
+      }
+      blockedWater = true;
+    }
+
+    if (blockedWater) {
+      this.speed *= 0.2;
+    }
+
+    this.mesh.position.x = finalX;
+    this.mesh.position.z = finalZ;
+    return collided;
   }
 }

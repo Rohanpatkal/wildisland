@@ -244,7 +244,7 @@ export class InputManager {
   }
 
   getCameraTurn() {
-    return (this.isDown('KeyQ') ? 1 : 0) - (this.isDown('KeyE') ? 1 : 0);
+    return this.isDown('KeyE') ? -1 : 0;
   }
 
   isFreeLookActive() {
@@ -306,7 +306,11 @@ export class InputManager {
   }
 
   isVehicleInteractPressed() {
-    return this.wasPressed('KeyV');
+    return this.wasPressed('KeyF');
+  }
+
+  isQuitOrThrowPressed() {
+    return this.wasPressed('KeyQ');
   }
 
   isAttachPressed() {
@@ -346,7 +350,7 @@ export class InputManager {
   }
 
   isUseItemPressed() {
-    return this.wasPressed('KeyF');
+    return this.wasPressed('KeyV');
   }
 
   getHotbarDigitPressed() {

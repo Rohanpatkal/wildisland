@@ -1,31 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 
-function getControlRows(mode) {
-  const rows = [
-    ['W / S', 'Drive / Reverse'],
-    ['A / D', 'Steer Left / Right'],
-    ['SPACE', 'Hand Brake'],
-  ];
-  if (mode === 'tractor') {
-    rows.push(['SHIFT', 'Creep Gear']);
-    rows.push(['T / N', 'Hitch / Start Tool']);
-    rows.push(['G / X', 'Grass Undo / Mode']);
-    rows.push(['R / C', 'Refill / Center Cam']);
-  } else if (mode === 'tank') {
-    rows.push(['LMB', 'Fire 120mm Cannon']);
-  }
-  rows.push(['V / H', 'Exit / Hide Help']);
-  return rows;
-}
-
 /**
- * In-Vehicle & Tractor Dashboard HUD React Component.
+ * Unified In-Vehicle & Tractor Dashboard HUD React Component.
+ * Displays compact upper-left square minimap, upper-right Vehicle Health only,
+ * and bottom-center Speed (KPH) + Fuel (%) dashboard across Desktop and Mobile.
  */
 export function VehicleDashboard() {
-  const { visible, controlsCollapsed, data } = useUISlice('vehicleHud');
+  const { visible, data } = useUISlice('vehicleHud');
   const minimapRef = useRef(null);
-  const actions = defaultUIStore.actions;
 
   useEffect(() => {
     defaultUIStore.setRef('vehMinimapCanvas', minimapRef.current);
@@ -38,131 +21,56 @@ export function VehicleDashboard() {
     );
   }
 
-  const equipPct = Math.max(0, Math.min(100, Math.round(data.equipBarPct ?? 100)));
   const absSpeed = Math.abs(data.speedMs || 0);
   const kph = Math.round(absSpeed * 3.6);
   const ratio = Math.min(1, absSpeed / Math.max(1, data.maxSpeedMs || 1));
-  const rpm = Math.round(850 + ratio * 1500 + (data.throttle ? 160 : 0));
-  const hours = ((data.driveSeconds || 0) / 360).toFixed(1);
   const arcTotal = 273;
   const dashOffset = Math.round(arcTotal * (1 - ratio));
-  const gear = data.speedMs > 0.15 ? 'D' : data.speedMs < -0.15 ? 'R' : 'N';
   const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
   const healthPct = Math.max(0, Math.min(100, Math.round(data.healthPct ?? 100)));
-  const gearLabel = data.handbrake
-    ? 'HAND BRAKE'
-    : fuelPct <= 0
-      ? 'LOW FUEL LIMP'
-      : healthPct <= 0
-        ? 'DAMAGED LIMP'
-        : data.gearLabel;
-  const controlRows = getControlRows(data.mode);
 
   return (
-    <section id="vehicle-hud" className="veh-hud" aria-label="Vehicle dashboard">
-      <button
-        id="veh-controls-toggle"
-        className={`hud-button veh-help-pill${!controlsCollapsed ? ' is-active' : ''}`}
-        type="button"
-        title="Toggle Vehicle Controls [H]"
-        aria-expanded={!controlsCollapsed}
-        aria-controls="veh-controls-card"
-        onClick={() => actions.onToggleVehicleControls?.()}
-      >
-        ⌨️ Controls [H]
-      </button>
-
-      <aside
-        className="veh-controls-card"
-        id="veh-controls-card"
-        aria-label="Vehicle driving controls"
-        hidden={controlsCollapsed}
-      >
-        <div className="veh-card-title">
-          <span>CONTROLS</span>
-          <span className="veh-controls-hint">[H]</span>
-        </div>
-        <ul className="veh-controls-list" id="veh-controls-list">
-          {controlRows.map(([k, label]) => (
-            <li key={k}>
-              <kbd>{k}</kbd>
-              <span>{label}</span>
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <div className="veh-topright-stack">
-        <div className="veh-status-bar" id="veh-status-bar">
-          <span id="veh-weather-icon">{data.weatherIcon || '☀️'}</span>
-          <strong id="veh-weather-text">{data.weatherLabel || 'Clear · 24°C'}</strong>
-          <span className="veh-sep">|</span>
-          <strong id="veh-clock">{data.clockStr}</strong>
-          <span className="veh-sep">|</span>
-          <span>
-            📅 <strong id="veh-date">{data.dateStr}</strong>
-          </span>
-        </div>
-
-        <aside className="veh-equip-card" id="veh-equip-card">
-          <div className="veh-equip-head">
-            <div className="veh-equip-icon" id="veh-equip-icon">
-              {data.equipIcon}
-            </div>
-            <div>
-              <div className="veh-equip-name" id="veh-equip-name">
-                {data.equipName}
-              </div>
-              <div
-                className={`veh-equip-state ${data.equipStateClass || ''}`.trim()}
-                id="veh-equip-state"
-              >
-                {data.equipState}
-              </div>
-            </div>
-          </div>
-          <div className="veh-equip-bar">
-            <div
-              className={`veh-equip-fill${equipPct <= 20 ? ' is-low' : ''}`}
-              id="veh-equip-fill"
-              style={{ width: `${equipPct}%` }}
+    <section id="vehicle-hud" className="veh-hud is-mobile-hud" aria-label="Vehicle dashboard">
+      <aside className="veh-health-only-card" id="veh-health-card" aria-label="Vehicle Health">
+        <div className="veh-health-shield" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path
+              fill="currentColor"
+              d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.1 13.3L7.6 12l1.4-1.4 1.9 1.9 4.1-4.1 1.4 1.4-5.5 5.5z"
             />
+          </svg>
+        </div>
+        <div className="veh-health-meta">
+          <span className="veh-health-title">Vehicle Health</span>
+          <div className="veh-health-row">
+            <div
+              className="veh-health-bar-track"
+              role="progressbar"
+              aria-label="Vehicle Health"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={healthPct}
+            >
+              <div
+                id="veh-health-only-fill"
+                className={`veh-health-bar-fill${healthPct <= 25 ? ' is-low' : healthPct <= 50 ? ' is-warn' : ''}`}
+                style={{ width: `${healthPct}%` }}
+              />
+            </div>
+            <strong id="veh-health-only-pct" className="veh-health-pct-text">
+              {healthPct}%
+            </strong>
           </div>
-          <div className="veh-equip-rows" id="veh-equip-rows">
-            {(data.equipRows || []).map(([label, value, accent], idx) => (
-              <div key={idx} className="veh-equip-row">
-                <span>{label}</span>
-                <strong className={accent ? 'is-accent' : ''}>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </aside>
-      </div>
-
-      <aside className="veh-minimap-card" aria-label="Island radar map">
-        <canvas ref={minimapRef} id="veh-minimap" width={168} height={168} />
-        <div className="veh-minimap-coords" id="veh-minimap-coords" />
+        </div>
       </aside>
 
-      <div className="veh-alerts-strip" id="veh-alerts-strip">
-        <div className="veh-alert-pill is-info" id="veh-alert-1" hidden={!data.alert1Title}>
-          <span>ℹ️</span>
-          <div>
-            <strong id="veh-alert-1-title">{data.alert1Title}</strong>
-            <span id="veh-alert-1-sub">{data.alert1Sub}</span>
-          </div>
-        </div>
-        <div className="veh-alert-pill is-warn" id="veh-alert-3" hidden={!data.alert3Title}>
-          <span>⚠️</span>
-          <div>
-            <strong id="veh-alert-3-title">{data.alert3Title}</strong>
-            <span id="veh-alert-3-sub">{data.alert3Sub}</span>
-          </div>
-        </div>
-      </div>
+      <aside className="veh-minimap-card is-mobile-minimap" aria-label="Island tactical minimap">
+        <canvas ref={minimapRef} id="veh-minimap" width={168} height={168} />
+        <span className="radar-dir radar-n">N</span>
+      </aside>
 
-      <aside className="veh-speedo-card" aria-label="Vehicle speedometer">
-        <div className="veh-speedo-main">
+      <aside className="veh-speedo-card is-mobile-compact" aria-label="Vehicle speedometer">
+        <div className="veh-mobile-stat is-speed">
           <svg className="veh-speedo-svg" viewBox="0 0 150 150" aria-hidden="true">
             <circle className="speedo-bg-arc" cx="75" cy="75" r="58" strokeDasharray="273 365" />
             <circle
@@ -176,68 +84,30 @@ export function VehicleDashboard() {
               style={{ stroke: ratio > 0.85 ? '#facc15' : '#84cc16' }}
             />
           </svg>
-          <div className="veh-speedo-center">
+          <div className="veh-mobile-speed-center">
             <div className="veh-kph-num" id="veh-kph">
               {kph}
             </div>
             <div className="veh-kph-unit">KPH</div>
-            <div className="veh-rpm-text" id="veh-rpm">
-              {rpm} RPM
-            </div>
-            <div className="veh-hrs-text" id="veh-hrs">
-              ⏱️ {hours} h
-            </div>
           </div>
         </div>
 
-        <div className="veh-gear-rail" aria-label="Transmission gear">
-          <span id="veh-gear-d" className={`veh-gear-letter${gear === 'D' ? ' is-active' : ''}`}>
-            D
-          </span>
-          <span id="veh-gear-n" className={`veh-gear-letter${gear === 'N' ? ' is-active' : ''}`}>
-            N
-          </span>
-          <span id="veh-gear-r" className={`veh-gear-letter${gear === 'R' ? ' is-active' : ''}`}>
-            R
-          </span>
-        </div>
+        <div className="veh-mobile-divider" aria-hidden="true" />
 
-        <div className="veh-fuel-rail" aria-label="Vehicle fuel gauge">
-          <span className="veh-fuel-icon" title="Diesel Fuel">
-            ⛽
-          </span>
-          <div className="veh-fuel-track">
-            <div
-              id="veh-fuel-fill"
-              className={`veh-fuel-fill${fuelPct <= 20 ? ' is-low' : ''}`}
-              style={{ height: `${fuelPct}%` }}
+        <div className="veh-mobile-stat is-fuel">
+          <svg
+            className={`veh-mobile-icon is-fuel-icon${fuelPct <= 20 ? ' is-low' : ''}`}
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              fill="currentColor"
+              d="M19.77 7.23l.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33a2.5 2.5 0 0 0 2.5 2.5c.36 0 .69-.08 1-.21v7.21a1 1 0 0 1-2 0V14a2 2 0 0 0-2-2h-1V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16h10v-7.5h1.5v5a2.5 2.5 0 0 0 5 0V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5z"
             />
-          </div>
-          <span id="veh-fuel-pct" className="veh-fuel-pct">
+          </svg>
+          <strong id="veh-fuel-pct" className={`veh-mobile-val${fuelPct <= 20 ? ' is-low' : ''}`}>
             {fuelPct}%
-          </span>
-        </div>
-
-        <div className="veh-fuel-rail veh-repair-rail" aria-label="Vehicle durability gauge">
-          <span className="veh-fuel-icon" title="Vehicle Integrity">
-            🔧
-          </span>
-          <div className="veh-fuel-track">
-            <div
-              id="veh-health-fill"
-              className={`veh-fuel-fill veh-repair-fill${healthPct <= 25 ? ' is-low' : ''}`}
-              style={{ height: `${healthPct}%` }}
-            />
-          </div>
-          <span id="veh-health-pct" className="veh-fuel-pct">
-            {healthPct}%
-          </span>
-        </div>
-
-        <div className="veh-speedo-footer">
-          <span className="veh-gear-pill" id="veh-gear-label">
-            {gearLabel}
-          </span>
+          </strong>
         </div>
       </aside>
     </section>

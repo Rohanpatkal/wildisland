@@ -3,14 +3,14 @@ import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 import { Modal } from '../common/Modal.jsx';
 
 const SILO_SPECS = [
-  { id: 'crop', icon: '🌾', label: 'Wheat Exports' },
-  { id: 'wood', icon: '🪵', label: 'Wood Logs' },
+  { id: 'crop', icon: '🌾', label: 'Wheat' },
+  { id: 'wood', icon: '🪵', label: 'Wood' },
   { id: 'stone', icon: '🪨', label: 'Stone' },
-  { id: 'gold', icon: '✨', label: 'Gold Ore' },
+  { id: 'gold', icon: '✨', label: 'Gold' },
 ];
 
 /**
- * Farm Grain Silo & Export Storage Modal React Component.
+ * Simplified Farm Grain Silo Storage Modal React Component.
  */
 export function StorageModal() {
   const storage = useUISlice('storage');
@@ -19,61 +19,42 @@ export function StorageModal() {
   return (
     <Modal
       id="storage-menu"
-      panelClassName="panel shop-panel admin-panel"
+      panelClassName="panel silo-simple-panel"
       titleId="storage-title"
       open={storage.open}
     >
       <div className="inventory-header">
         <div>
-          <h2 id="storage-title">🏛️ Farm Grain Silo &amp; Export Storage</h2>
-          <p className="inventory-hint">
-            Store Wheat &amp; resources safely here, wait for a Market Surge, then haul by Tractor Trolley to Store!
-          </p>
+          <h2 id="storage-title">🏛️ Grain Silo</h2>
+          <p className="inventory-hint">Store or take harvested resources.</p>
         </div>
         <div className="hud-pill" id="storage-cap-pill">
           {storage.totalStored} / {storage.capacity}
         </div>
       </div>
 
-      <div className="fs-sell-strip" id="storage-market-strip">
-        {SILO_SPECS.map((s) => (
-          <div key={s.id} className="sell-btn">
-            {s.icon} 🪙 {storage.sellPrices[s.id] ?? 0} ({storage.trendLabels[s.id] ?? '—'})
-          </div>
-        ))}
-      </div>
-
-      <div className="admin-grid" id="storage-grid">
+      <div className="silo-simple-list" id="storage-grid">
         {SILO_SPECS.map((s) => {
           const storedCount = storage.counts[s.id] ?? 0;
           const bagCount = storage.bagCounts[s.id] ?? 0;
           return (
-            <div key={s.id} className="fs-sell-card">
-              <h4>
-                {s.icon} {s.label}
-              </h4>
-              <div className="fs-spec-row">
-                <span>In Silo Storage:</span>
-                <strong>{storedCount}</strong>
+            <div key={s.id} className="silo-simple-row">
+              <div className="silo-item-info">
+                <span className="silo-item-name">
+                  {s.icon} {s.label}
+                </span>
+                <span className="silo-item-counts">
+                  Silo <strong>{storedCount}</strong> · Bag <strong>{bagCount}</strong>
+                </span>
               </div>
-              <div className="fs-spec-row">
-                <span>In Your Bag:</span>
-                <strong>{bagCount}</strong>
-              </div>
-              <div className="fs-spec-row">
-                <span>Market Price:</span>
-                <strong>
-                  🪙 {storage.sellPrices[s.id] ?? 0} {storage.trendLabels[s.id] ?? '—'}
-                </strong>
-              </div>
-              <div className="menu-tools-row">
+              <div className="silo-item-actions">
                 <button
                   type="button"
                   className="shop-buy-btn"
                   disabled={bagCount <= 0 || storage.remainingCapacity <= 0}
                   onClick={() => actions.onDepositStorage?.(s.id)}
                 >
-                  📥 Store ({bagCount})
+                  Store
                 </button>
                 <button
                   type="button"
@@ -81,7 +62,7 @@ export function StorageModal() {
                   disabled={storedCount <= 0}
                   onClick={() => actions.onWithdrawStorage?.(s.id)}
                 >
-                  📤 Take ({storedCount})
+                  Take
                 </button>
               </div>
             </div>
@@ -96,15 +77,15 @@ export function StorageModal() {
           type="button"
           onClick={() => actions.onDepositStorage?.('all')}
         >
-          📥 Deposit All Exports
+          📥 Store All
         </button>
         <button
-          id="storage-withdraw-all"
+          id="storage-pickup-silo"
           className="secondary-button"
           type="button"
-          onClick={() => actions.onWithdrawStorage?.('crop')}
+          onClick={() => actions.onPickupSilo?.()}
         >
-          📤 Withdraw Wheat to Bag
+          📦 Move Silo
         </button>
         <button
           id="storage-close"
@@ -112,7 +93,7 @@ export function StorageModal() {
           type="button"
           onClick={() => actions.onToggleStorage?.()}
         >
-          Close (G / Esc)
+          Close
         </button>
       </div>
     </Modal>

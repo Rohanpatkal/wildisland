@@ -15,6 +15,7 @@ export const STORAGE_SPOT = {
 export class FarmStorage {
   constructor(capacity = Number(defaultConfigManager.get('building', 'defaultStorageCapacity', 200))) {
     this.capacity = capacity;
+    this.locations = null;
     this.stored = {
       crop: 0,
       wood: 0,
@@ -23,10 +24,22 @@ export class FarmStorage {
     };
   }
 
+  setLocations(list) {
+    this.locations = Array.isArray(list) ? list : null;
+  }
+
   isNear(pos, maxDist = STORAGE_SPOT.interactRadius) {
-    const dx = pos.x - STORAGE_SPOT.x;
-    const dz = pos.z - STORAGE_SPOT.z;
-    return dx * dx + dz * dz <= maxDist * maxDist;
+    if (!pos) return false;
+    const spots = this.locations !== null ? this.locations : [STORAGE_SPOT];
+    const maxSq = maxDist * maxDist;
+    for (let i = 0; i < spots.length; i += 1) {
+      const s = spots[i];
+      if (!s) continue;
+      const dx = pos.x - s.x;
+      const dz = pos.z - s.z;
+      if (dx * dx + dz * dz <= maxSq) return true;
+    }
+    return false;
   }
 
   getCount(id) {

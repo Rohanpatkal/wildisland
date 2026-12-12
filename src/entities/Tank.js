@@ -133,30 +133,9 @@ export class Tank extends BaseVehicle {
     const vx = -Math.sin(this.yaw) * this.speed * dt;
     const vz = -Math.cos(this.yaw) * this.speed * dt;
     const boundary = Number(this.configManager.get('world', 'playBoundary', 29.8)) - this.boundaryMargin;
-
-    const nextX = this.mesh.position.x + vx;
-    const nextZ = this.mesh.position.z + vz;
-
-    if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
-      this.mesh.position.x = nextX;
-    } else {
-      this.speed *= 0.2;
-    }
-
-    if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
-      this.mesh.position.z = nextZ;
-    } else {
-      this.speed *= 0.2;
-    }
-
-    const maxR = getMaxRadius
-      ? getMaxRadius(this.mesh.position.x, this.mesh.position.z, this.boundaryMargin)
-      : boundary;
-    clampToIsland(this.mesh.position.x, this.mesh.position.z, maxR, this._clampedPos);
-    this.mesh.position.x = this._clampedPos.x;
-    this.mesh.position.z = this._clampedPos.z;
+    this.resolveStepMovement(vx, vz, obstacles, getFloorY, getMaxRadius, boundary);
     if (getFloorY) {
-      this.mesh.position.y = Math.max(-0.25, getFloorY(this.mesh.position.x, this.mesh.position.z));
+      this.mesh.position.y = Math.max(-0.15, getFloorY(this.mesh.position.x, this.mesh.position.z, this.mesh.position.y));
     }
 
     this.mesh.rotation.y = this.yaw;

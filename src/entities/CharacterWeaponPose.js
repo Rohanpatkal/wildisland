@@ -56,7 +56,18 @@ export class CharacterWeaponPose {
 
     this.bones = {};
     this._restQuats = {};
-    for (const name of ['Torso', 'Arm_R', 'Forearm_R', 'Arm_L', 'Forearm_L']) {
+    for (const name of [
+      'Pelvis',
+      'Torso',
+      'Arm_R',
+      'Forearm_R',
+      'Arm_L',
+      'Forearm_L',
+      'Leg_L',
+      'Shin_L',
+      'Leg_R',
+      'Shin_R',
+    ]) {
       const node = rootMesh?.getObjectByName(name) || null;
       if (node) {
         this.bones[name] = node;
@@ -98,6 +109,36 @@ export class CharacterWeaponPose {
     } else {
       bone.quaternion.slerp(_targetQuat, weight);
     }
+  }
+
+  /**
+   * Poses legs and hands on the tractor seat and steering wheel while driving.
+   * @param {number} steerAngle
+   */
+  applyDrivingPose(steerAngle = 0) {
+    if (Object.keys(this.bones).length === 0) return;
+    const turn = Math.max(-0.55, Math.min(0.55, steerAngle)) * 0.45;
+    this._blendBone('Pelvis', [0, 0, 0], 1);
+    this._blendBone('Torso', [-0.12, -turn * 0.35, turn * 0.15], 1);
+    this._blendBone('Leg_L', [1.28, 0.08, -0.08], 1);
+    this._blendBone('Shin_L', [-1.22, 0, 0], 1);
+    this._blendBone('Leg_R', [1.28, -0.08, 0.08], 1);
+    this._blendBone('Shin_R', [-1.22, 0, 0], 1);
+    this._blendBone('Arm_L', [1.04 + turn * 0.32, 0, 0.16], 1);
+    this._blendBone('Forearm_L', [0.56 - turn * 0.25, 0, 0.20], 1);
+    this._blendBone('Arm_R', [1.04 - turn * 0.32, 0, -0.16], 1);
+    this._blendBone('Forearm_R', [0.56 + turn * 0.25, 0, -0.20], 1);
+  }
+
+  /**
+   * Restores skeleton bones back to resting pose when exiting a vehicle.
+   */
+  clearDrivingPose() {
+    for (const [name, bone] of Object.entries(this.bones)) {
+      const rest = this._restQuats[name];
+      if (bone && rest) bone.quaternion.copy(rest);
+    }
+    this.poseBlend = 0;
   }
 
   /**

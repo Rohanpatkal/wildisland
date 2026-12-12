@@ -50,10 +50,21 @@ const ctx2 = createMockCtx();
 const mockCoordsEl = { textContent: '' };
 renderVehicleMinimap(
   ctx2,
-  { pos: { x: 1, z: -2 }, yaw: 0, world: mockWorld, farm: { plots: new Map() }, zombies: { zombies: [] } },
+  {
+    pos: { x: 1, z: -2 },
+    yaw: 0,
+    world: mockWorld,
+    farm: { plots: new Map() },
+    zombies: { zombies: [] },
+    pirateMarkers: [
+      { kind: 'pirate', x: 5, z: 2, color: '#ef4444' },
+      { kind: 'ship', x: 48, z: -12, color: '#dc2626' },
+    ],
+  },
   mockCoordsEl
 );
 assert.ok(ctx2.calls.has('fillRect') && ctx2.calls.has('ellipse'));
+assert.ok(ctx2.calls.has('lineTo') && ctx2.calls.has('stroke'), 'Offscreen pirate ship threat chevron should draw on border');
 assert.ok(mockCoordsEl.textContent.includes('1, -2'));
 
 // 2. StorePreview SVG & Headless Disposal

@@ -127,7 +127,8 @@ export class Game {
       onSendChat: (text) => this.sendChatMessage(text),
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
-      onToggleFarmHub: () => this.toggleFarmHub(),
+      onToggleFarmHub: () => this.toggleFarmHub('farming'),
+      onOpenQuickStore: () => this.toggleFarmHub('store'),
       onToggleAdmin: () => this.toggleAdmin(),
       onToggleControls: () => this.toggleControls(),
       onBackToMenuFromControls: () => {
@@ -172,6 +173,7 @@ export class Game {
       onSellAll: () => this.sellAllResources(),
       onDepositStorage: (id) => this._depositToStorage(id),
       onWithdrawStorage: (id) => this._withdrawFromStorage(id),
+      onPickupSilo: () => this.pickupNearestSilo(),
       onToggleMute: () => {
         this.sound.setMuted(!this.sound.muted);
         return this.sound.muted;
@@ -262,6 +264,7 @@ export class Game {
     this.hud.setMarket(this.market);
 
     this.world = new World(this.engine.scene, this.assets);
+    this.storage.setLocations(this.world.silos);
     this.applyUserSettings(this.settingsManager.data);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
     this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
@@ -438,6 +441,28 @@ export class Game {
       this.hud.renderStorage(this.storage, this.inventory);
       this._emitWorldAction('storage_sync', { stored: { ...this.storage.stored } });
       this.hud.showBanner(`📥 Stored ${totalMoved} item(s) safely in Farm Silo!`, 1500);
+    }
+  }
+
+  pickupNearestSilo() {
+    if (!this.player || !this.world) return;
+    const hasSpace = this.inventory.slots.some((s) => !s || (s.id === 'silo' && s.count < 3));
+    if (!hasSpace) {
+      this.hud.showBanner('Bag full! Free a slot to pack up your Grain Silo.', 1800);
+      return;
+    }
+    if (this.world.removeNearestSilo(this.player.mesh.position, 6.2)) {
+      this.inventory.addItem('silo', 1);
+      this.storage.setLocations(this.world.silos);
+      if (this.storageOpen) {
+        this.storageOpen = false;
+        this.hud.setStorageOpen(false, this.storage, this.inventory);
+      }
+      this.sound.playClick(520, 0.06);
+      this.hud.renderInventory(this.inventory);
+      this._syncEquippedItem();
+      this._emitWorldAction('remove_silo', { x: this.player.mesh.position.x, z: this.player.mesh.position.z });
+      this.hud.showBanner('🏛️ Packed Grain Silo! Select it & Left Click to place anywhere.', 2200);
     }
   }
 
@@ -994,7 +1019,7 @@ export class Game {
     this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
   }
 
-  toggleFarmHub() {
+  toggleFarmHub(preferredTab = 'farming') {
     if (this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen || this.saveOpen || this.mpOpen) return;
     if (this.paused) {
       this.paused = false;
@@ -1005,9 +1030,8 @@ export class Game {
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
-      this.hud.activeTopTab = 'farming';
     }
-    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
+    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory, preferredTab);
   }
 
   _findNearSandCollector(pos) {
@@ -1179,7 +1203,7 @@ export class Game {
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
       this._emitWorldAction('purchase_shared', { itemType: 'tractor' });
-      this.hud.showBanner('🚜 Vintage Tractor delivered to the Farm Bay! Press V near it to drive.', 3000);
+      this.hud.showBanner('🚜 Vintage Tractor delivered to the Farm Bay! Press F near it to drive.', 3000);
       return;
     }
 
@@ -1203,7 +1227,7 @@ export class Game {
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
       this._emitWorldAction('purchase_shared', { itemType: 'vehicle' });
-      this.hud.showBanner('Off-Road Buggy parked in the Buggy Bay! Press V near it to drive.', 3000);
+      this.hud.showBanner('Off-Road Buggy parked in the Buggy Bay! Press F near it to drive.', 3000);
       return;
     }
 
@@ -1214,7 +1238,7 @@ export class Game {
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
       this._emitWorldAction('purchase_shared', { itemType: 'tank' });
-      this.hud.showBanner('Armored Tank deployed to the Tank Bay! Press V near it to drive & fire!', 3000);
+      this.hud.showBanner('Armored Tank deployed to the Tank Bay! Press F near it to drive & fire!', 3000);
       return;
     }
 
@@ -1343,6 +1367,7 @@ export class Game {
       this.tractor.toolActive = false;
       const exitPos = this.tractor.getExitPosition(getMaxR);
       exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
+      this.player.clearDrivingPose();
       this.player.mesh.position.copy(exitPos);
       this.player.mesh.visible = true;
       this.tractor.speed = 0;
@@ -1356,24 +1381,30 @@ export class Game {
     if (this.tractor?.isNear(pos)) {
       if (!this._claimVehicleSeat('tractor')) return;
       this.drivingMode = 'tractor';
-      this.player.mesh.visible = false;
+      this.player.mesh.visible = true;
+      this.player.setEquippedWeapon(null);
+      this.player.setSeatedDrivingPose(
+        this.tractor.getDriverSeatWorldPosition(),
+        this.tractor.yaw,
+        this.tractor.steerAngle
+      );
       this.moveYaw = this.tractor.yaw;
       this.cameraPitch = Math.max(0.24, Math.min(0.45, this.cameraPitch));
       this.tractorCamLookHoldTimer = 0;
       this.plowRestoreMode = false;
-      this.hud.showBanner('Driving Tractor — T Attach Tool · N Start/Stop · G/X Undo Plow · C Center Cam', 2800);
+      this.hud.showBanner('Driving Tractor — T Attach Tool · N Start/Stop · G/X Undo Plow · C Center Cam · Q Exit', 2800);
     } else if (this.tank?.isNear(pos)) {
       if (!this._claimVehicleSeat('tank')) return;
       this.drivingMode = 'tank';
       this.player.mesh.visible = false;
       this.moveYaw = this.tank.yaw;
-      this.hud.showBanner('Commanding Armored Tank — W/S Drive · A/D Turn · LMB Fire 120mm · V Exit', 2800);
+      this.hud.showBanner('Commanding Armored Tank — W/S Drive · A/D Turn · LMB Fire 120mm · Q Exit', 2800);
     } else if (this.vehicle?.isNear(pos)) {
       if (!this._claimVehicleSeat('vehicle')) return;
       this.drivingMode = 'vehicle';
       this.player.mesh.visible = false;
       this.moveYaw = this.vehicle.yaw;
-      this.hud.showBanner('Driving Buggy — W/S Drive · A/D Steer · Space Brake · V Exit', 2400);
+      this.hud.showBanner('Driving Buggy — W/S Drive · A/D Steer · Space Brake · Q Exit', 2400);
     }
   }
 
@@ -1506,6 +1537,47 @@ export class Game {
     }
   }
 
+  dropSelectedItem() {
+    if (!this.player || !this.world || this.drivingMode) return;
+    const res = this.inventory.dropOneFromSelected();
+    if (!res.dropped) {
+      this.hud.showBanner('Select an item in your hotbar to throw (Q).', 1300);
+      return;
+    }
+    const px = this.player.mesh.position.x;
+    const py = this.player.mesh.position.y;
+    const pz = this.player.mesh.position.z;
+    const fwdX = -Math.sin(this.moveYaw);
+    const fwdZ = -Math.cos(this.moveYaw);
+    let dropX = px + fwdX * 2.2;
+    let dropZ = pz + fwdZ * 2.2;
+    const maxR = this.world.getWalkBoundaryAt(dropX, dropZ, 0.8);
+    const dist = Math.hypot(dropX, dropZ);
+    if (dist > maxR && dist > 0.001) {
+      dropX *= maxR / dist;
+      dropZ *= maxR / dist;
+    }
+    const drop = this.world.spawnDrop(res.id, 1, dropX, dropZ, null, {
+      pickupDelay: 0.9,
+      throwFrom: { x: px, y: py + 1.05, z: pz },
+    });
+    if (this.net?.mode !== 'solo') {
+      this.net.broadcast({
+        kind: 'item_drop',
+        uid: drop.uid,
+        itemId: res.id,
+        count: 1,
+        x: dropX,
+        z: dropZ,
+      });
+    }
+    this.sound.playClick(340, 0.05);
+    this.hud.renderInventory(this.inventory);
+    this.hud.setResources(this.inventory);
+    this._syncEquippedItem();
+    this.hud.showBanner(`Threw ${res.meta?.icon || ''} ${res.meta?.name || res.id}`, 1100);
+  }
+
   _syncVitals() {
     this.hud.setVitals(
       this.player.health,
@@ -1563,6 +1635,7 @@ export class Game {
     this.zombies?.reset();
     this.pirates?.reset();
     this.world.reset();
+    this.storage.setLocations(this.world.silos);
     for (const eq of this.equipments) {
       eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
       eq.setOwned(false);
@@ -1722,7 +1795,13 @@ export class Game {
       }
     }
 
-    if (this.input.isVehicleInteractPressed()) {
+    if (this.input.isQuitOrThrowPressed()) {
+      if (this.drivingMode) {
+        this._toggleVehicleDrive();
+      } else {
+        this.dropSelectedItem();
+      }
+    } else if (!this.drivingMode && this.input.isVehicleInteractPressed()) {
       this._toggleVehicleDrive();
     }
     if (this.input.isAttachPressed()) {
@@ -1810,21 +1889,21 @@ export class Game {
         dt,
         this.input,
         this.world.obstacles,
-        (x, z) => this.world.getFloorY(x, z),
-        (x, z, m) => this.world.getWalkBoundaryAt(x, z, m)
+        (x, z, refY = null) => this.world.getFloorY(x, z, refY),
+        (x, z, m) => this.world.getVehicleBoundaryAt(x, z, m)
       );
       this.player.mesh.position.copy(this.vehicle.mesh.position);
       this.player.setEquippedWeapon(null);
       this.sound.updateEngineSound(true, this.vehicle.speed / this.vehicle.maxForwardSpeed, 'vehicle');
-      this._checkVehicleZombieImpact(this.vehicle, 45, 3.8, 3);
+      this._pushEnemiesFromVehicle(this.vehicle);
     } else if (this.drivingMode === 'tank') {
       this.tank.update(
         dt,
         this.input,
         this.moveYaw,
         this.world.obstacles,
-        (x, z) => this.world.getFloorY(x, z),
-        (x, z, m) => this.world.getWalkBoundaryAt(x, z, m)
+        (x, z, refY = null) => this.world.getFloorY(x, z, refY),
+        (x, z, m) => this.world.getVehicleBoundaryAt(x, z, m)
       );
       this.player.mesh.position.copy(this.tank.mesh.position);
       this.player.setEquippedWeapon(null);
@@ -1835,18 +1914,23 @@ export class Game {
         dt,
         this.input,
         this.world.obstacles,
-        (x, z) => this.world.getFloorY(x, z),
-        (x, z, m) => this.world.getWalkBoundaryAt(x, z, m)
+        (x, z, refY = null) => this.world.getFloorY(x, z, refY),
+        (x, z, m) => this.world.getVehicleBoundaryAt(x, z, m)
       );
-      this.player.mesh.position.copy(this.tractor.mesh.position);
+      this.player.mesh.visible = true;
       this.player.setEquippedWeapon(null);
+      this.player.setSeatedDrivingPose(
+        this.tractor.getDriverSeatWorldPosition(),
+        this.tractor.yaw,
+        this.tractor.steerAngle
+      );
       this.sound.updateEngineSound(true, this.tractor.speed / this.tractor.maxRoadSpeed, 'tractor');
-      this._checkVehicleZombieImpact(this.tractor, 35, 1.4, 3);
+      this._pushEnemiesFromVehicle(this.tractor);
 
       // Realistic diesel exhaust smoke & tire dust particles when driving Tractor
       this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
       if (!this.reducedMotion && Math.abs(this.tractor.speed) > 0.35 && this.tractorDustTimer <= 0) {
-        this.tractorDustTimer = 0.14;
+        this.tractorDustTimer = 0.22;
         const tires = this.tractor.getTireDustPositions();
         this.farm.spawnTireDust(tires[0].x, tires[0].y, tires[0].z);
         this.farm.spawnTireDust(tires[1].x, tires[1].y, tires[1].z);
@@ -1859,7 +1943,7 @@ export class Game {
       const eq = this.tractor.attachedEquipment;
       if (eq && this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25) {
         const workPos = this.tractor.getWorkWorldPosition();
-        if (!this.reducedMotion && Math.random() < 0.68) {
+        if (!this.reducedMotion && Math.random() < 0.32) {
           this.farm.spawnWorkDust(
             eq.type,
             workPos.x,
@@ -1930,8 +2014,9 @@ export class Game {
         this.world.obstacles,
         this.reducedMotion,
         adsActive || firing,
-        (x, z) => this.world.getFloorY(x, z),
-        () => this.world.getSwimBoundary()
+        (x, z, refY) => this.world.getFloorY(x, z, refY),
+        () => this.world.getSwimBoundary(),
+        (px, pz, py, nx, nz, onG) => this.world.clampWatchtowerBarrier(px, pz, py, nx, nz, onG)
       );
       this.player.setAimPitch(weaponId || toolId ? -this.cameraPitch * 0.5 : 0);
     }
@@ -2222,6 +2307,8 @@ export class Game {
         pos: this.player.mesh.position,
         yaw: this.moveYaw,
         world: this.world,
+        farm: this.farm,
+        zombies: this.zombies,
         markers: this.pirates.getRadarMarkers(),
       });
     }
@@ -2294,12 +2381,17 @@ export class Game {
     }
 
     // Dynamic In-Vehicle FS25 HUD + Foot Sand-Collector Card
+    this._syncEnvironmentHUD();
     const nearCollector = this._findNearSandCollector(this.player.mesh.position);
     this._syncTouchHUD(weaponId, toolId, placeableId, nearCollector, adsActive);
     if (this.drivingMode) {
       this.hud.setFarmHUD(null);
       this.hud.setInteractPrompt('');
-      this.hud.setVehicleHUD(this._buildVehicleHudData());
+      this._vehHudSyncTimer = (this._vehHudSyncTimer || 0) - dt;
+      if (this._vehHudSyncTimer <= 0) {
+        this._vehHudSyncTimer = 0.065;
+        this.hud.setVehicleHUD(this._buildVehicleHudData());
+      }
     } else if (nearCollector) {
       this.hud.setVehicleHUD(null);
       const pct = Math.round(nearCollector.sandProgress);
@@ -2327,6 +2419,8 @@ export class Game {
       this.hud.setInteractPrompt('🌲 Pine Sapling · Left Click Plant on Grass to Regrow Tree');
     } else if (placeableId === 'decostone') {
       this.hud.setInteractPrompt('🪨 Decorative Stone · Left Click Place Boulder · Right Click Reclaim');
+    } else if (placeableId === 'silo') {
+      this.hud.setInteractPrompt('🏛️ Grain Silo · Left Click Place on Land · Right Click Move');
     } else if (placeableId === 'sandcollector') {
       this.hud.setInteractPrompt('🏗️ Sand Collector · Walk near Ocean Beach & Left Click to Deploy');
     } else if (nearCollector) {
@@ -2346,11 +2440,11 @@ export class Game {
     } else if (this.world.isNearStore(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🏪 Press G to Open Supply Store');
     } else if (this.tractor?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🚜 Press V to Drive Vintage Tractor');
+      this.hud.setInteractPrompt('🚜 Press F to Drive Vintage Tractor');
     } else if (this.tank?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🛡️ Press V to Command Armored Tank');
+      this.hud.setInteractPrompt('🛡️ Press F to Command Armored Tank');
     } else if (this.vehicle?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🚙 Press V to Drive Off-Road Buggy');
+      this.hud.setInteractPrompt('🚙 Press F to Drive Off-Road Buggy');
     } else if (this.world.isInLava(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🔥 MOLTEN LAVA HAZARD — Step back or burn!');
       const activeVeh =
@@ -2465,6 +2559,37 @@ export class Game {
       return;
     }
 
+    if (placeableId === 'silo') {
+      const valid = this.world.canPlacePropAt(tx, tz);
+      const floorY = this.world.getFloorY(tx, tz);
+      this.placePreview.visible = true;
+      this.placePreview.scale.set(1.25, 1.35, 3.8);
+      this.placePreview.position.set(tx, floorY + 0.9, tz);
+      this.placePreview.rotation.set(0, this.moveYaw, 0);
+      this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
+
+      if (!freeLook && this.placeCooldown <= 0) {
+        if (this.input.isFiring()) {
+          this.placeCooldown = 0.32;
+          if (valid && this.world.placeSilo(tx, tz, this.moveYaw)) {
+            this.storage.setLocations(this.world.silos);
+            this.inventory.consumeItem('silo', 1);
+            this.sound.playShopBuy();
+            this.hud.renderInventory(this.inventory);
+            this._syncEquippedItem();
+            this._emitWorldAction('place_silo', { x: tx, z: tz, yaw: this.moveYaw });
+            this.hud.showBanner('🏛️ Grain Silo placed! Press G near it to store items.', 2200);
+          } else {
+            this.hud.showBanner('Cannot place Grain Silo here (stay on open island land).', 1400);
+          }
+        } else if (this.input.isAiming()) {
+          this.placeCooldown = 0.32;
+          this.pickupNearestSilo();
+        }
+      }
+      return;
+    }
+
     if (placeableId === 'sandcollector') {
       const angle = Math.atan2(tz, tx);
       const coastR = this.world.getCoastRadiusAt(angle);
@@ -2561,7 +2686,7 @@ export class Game {
     }
   }
 
-  _buildVehicleHudData() {
+  _computeEnvDisplay() {
     const totalMins = Math.floor(this.worldClockMinutes);
     const day = Math.floor(totalMins / 1440) + 1;
     const minsOfDay = totalMins % 1440;
@@ -2570,20 +2695,36 @@ export class Game {
     const clockStr = `${hh}:${mm}`;
     const dateStr = `Aug ${day}`;
 
-    const { forward } = this.input.getMoveAxes();
-    const handbrake = this.input.isDown('Space');
-    const fStats = this.farm.getStats();
     const waveStatus = this.zombies.getSessionStatus();
     const waveActive = waveStatus.phase === 'active';
-
     const hour = minsOfDay / 60;
     const solarTemp = Math.round(18 + Math.max(0, Math.sin(((hour - 6) / 14) * Math.PI)) * 9);
     const weatherIcon = waveActive ? '⛈️' : hour >= 18 || hour < 6 ? '🌤️' : '☀️';
+    const weatherText = waveActive
+      ? `Storm ${solarTemp - 3}°C`
+      : hour >= 17.5
+        ? `Evening ${solarTemp}°C`
+        : `Clear ${solarTemp}°C`;
     const weatherLabel = waveActive
       ? `Horde Storm · ${solarTemp - 3}°C`
       : hour >= 17.5
         ? `Evening · ${solarTemp}°C`
         : `Clear · ${solarTemp}°C`;
+
+    return { clockStr, dateStr, weatherIcon, weatherText, weatherLabel, waveStatus, waveActive };
+  }
+
+  _syncEnvironmentHUD() {
+    const { clockStr, dateStr, weatherIcon, weatherText } = this._computeEnvDisplay();
+    this.hud.setEnvironment({ weatherIcon, weatherText, clockStr, dateStr });
+  }
+
+  _buildVehicleHudData() {
+    const { clockStr, dateStr, weatherIcon, weatherLabel, waveStatus, waveActive } = this._computeEnvDisplay();
+
+    const { forward } = this.input.getMoveAxes();
+    const handbrake = this.input.isDown('Space');
+    const fStats = this.farm.getStats();
     const fieldProgressPct =
       fStats.total > 0 ? Math.round(((fStats.ripe + fStats.growing * 0.5) / fStats.total) * 100) : 0;
 
@@ -2601,6 +2742,7 @@ export class Game {
       world: this.world,
       farm: this.farm,
       zombies: this.zombies,
+      pirateMarkers: this.pirates?.getRadarMarkers?.() || [],
     };
 
     if (this.drivingMode === 'tractor') {
@@ -2848,6 +2990,30 @@ export class Game {
           ? 'Drive to Blue Repair Box near Store'
           : 'Drive to Fuel Pump near Store',
     };
+  }
+
+  _pushEnemiesFromVehicle(veh, pushRadius = 2.2) {
+    if (!veh || Math.abs(veh.speed) < 0.35) return;
+    const vehPos = veh.mesh.position;
+    const minDistSq = pushRadius * pushRadius;
+    const pushList = (arr) => {
+      if (!arr) return;
+      for (const enemy of arr) {
+        if (enemy.dead) continue;
+        const dx = enemy.mesh.position.x - vehPos.x;
+        const dz = enemy.mesh.position.z - vehPos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDistSq) {
+          const d = Math.sqrt(dSq);
+          const nx = d > 1e-4 ? dx / d : -Math.sin(veh.yaw || 0);
+          const nz = d > 1e-4 ? dz / d : -Math.cos(veh.yaw || 0);
+          enemy.mesh.position.x = vehPos.x + nx * (pushRadius + 0.08);
+          enemy.mesh.position.z = vehPos.z + nz * (pushRadius + 0.08);
+        }
+      }
+    };
+    pushList(this.zombies?.zombies);
+    pushList(this.pirates?.pirates);
   }
 
   _checkVehicleZombieImpact(veh, dmg, minSpeed = 3.8, selfDamage = 3) {
@@ -3504,6 +3670,16 @@ export class Game {
       }
       case 'remove_stone': {
         this.world.removeNearestDecoStone(new THREE.Vector3(data.x, 0, data.z), 4.6);
+        break;
+      }
+      case 'place_silo': {
+        this.world.placeSilo(data.x, data.z, data.yaw || 0);
+        this.storage.setLocations(this.world.silos);
+        break;
+      }
+      case 'remove_silo': {
+        this.world.removeNearestSilo(new THREE.Vector3(data.x, 0, data.z), 6.2);
+        this.storage.setLocations(this.world.silos);
         break;
       }
       case 'farm_apply': {

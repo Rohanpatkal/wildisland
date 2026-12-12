@@ -4,14 +4,14 @@ import { defaultDataRegistry } from '../core/DataRegistry.js';
 export const ITEMS = defaultDataRegistry.getAll('items');
 
 /**
- * Minecraft-style 36-slot inventory (9 hotbar slots + 27 backpack slots).
+ * Minecraft-style 18-slot inventory (9 hotbar slots + 3x3 = 9 backpack slots).
  * Player starts with an empty inventory and 150 coins.
  */
 export class Inventory {
   constructor(configManager = defaultConfigManager) {
-    const invCfg = configManager.get('game', 'inventory', { hotbarSize: 9, backpackSize: 27 });
+    const invCfg = configManager.get('game', 'inventory', { hotbarSize: 9, backpackSize: 9 });
     this.hotbarSize = Number(invCfg.hotbarSize ?? 9);
-    const backpackSize = Number(invCfg.backpackSize ?? 27);
+    const backpackSize = Number(invCfg.backpackSize ?? 9);
     this.totalSize = this.hotbarSize + backpackSize;
     this.slots = new Array(this.totalSize).fill(null);
     this.selectedSlot = 0;
@@ -148,5 +148,17 @@ export class Inventory {
     if (gainedHp > 0) parts.push(`+${Math.round(gainedHp)} HP`);
     if (gainedEn > 0) parts.push(`+${Math.round(gainedEn)} Boost`);
     return { used: true, message: `Used ${meta.name} (${parts.join(', ')})` };
+  }
+
+  dropOneFromSelected() {
+    const entry = this.slots[this.selectedSlot];
+    if (!entry) return { dropped: false };
+    const meta = ITEMS[entry.id] || null;
+    const droppedId = entry.id;
+    entry.count -= 1;
+    if (entry.count <= 0) {
+      this.slots[this.selectedSlot] = null;
+    }
+    return { dropped: true, id: droppedId, count: 1, meta };
   }
 }

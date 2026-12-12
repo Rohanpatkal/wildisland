@@ -128,13 +128,19 @@ let nextDropUid = 1;
  * Ground pickup for Wood, Stone, Gold, or Coins.
  */
 export class ResourceDrop {
-  constructor(itemId, count, x, y, z, uid = null) {
+  constructor(itemId, count, x, y, z, uid = null, opts = null) {
     this.uid = uid || `d${nextDropUid++}`;
     this.itemId = itemId;
     this.count = count;
     this.baseY = y + 0.42;
+    this.targetX = x;
+    this.targetZ = z;
     this.collected = false;
     this.phase = Math.random() * Math.PI * 2;
+    this.pickupDelay = Number(opts?.pickupDelay || 0);
+    this.throwElapsed = 0;
+    this.throwDuration = opts?.throwFrom ? 0.34 : 0;
+    this.throwFrom = opts?.throwFrom || null;
 
     const geo = getSharedDropGeo(itemId);
     const mat = getSharedDropMat(itemId);
@@ -142,16 +148,31 @@ export class ResourceDrop {
     if (itemId === 'wood') {
       this.mesh.rotation.z = Math.PI / 2;
     }
-    this.mesh.position.set(x, this.baseY, z);
+    if (this.throwFrom) {
+      this.mesh.position.set(this.throwFrom.x, this.throwFrom.y, this.throwFrom.z);
+    } else {
+      this.mesh.position.set(x, this.baseY, z);
+    }
     this.mesh.castShadow = true;
   }
 
   update(dt, elapsed, playerPos, reducedMotion) {
     if (this.collected) return false;
-    if (!reducedMotion) {
+    if (this.pickupDelay > 0) {
+      this.pickupDelay = Math.max(0, this.pickupDelay - dt);
+    }
+    if (this.throwDuration > 0 && this.throwElapsed < this.throwDuration && this.throwFrom) {
+      this.throwElapsed = Math.min(this.throwDuration, this.throwElapsed + dt);
+      const t = this.throwElapsed / this.throwDuration;
+      const arc = Math.sin(t * Math.PI) * 0.72;
+      this.mesh.position.x = this.throwFrom.x + (this.targetX - this.throwFrom.x) * t;
+      this.mesh.position.z = this.throwFrom.z + (this.targetZ - this.throwFrom.z) * t;
+      this.mesh.position.y = this.throwFrom.y + (this.baseY - this.throwFrom.y) * t + arc;
+    } else if (!reducedMotion) {
       this.mesh.rotation.y += dt * 2.2;
       this.mesh.position.y = this.baseY + Math.sin(elapsed * 3.0 + this.phase) * 0.1;
     }
+    if (this.pickupDelay > 0) return false;
     const dx = playerPos.x - this.mesh.position.x;
     const dz = playerPos.z - this.mesh.position.z;
     if (dx * dx + dz * dz <= 1.65 * 1.65) {

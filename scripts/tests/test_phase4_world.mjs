@@ -11,6 +11,42 @@ const world = new World(scene, null);
 
 assert.ok(world.watchtowerBaseY < 1.5, 'Watchtower base should sit on terrain, not float +3.24m');
 assert.ok(world.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z) >= 3.0, 'Watchtower deck still walkable >= 3m');
+assert.ok(
+  world.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z, 0.2) < 1.5,
+  'Player on ground must NOT teleport straight onto Watchtower deck without climbing stairs'
+);
+const deckY = world.watchtowerBaseY + WATCHTOWER_SPOT.deckHeight;
+assert.ok(
+  world.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z, deckY) >= 3.0,
+  'Player at deck height should stand cleanly on Watchtower deck'
+);
+const railClamp = world.clampWatchtowerBarrier(
+  WATCHTOWER_SPOT.x,
+  WATCHTOWER_SPOT.z,
+  deckY,
+  WATCHTOWER_SPOT.x + 2.5,
+  WATCHTOWER_SPOT.z + 2.5,
+  true
+);
+assert.ok(railClamp.x <= WATCHTOWER_SPOT.x + 1.35 && railClamp.z <= WATCHTOWER_SPOT.z + 1.35, 'Grounded player cannot fall off Watchtower parapet');
+const stairExit = world.clampWatchtowerBarrier(
+  WATCHTOWER_SPOT.x,
+  WATCHTOWER_SPOT.z,
+  deckY,
+  WATCHTOWER_SPOT.x,
+  WATCHTOWER_SPOT.z - 2.0,
+  true
+);
+assert.ok(stairExit.z < WATCHTOWER_SPOT.z - 1.35, 'Player can walk down North stair opening freely');
+const jumpExit = world.clampWatchtowerBarrier(
+  WATCHTOWER_SPOT.x,
+  WATCHTOWER_SPOT.z,
+  deckY + 0.5,
+  WATCHTOWER_SPOT.x + 2.5,
+  WATCHTOWER_SPOT.z + 2.5,
+  false
+);
+assert.equal(jumpExit.x, WATCHTOWER_SPOT.x + 2.5, 'Jumping (!onGround) allows player to leap over Watchtower parapet');
 
 const storeObs = world.queryNearbyObstacles(STORE_SPOT.x, STORE_SPOT.z, 4);
 assert.ok(storeObs.some((o) => Math.abs(o.x - STORE_SPOT.x) < 0.01));

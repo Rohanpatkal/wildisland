@@ -405,6 +405,12 @@ input:focus-visible {
   gap: 6px;
 }
 
+#backpack-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 228px;
+  margin-inline: auto;
+}
+
 .inventory-grid .inv-slot {
   width: 100%;
   height: auto;
@@ -473,6 +479,56 @@ kbd {
 .menu-opt-btn {
   font-size: 0.88rem;
   padding: 10px 12px;
+}
+
+.silo-simple-panel {
+  width: min(440px, 100%);
+}
+
+.silo-simple-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.silo-simple-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.silo-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.silo-item-name {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.silo-item-counts {
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.silo-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.silo-item-actions .shop-buy-btn {
+  padding: 6px 12px;
+  min-width: 62px;
 }
 
 .primary-button,
@@ -609,14 +665,15 @@ kbd {
 /* Bottom-right PUBG Weapon & Ammo HUD */
 .weapon-hud {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  min-width: 175px;
-  background: var(--hud-bg);
-  border: 2px solid var(--hud-border);
+  top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+  right: max(10px, env(safe-area-inset-right));
+  bottom: auto;
+  min-width: 152px;
+  background: rgba(13, 21, 32, 0.86);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
-  padding: 10px 14px;
-  backdrop-filter: blur(6px);
+  padding: 7px 12px;
+  backdrop-filter: blur(8px);
   z-index: 12;
   pointer-events: none;
 }
@@ -3670,5 +3727,515 @@ body.is-editing-layout .layout-editable.is-dragging {
     min-height: 38px;
     padding: 5px 9px;
     font-size: 0.75rem;
+  }
+}
+
+/* ========================================================================
+   Unified Clean HUD (Applied identically across Desktop and Mobile;
+   only virtual touch joysticks & pedals remain gated by body.has-touch-ui)
+   ======================================================================== */
+
+/* Top Bar: single weather/time/date pill (left), compact Coins + (center), Farm/Bag/Menu only (right) */
+#resources-toggle,
+#hud-stats-drawer,
+#wave-display,
+#pirate-raid-display,
+#mp-hud-pill,
+#chat-toggle,
+#fps-badge,
+#compass-bar {
+  display: none !important;
+}
+
+.hud {
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+}
+
+.hud-env-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(13, 21, 32, 0.84);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.hud-env-pill strong {
+  font-weight: 700;
+}
+
+.env-sep {
+  opacity: 0.35;
+}
+
+.env-time-chip,
+.env-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coins-center-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 11px;
+  border-radius: 999px;
+  background: rgba(13, 21, 32, 0.86);
+  border: 1.5px solid rgba(74, 222, 128, 0.58);
+  color: #f8fafc;
+  font-size: 0.86rem;
+}
+
+.coins-plus-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.45);
+}
+
+.hud-right {
+  gap: 6px;
+}
+
+.hud-right .hud-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: rgba(13, 21, 32, 0.84);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.hud-btn-text {
+  display: inline !important;
+}
+
+/* Upper-Left Responsive Square Minimap (110px–140px) shared cleanly across Walking & Driving */
+.pirate-radar-box,
+.veh-minimap-card.is-mobile-minimap {
+  position: fixed;
+  top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+  left: max(10px, env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  width: clamp(114px, 23dvh, 138px);
+  height: clamp(114px, 23dvh, 138px);
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(12, 18, 24, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+  z-index: 12;
+  display: block;
+}
+
+.pirate-radar-box canvas,
+.veh-minimap-card.is-mobile-minimap #veh-minimap {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  display: block;
+}
+
+.pirate-radar-box .radar-n,
+.veh-minimap-card.is-mobile-minimap .radar-n {
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(12, 18, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 0.62rem;
+  line-height: 1.1;
+}
+
+body.is-driving .pirate-radar-box,
+body.is-driving .bottom-hud {
+  display: none !important;
+}
+
+/* Upper-Right Vehicle Health ONLY Widget */
+.veh-health-only-card {
+  position: fixed;
+  top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+  right: max(10px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(13, 21, 32, 0.86);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  z-index: 12;
+}
+
+.veh-health-shield {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.veh-health-shield svg {
+  width: 17px;
+  height: 17px;
+}
+
+.veh-health-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.veh-health-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1;
+}
+
+.veh-health-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.veh-health-bar-track {
+  width: 82px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.veh-health-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #84cc16);
+  transition: width 120ms linear;
+}
+
+.veh-health-bar-fill.is-warn {
+  background: linear-gradient(90deg, #f59e0b, #facc15);
+}
+
+.veh-health-bar-fill.is-low {
+  background: #ef4444;
+}
+
+.veh-health-pct-text {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+/* Bottom-Center Compact Vehicle Dashboard (Speed KPH & Fuel % ONLY — Desktop & Mobile) */
+body .veh-speedo-card.is-mobile-compact,
+body.has-touch-ui .veh-speedo-card.is-mobile-compact,
+body.force-landscape.has-touch-ui .veh-speedo-card.is-mobile-compact {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%) scale(1);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 18px;
+  border-radius: 16px;
+  background: rgba(13, 21, 32, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-stat.is-speed {
+  position: relative;
+  width: 58px;
+  height: 54px;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-speedo-svg {
+  width: 56px;
+  height: 56px;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-speed-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-kph-num {
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-kph-unit {
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-divider {
+  width: 1px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-icon {
+  width: 18px;
+  height: 18px;
+  margin-bottom: 2px;
+}
+
+.veh-speedo-card.is-mobile-compact .is-fuel-icon {
+  color: #facc15;
+}
+
+.veh-speedo-card.is-mobile-compact .is-fuel-icon.is-low,
+.veh-speedo-card.is-mobile-compact .veh-mobile-val.is-low {
+  color: #ef4444;
+}
+
+.veh-speedo-card.is-mobile-compact .veh-mobile-val {
+  font-size: 0.88rem;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+/* Bottom-Left Steering Circular Joystick */
+body.has-touch-ui .touch-veh-steer-joy {
+  position: relative;
+  width: 122px;
+  height: 122px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.08), rgba(14, 22, 18, 0.56));
+  border: 2px solid rgba(255, 255, 255, 0.44);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+
+body.has-touch-ui .touch-veh-steer-knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.42);
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transform: translate(0px, 0px);
+  transition: transform 35ms linear;
+  pointer-events: none;
+}
+
+body.has-touch-ui .steer-arrow {
+  position: absolute;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+body.has-touch-ui .steer-arrow.is-left {
+  left: 10px;
+}
+
+body.has-touch-ui .steer-arrow.is-right {
+  right: 10px;
+}
+
+/* Bottom-Right Vertical Forward/Backward Rocker + Small Contextual Exit/Tractor Stack */
+body.has-touch-ui #touch-veh-right.touch-veh-right {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+body.has-touch-ui .touch-veh-side-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+body.has-touch-ui .touch-veh-top-pills {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+body.has-touch-ui .touch-exit-pill {
+  padding: 6px 11px;
+  min-height: 36px;
+  border-radius: 10px;
+  background: rgba(13, 21, 32, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+body.has-touch-ui .touch-veh-throttle-pill {
+  width: 64px;
+  height: 144px;
+  border-radius: 20px;
+  background: rgba(16, 24, 30, 0.68);
+  border: 2px solid rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+body.has-touch-ui .touch-throttle-btn {
+  flex: 1;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.94);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-height: 0;
+}
+
+body.has-touch-ui .touch-throttle-btn svg {
+  width: 30px;
+  height: 30px;
+}
+
+body.has-touch-ui .touch-throttle-btn.is-fwd.is-active,
+body.has-touch-ui .touch-throttle-btn.is-fwd:active {
+  background: rgba(132, 204, 22, 0.42);
+  color: #ecfccb;
+}
+
+body.has-touch-ui .touch-throttle-btn.is-bwd.is-active,
+body.has-touch-ui .touch-throttle-btn.is-bwd:active {
+  background: rgba(248, 113, 113, 0.36);
+  color: #fee2e2;
+}
+
+body.has-touch-ui .touch-throttle-divider {
+  height: 1px;
+  margin: 0 12px;
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+@media (max-height: 450px) {
+  .pirate-radar-box,
+  .veh-minimap-card.is-mobile-minimap {
+    width: 112px;
+    height: 112px;
+  }
+  body.has-touch-ui .touch-veh-steer-joy {
+    width: 108px;
+    height: 108px;
+  }
+  body.has-touch-ui .touch-veh-steer-knob {
+    width: 44px;
+    height: 44px;
+  }
+  body.has-touch-ui .touch-veh-throttle-pill {
+    width: 58px;
+    height: 124px;
+  }
+}
+
+/* Compact alert / status toast banner (Desktop & Mobile — non-blocking, keeps center view clear) */
+.banner,
+.interact-prompt {
+  top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+  bottom: auto;
+  max-width: min(360px, calc(100vw - 320px));
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(163, 230, 53, 0.55);
+  background: rgba(13, 21, 32, 0.86);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .banner,
+  .interact-prompt {
+    top: calc(max(8px, env(safe-area-inset-top)) + 166px);
+    max-width: min(300px, 86vw);
+    font-size: 0.7rem;
+    padding: 4px 10px;
+  }
+  .hud-env-pill {
+    padding: 5px 8px;
+    font-size: 0.68rem;
+    gap: 4px;
+  }
+  .hud-right .hud-button {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+  .coins-center-pill {
+    padding: 4px 7px 4px 9px;
+    font-size: 0.78rem;
   }
 }

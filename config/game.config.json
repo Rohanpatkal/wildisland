@@ -10,7 +10,7 @@
   "zombieWaveSeconds": 120,
   "inventory": {
     "hotbarSize": 9,
-    "backpackSize": 27
+    "backpackSize": 9
   },
   "accessibility": {
     "reducedMotion": false,
