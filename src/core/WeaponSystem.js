@@ -1,63 +1,8 @@
 import * as THREE from 'three';
+import { defaultDataRegistry } from './DataRegistry.js';
+import { ObjectPool } from '../lib/ObjectPool.js';
 
-export const WEAPONS = {
-  rifle: {
-    id: 'rifle',
-    name: 'M416',
-    ammoId: 'ammo556',
-    ammoLabel: '5.56mm',
-    magSize: 30,
-    fireInterval: 0.095,
-    reloadTime: 1.75,
-    damage: 30,
-    bulletSpeed: 120,
-    gravity: 9.8,
-    recoilPitch: 0.02,
-    recoilYaw: 0.009,
-    hipSpread: 0.028,
-    adsSpread: 0.004,
-    modes: ['AUTO', 'SINGLE'],
-    defaultMode: 'AUTO',
-  },
-  pistol: {
-    id: 'pistol',
-    name: 'P92',
-    ammoId: 'ammo9',
-    ammoLabel: '9mm',
-    magSize: 15,
-    fireInterval: 0.17,
-    reloadTime: 1.15,
-    damage: 25,
-    bulletSpeed: 95,
-    gravity: 9.8,
-    recoilPitch: 0.024,
-    recoilYaw: 0.006,
-    hipSpread: 0.02,
-    adsSpread: 0.003,
-    modes: ['SINGLE'],
-    defaultMode: 'SINGLE',
-  },
-  tank: {
-    id: 'tank',
-    name: '120mm Cannon',
-    ammoId: null,
-    ammoLabel: 'HE SHELL',
-    magSize: 1,
-    fireInterval: 1.35,
-    reloadTime: 0,
-    damage: 120,
-    bulletSpeed: 105,
-    gravity: 6.5,
-    recoilPitch: 0.04,
-    recoilYaw: 0.0,
-    hipSpread: 0.004,
-    adsSpread: 0.002,
-    modes: ['HE'],
-    defaultMode: 'HE',
-    infiniteAmmo: true,
-    shellScale: 3.2,
-  },
-};
+export const WEAPONS = defaultDataRegistry.getAll('weapons');
 
 function isVisibleInHierarchy(obj) {
   let cur = obj;
@@ -69,12 +14,14 @@ function isVisibleInHierarchy(obj) {
 }
 
 /**
- * Handles PUBG-style weapon state, firing, ADS spread, recoil, reload, ballistics, and zombie hits.
+ * Handles PUBG-style weapon state, firing, ADS spread, recoil, reload,
+ * pooled ballistics & impact sparks, and target hits.
  */
 export class WeaponSystem {
-  constructor(scene, sound = null) {
+  constructor(scene, sound = null, options = {}) {
     this.scene = scene;
     this.sound = sound;
+    this.weapons = options.dataRegistry?.getAll('weapons') || WEAPONS;
     this.raycaster = new THREE.Raycaster();
 
     this.bullets = [];
@@ -91,15 +38,88 @@ export class WeaponSystem {
     this.sparkGeo = new THREE.SphereGeometry(0.07, 6, 6);
     this.sparkMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
 
+    // Scratch vectors reused across shots & ticks to avoid per-frame allocations.
+    this._rayCenter = new THREE.Vector2(0, 0);
+    this._aimPoint = new THREE.Vector3();
+    this._startPos = new THREE.Vector3();
+    this._velDir = new THREE.Vector3();
+    this._prevPos = new THREE.Vector3();
+    this._stepVec = new THREE.Vector3();
+    this._lookTarget = new THREE.Vector3();
+
+    this.bulletPool = new ObjectPool({
+      create: () => {
+        const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
+        mesh.visible = false;
+        return {
+          mesh,
+          pos: new THREE.Vector3(),
+          vel: new THREE.Vector3(),
+          gravity: 9.8,
+          damage: 0,
+          life: 0,
+          weaponId: null,
+          remoteOnly: false,
+        };
+      },
+      reset: (b) => {
+        b.mesh.visible = false;
+        b.mesh.scale.setScalar(1);
+        b.mesh.position.set(0, 0, 0);
+        b.pos.set(0, 0, 0);
+        b.vel.set(0, 0, 0);
+        b.gravity = 9.8;
+        b.damage = 0;
+        b.life = 0;
+        b.weaponId = null;
+        b.remoteOnly = false;
+        this.scene?.remove?.(b.mesh);
+      },
+      initialSize: 16,
+      maxSize: 96,
+    });
+
+    this.sparkPool = new ObjectPool({
+      create: () => {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+        const mesh = new THREE.Mesh(this.sparkGeo, mat);
+        mesh.visible = false;
+        return {
+          mesh,
+          vel: new THREE.Vector3(),
+          life: 0,
+        };
+      },
+      reset: (s) => {
+        s.mesh.visible = false;
+        s.mesh.scale.setScalar(1);
+        s.mesh.position.set(0, 0, 0);
+        s.mesh.material.color.setHex(0xfb923c);
+        s.vel.set(0, 0, 0);
+        s.life = 0;
+        this.scene?.remove?.(s.mesh);
+      },
+      dispose: (s) => {
+        this.scene?.remove?.(s.mesh);
+        s.mesh.material?.dispose?.();
+      },
+      initialSize: 24,
+      maxSize: 120,
+    });
+
     this.weaponStates = {};
     this.reset();
   }
 
   reset() {
+    const rifleSpec = this.weapons.rifle || WEAPONS.rifle;
+    const pistolSpec = this.weapons.pistol || WEAPONS.pistol;
+    const tankSpec = this.weapons.tank || WEAPONS.tank;
+
     this.weaponStates = {
-      rifle: { mag: WEAPONS.rifle.magSize, mode: WEAPONS.rifle.defaultMode },
-      pistol: { mag: WEAPONS.pistol.magSize, mode: WEAPONS.pistol.defaultMode },
-      tank: { mag: 1, mode: WEAPONS.tank.defaultMode },
+      rifle: { mag: rifleSpec.magSize, mode: rifleSpec.defaultMode },
+      pistol: { mag: pistolSpec.magSize, mode: pistolSpec.defaultMode },
+      tank: { mag: 1, mode: tankSpec.defaultMode },
     };
     this.fireCooldown = 0;
     this.reloadTimer = 0;
@@ -108,14 +128,18 @@ export class WeaponSystem {
     this.spreadBloom = 0;
     this.wasTriggerDown = false;
 
-    for (const b of this.bullets) this.scene.remove(b.mesh);
-    for (const s of this.sparks) this.scene.remove(s.mesh);
-    this.bullets = [];
-    this.sparks = [];
+    for (let i = 0; i < this.bullets.length; i += 1) {
+      this.bulletPool.release(this.bullets[i]);
+    }
+    for (let i = 0; i < this.sparks.length; i += 1) {
+      this.sparkPool.release(this.sparks[i]);
+    }
+    this.bullets.length = 0;
+    this.sparks.length = 0;
   }
 
   getWeaponSpec(weaponId) {
-    return WEAPONS[weaponId] || null;
+    return this.weapons[weaponId] || null;
   }
 
   getWeaponState(weaponId) {
@@ -123,7 +147,7 @@ export class WeaponSystem {
   }
 
   toggleFireMode(weaponId) {
-    const spec = WEAPONS[weaponId];
+    const spec = this.weapons[weaponId];
     const state = this.weaponStates[weaponId];
     if (!spec || !state || spec.modes.length <= 1) return null;
 
@@ -134,7 +158,7 @@ export class WeaponSystem {
   }
 
   startReload(weaponId, inventory) {
-    const spec = WEAPONS[weaponId];
+    const spec = this.weapons[weaponId];
     const state = this.weaponStates[weaponId];
     if (!spec || !state || spec.infiniteAmmo) return false;
     if (this.reloadingWeaponId) return false;
@@ -188,7 +212,7 @@ export class WeaponSystem {
       }
     }
 
-    const spec = WEAPONS[weaponId];
+    const spec = this.weapons[weaponId];
     const state = this.weaponStates[weaponId];
     let recoilPitch = 0;
     let recoilYaw = 0;
@@ -235,7 +259,13 @@ export class WeaponSystem {
 
     this.wasTriggerDown = triggerDown;
 
-    const { hitResult, fenceHits } = this._updateBullets(dt, zombieMeshes, worldMeshes, remotePlayerMeshes, pirateMeshes);
+    const { hitResult, fenceHits } = this._updateBullets(
+      dt,
+      zombieMeshes,
+      worldMeshes,
+      remotePlayerMeshes,
+      pirateMeshes
+    );
     this._updateSparks(dt);
 
     return {
@@ -259,7 +289,7 @@ export class WeaponSystem {
   }
 
   _finishReload(weaponId, inventory) {
-    const spec = WEAPONS[weaponId];
+    const spec = this.weapons[weaponId];
     const state = this.weaponStates[weaponId];
     if (spec && state) {
       const needed = spec.magSize - state.mag;
@@ -272,26 +302,27 @@ export class WeaponSystem {
   }
 
   spawnRemoteBullet({ startX, startY, startZ, dirX, dirY, dirZ, weaponId = 'rifle' }) {
-    const spec = WEAPONS[weaponId] || WEAPONS.rifle;
-    const startPos = new THREE.Vector3(startX, startY, startZ);
-    const velDir = new THREE.Vector3(dirX, dirY, dirZ).normalize();
-    const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
-    if (spec.shellScale) {
-      mesh.scale.setScalar(spec.shellScale);
-    }
-    mesh.position.copy(startPos);
-    mesh.lookAt(startPos.clone().add(velDir));
-    this.scene.add(mesh);
+    const spec = this.weapons[weaponId] || this.weapons.rifle;
+    const b = this.bulletPool.acquire();
+    this._startPos.set(startX, startY, startZ);
+    this._velDir.set(dirX, dirY, dirZ).normalize();
 
-    this.bullets.push({
-      mesh,
-      pos: startPos,
-      vel: velDir.multiplyScalar(spec.bulletSpeed),
-      gravity: spec.gravity,
-      damage: 0, // Cosmetic tracer only; shooter's client validates hit or Host handles zombie hits
-      life: 1.5,
-      remoteOnly: true,
-    });
+    b.mesh.scale.setScalar(spec.shellScale || 1);
+    b.mesh.position.copy(this._startPos);
+    this._lookTarget.copy(this._startPos).add(this._velDir);
+    b.mesh.lookAt(this._lookTarget);
+    b.mesh.visible = true;
+    this.scene?.add?.(b.mesh);
+
+    b.pos.copy(this._startPos);
+    b.vel.copy(this._velDir).multiplyScalar(spec.bulletSpeed);
+    b.gravity = spec.gravity;
+    b.damage = 0;
+    b.life = 1.5;
+    b.weaponId = spec.id;
+    b.remoteOnly = true;
+
+    this.bullets.push(b);
   }
 
   _spawnBullet(
@@ -304,7 +335,8 @@ export class WeaponSystem {
     remotePlayerMeshes = [],
     pirateMeshes = []
   ) {
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    this._rayCenter.set(0, 0);
+    this.raycaster.setFromCamera(this._rayCenter, camera);
     this.raycaster.near = 3.2;
     this.raycaster.far = 140;
 
@@ -315,46 +347,51 @@ export class WeaponSystem {
       ...worldMeshes.filter(isVisibleInHierarchy),
     ];
     const hits = hitables.length > 0 ? this.raycaster.intersectObjects(hitables, false) : [];
-    const aimPoint =
-      hits.length > 0
-        ? hits[0].point.clone()
-        : this.raycaster.ray.origin.clone().addScaledVector(this.raycaster.ray.direction, 120);
+    if (hits.length > 0) {
+      this._aimPoint.copy(hits[0].point);
+    } else {
+      this._aimPoint.copy(this.raycaster.ray.origin).addScaledVector(this.raycaster.ray.direction, 120);
+    }
 
     this.raycaster.near = 0;
 
-    const startPos = muzzleWorldPos ? muzzleWorldPos.clone() : this.raycaster.ray.origin.clone();
-    const velDir = aimPoint.sub(startPos).normalize();
-    velDir.x += (Math.random() - 0.5) * spread;
-    velDir.y += (Math.random() - 0.5) * spread;
-    velDir.z += (Math.random() - 0.5) * spread;
-    velDir.normalize();
-
-    const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
-    if (spec.shellScale) {
-      mesh.scale.setScalar(spec.shellScale);
+    if (muzzleWorldPos) {
+      this._startPos.copy(muzzleWorldPos);
+    } else {
+      this._startPos.copy(this.raycaster.ray.origin);
     }
-    mesh.position.copy(startPos);
-    mesh.lookAt(startPos.clone().add(velDir));
-    this.scene.add(mesh);
 
-    this.bullets.push({
-      mesh,
-      pos: startPos,
-      vel: velDir.clone().multiplyScalar(spec.bulletSpeed),
-      gravity: spec.gravity,
-      damage: spec.damage,
-      life: 1.8,
-      weaponId: spec.id,
-    });
+    this._velDir.copy(this._aimPoint).sub(this._startPos).normalize();
+    this._velDir.x += (Math.random() - 0.5) * spread;
+    this._velDir.y += (Math.random() - 0.5) * spread;
+    this._velDir.z += (Math.random() - 0.5) * spread;
+    this._velDir.normalize();
+
+    const b = this.bulletPool.acquire();
+    b.mesh.scale.setScalar(spec.shellScale || 1);
+    b.mesh.position.copy(this._startPos);
+    this._lookTarget.copy(this._startPos).add(this._velDir);
+    b.mesh.lookAt(this._lookTarget);
+    b.mesh.visible = true;
+    this.scene?.add?.(b.mesh);
+
+    b.pos.copy(this._startPos);
+    b.vel.copy(this._velDir).multiplyScalar(spec.bulletSpeed);
+    b.gravity = spec.gravity;
+    b.damage = spec.damage;
+    b.life = 1.8;
+    b.weaponId = spec.id;
+    b.remoteOnly = false;
+    this.bullets.push(b);
 
     return {
       weaponId: spec.id,
-      startX: startPos.x,
-      startY: startPos.y,
-      startZ: startPos.z,
-      dirX: velDir.x,
-      dirY: velDir.y,
-      dirZ: velDir.z,
+      startX: this._startPos.x,
+      startY: this._startPos.y,
+      startZ: this._startPos.z,
+      dirX: this._velDir.x,
+      dirY: this._velDir.y,
+      dirZ: this._velDir.z,
     };
   }
 
@@ -370,18 +407,18 @@ export class WeaponSystem {
 
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const b = this.bullets[i];
-      const prevPos = b.pos.clone();
+      this._prevPos.copy(b.pos);
 
       b.vel.y -= b.gravity * dt;
       b.pos.addScaledVector(b.vel, dt);
       b.life -= dt;
 
-      const step = b.pos.clone().sub(prevPos);
-      const stepLen = step.length();
+      this._stepVec.copy(b.pos).sub(this._prevPos);
+      const stepLen = this._stepVec.length();
 
       let hit = false;
       if (stepLen > 0.0001 && hitables.length > 0) {
-        this.raycaster.set(prevPos, step.normalize());
+        this.raycaster.set(this._prevPos, this._stepVec.normalize());
         this.raycaster.far = stepLen;
         const intersects = this.raycaster.intersectObjects(hitables, false);
         if (intersects.length > 0) {
@@ -396,7 +433,7 @@ export class WeaponSystem {
               const res = pirate.takeDamage(
                 b.damage,
                 Boolean(hitObj.object.userData.isHead),
-                prevPos
+                this._prevPos
               );
               if (res) {
                 latestHit = {
@@ -417,7 +454,7 @@ export class WeaponSystem {
               const res = zombie.takeDamage(
                 b.damage,
                 Boolean(hitObj.object.userData.isHead),
-                prevPos
+                this._prevPos
               );
               if (res) {
                 latestHit = {
@@ -425,8 +462,8 @@ export class WeaponSystem {
                   type: 'zombie',
                   zombieNetId: zombie.netId || null,
                   damage: b.damage,
-                  fromX: prevPos.x,
-                  fromZ: prevPos.z,
+                  fromX: this._prevPos.x,
+                  fromZ: this._prevPos.z,
                   x: zombie.mesh.position.x,
                   y: zombie.mesh.position.y,
                   z: zombie.mesh.position.z,
@@ -464,16 +501,17 @@ export class WeaponSystem {
       }
 
       if (!hit && b.pos.y <= -1.2) {
-        this.spawnSparks(new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z));
+        this.spawnSparks(b.pos);
         hit = true;
       }
 
       if (hit || b.life <= 0) {
-        this.scene.remove(b.mesh);
+        this.bulletPool.release(b);
         this.bullets.splice(i, 1);
       } else {
         b.mesh.position.copy(b.pos);
-        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        this._lookTarget.copy(b.pos).add(b.vel);
+        b.mesh.lookAt(this._lookTarget);
       }
     }
 
@@ -482,22 +520,19 @@ export class WeaponSystem {
 
   spawnSparks(point, colorHex = 0xfb923c) {
     for (let i = 0; i < 4; i += 1) {
-      const mat =
-        colorHex === 0xfb923c
-          ? this.sparkMat
-          : new THREE.MeshBasicMaterial({ color: colorHex });
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
-      mesh.position.copy(point);
-      this.scene.add(mesh);
-      this.sparks.push({
-        mesh,
-        vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 6,
-          Math.random() * 4 + 1,
-          (Math.random() - 0.5) * 6
-        ),
-        life: 0.22,
-      });
+      const s = this.sparkPool.acquire();
+      s.mesh.material.color.setHex(colorHex);
+      s.mesh.position.copy(point);
+      s.mesh.scale.setScalar(1);
+      s.mesh.visible = true;
+      s.vel.set(
+        (Math.random() - 0.5) * 6,
+        Math.random() * 4 + 1,
+        (Math.random() - 0.5) * 6
+      );
+      s.life = 0.22;
+      this.scene?.add?.(s.mesh);
+      this.sparks.push(s);
     }
   }
 
@@ -509,9 +544,19 @@ export class WeaponSystem {
       s.life -= dt;
       s.mesh.scale.setScalar(Math.max(0.05, s.life / 0.22));
       if (s.life <= 0) {
-        this.scene.remove(s.mesh);
+        this.sparkPool.release(s);
         this.sparks.splice(i, 1);
       }
     }
+  }
+
+  dispose() {
+    this.reset();
+    this.bulletPool.disposeAll();
+    this.sparkPool.disposeAll();
+    this.bulletGeo?.dispose?.();
+    this.bulletMat?.dispose?.();
+    this.sparkGeo?.dispose?.();
+    this.sparkMat?.dispose?.();
   }
 }
