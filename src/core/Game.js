@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GAME_SETTINGS } from '../config/settings.js';
 import { AssetLoader } from './AssetLoader.js';
+import { CameraController } from './CameraController.js';
+import { defaultConfigManager } from './ConfigManager.js';
 import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
@@ -23,6 +25,7 @@ import { FarmSystem } from '../world/FarmSystem.js';
 import { PirateRaidManager } from '../world/PirateRaidManager.js';
 import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
+import { SurvivalSystem } from '../systems/player/SurvivalSystem.js';
 
 /**
  * Coordinates game loop, zombie horde waves, resource gathering, guns, defensive fences,
@@ -99,14 +102,8 @@ export class Game {
     this.toolWarnTimer = 0;
     this.tractorDustTimer = 0;
     this.plowRestoreMode = false;
-    this.tractorCamLookHoldTimer = 0;
-    this.moveYaw = 0;
-    this.freeYawOffset = 0;
-    this.freePitchOffset = 0;
-    this.cameraPitch = GAME_SETTINGS.camera.defaultPitch;
-    this.cameraDistance = GAME_SETTINGS.camera.distance;
-    this.cameraPivot = new THREE.Vector3(0, 0, 0);
-    this.currentFov = 60;
+    this.survival = new SurvivalSystem({ configManager: defaultConfigManager });
+    this.cameraController = new CameraController({ configManager: defaultConfigManager });
     this.elapsed = 0;
     this.lastTime = 0;
     this.rafId = null;
@@ -260,7 +257,10 @@ export class Game {
     this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
 
     const { model, animations } = this.assets.createInstance('player');
-    this.player = new Player(model, animations);
+    this.player = new Player(model, animations, {
+      configManager: defaultConfigManager,
+      survivalSystem: this.survival,
+    });
     this.player.attachWeaponModels({
       rifle: this.assets.clone('rifle'),
       pistol: this.assets.clone('pistol'),
@@ -1609,7 +1609,6 @@ export class Game {
   }
 
   _update(dt) {
-    const cam = GAME_SETTINGS.camera;
     const { x: mouseX, y: mouseY } = this.input.consumeLookDelta();
     const zoomDelta = this.input.consumeZoomDelta();
     const turn = this.input.getCameraTurn();
@@ -1620,72 +1619,22 @@ export class Game {
     const isAdsCheck = Boolean(equippedWep) && !freeLook && this.input.isAiming();
     const isFireCheck = Boolean(equippedWep) && !freeLook && this.input.isFiring();
     const sensMult = isFireCheck && !this.drivingMode ? sens.firing : isAdsCheck ? sens.ads : sens.camera;
-    const invertSign = sens.invertY ? -1 : 1;
 
-    const yawDelta = -mouseX * cam.mouseSensitivity * sensMult + turn * cam.rotateSpeed * dt;
-    const pitchDelta = mouseY * cam.mouseSensitivity * sensMult * invertSign;
-    this.cameraDistance = THREE.MathUtils.clamp(
-      this.cameraDistance + zoomDelta * 0.01,
-      cam.minDistance,
-      cam.maxDistance
-    );
-
-    if (freeLook) {
-      this.freeYawOffset += yawDelta;
-      this.freePitchOffset =
-        THREE.MathUtils.clamp(
-          this.cameraPitch + this.freePitchOffset + pitchDelta,
-          cam.minPitch,
-          cam.maxPitch
-        ) - this.cameraPitch;
-    } else {
-      this.moveYaw += yawDelta;
-      this.cameraPitch = THREE.MathUtils.clamp(
-        this.cameraPitch + pitchDelta,
-        cam.minPitch,
-        cam.maxPitch
-      );
-      if (this.reducedMotion || Math.abs(this.freeYawOffset) < 0.002) {
-        this.freeYawOffset = 0;
-      } else {
-        this.freeYawOffset *= Math.exp(-cam.freeLookReturnSpeed * dt);
-      }
-      if (this.reducedMotion || Math.abs(this.freePitchOffset) < 0.002) {
-        this.freePitchOffset = 0;
-      } else {
-        this.freePitchOffset *= Math.exp(-cam.freeLookReturnSpeed * dt);
-      }
-    }
-
-    if (this.drivingMode === 'tractor') {
-      const userLooked = Math.abs(mouseX) > 1.2 || Math.abs(mouseY) > 1.2 || turn !== 0 || freeLook;
-      if (userLooked) {
-        this.tractorCamLookHoldTimer = 1.4;
-      } else {
-        this.tractorCamLookHoldTimer = Math.max(0, this.tractorCamLookHoldTimer - dt);
-      }
-      if (this.input.isCelebratePressed()) {
-        this.tractorCamLookHoldTimer = 0;
-      }
-      if (!freeLook && this.tractorCamLookHoldTimer <= 0) {
-        let yawDiff = (this.tractor.yaw - this.moveYaw + Math.PI) % (Math.PI * 2);
-        if (yawDiff < 0) yawDiff += Math.PI * 2;
-        yawDiff -= Math.PI;
-        const speedAbs = Math.abs(this.tractor.speed);
-        const followRate = speedAbs > 0.25 ? 3.8 : 2.4;
-        const yawAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-followRate * dt);
-        this.moveYaw += yawDiff * yawAlpha;
-
-        const targetDrivePitch = 0.28;
-        const pitchAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-1.6 * dt);
-        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, targetDrivePitch, pitchAlpha);
-      }
-    } else {
-      this.tractorCamLookHoldTimer = 0;
-    }
+    const compassYaw = this.cameraController.updateLook(dt, {
+      mouseX,
+      mouseY,
+      zoomDelta,
+      turn,
+      freeLook,
+      sens: { ...sens, activeMult: sensMult },
+      reducedMotion: this.reducedMotion,
+      drivingMode: this.drivingMode,
+      tractor: this.tractor,
+      celebratePressed: this.input.isCelebratePressed(),
+    });
 
     this.hud.setFreeLook(freeLook);
-    this.hud.setCompass(this.moveYaw + this.freeYawOffset);
+    this.hud.setCompass(compassYaw);
 
     if (this.input.isRestoreGrassPressed()) {
       const targetPos =
@@ -1977,12 +1926,7 @@ export class Game {
       if (weaponResult.bulletShot && this.net.mode !== 'solo') {
         this.net.broadcast({ kind: 'bullet_fx', shot: weaponResult.bulletShot });
       }
-      this.cameraPitch = THREE.MathUtils.clamp(
-        this.cameraPitch - weaponResult.recoilPitch,
-        cam.minPitch,
-        cam.maxPitch
-      );
-      this.moveYaw += weaponResult.recoilYaw;
+      this.cameraController.applyRecoil(weaponResult.recoilPitch, weaponResult.recoilYaw);
     }
 
     if (weaponResult.reloadCompleted) {
@@ -2342,18 +2286,20 @@ export class Game {
       this.hud.setInteractPrompt('🚙 Press V to Drive Off-Road Buggy');
     } else if (this.world.isInLava(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🔥 MOLTEN LAVA HAZARD — Step back or burn!');
-      if (this.player.takeDamage(16)) {
-        if (this.drivingMode) {
-          const activeVeh =
-            this.drivingMode === 'tractor'
-              ? this.tractor
-              : this.drivingMode === 'tank'
-                ? this.tank
-                : this.vehicle;
-          activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 4);
-        }
+      const activeVeh =
+        this.drivingMode === 'tractor'
+          ? this.tractor
+          : this.drivingMode === 'tank'
+            ? this.tank
+            : this.vehicle;
+      const hazard = this.survival.stepEnvironmentHazards(this.player, dt, {
+        inLava: true,
+        activeVehicle: activeVeh,
+        drivingMode: this.drivingMode,
+      });
+      if (hazard.damaged) {
         this.sound.playPlayerHurt();
-        if (this.player.dead) {
+        if (hazard.died) {
           this.drivingMode = null;
           this.tractor.toolActive = false;
           this.sound.updateEngineSound(false);
@@ -2366,7 +2312,7 @@ export class Game {
         this.hud.showBanner('-16 HP (🔥 Molten Lava Burn!)', 1100);
       }
     } else if (this.world.isInWater(this.player.mesh.position)) {
-      this.player.heal(2.5 * dt, this.player.maxHealth);
+      this.survival.stepEnvironmentHazards(this.player, dt, { inWater: true });
       this.hud.setInteractPrompt('💧 Oasis Water Pool (+2.5 HP/s cooling)');
     } else if (this.player.underwater) {
       this.hud.setInteractPrompt(
@@ -3074,7 +3020,6 @@ export class Game {
   }
 
   _updateCamera(dt, adsActive = false, hasWeapon = false) {
-    const { targetHeight, followSmoothness, minPitch, maxPitch } = GAME_SETTINGS.camera;
     const followTarget =
       this.drivingMode === 'tank'
         ? this.tank.mesh.position
@@ -3083,72 +3028,37 @@ export class Game {
           : this.drivingMode === 'vehicle'
             ? this.vehicle.mesh.position
             : this.player.mesh.position;
-    const viewYaw = this.moveYaw + this.freeYawOffset;
-    const viewPitch = THREE.MathUtils.clamp(
-      this.cameraPitch + this.freePitchOffset,
-      minPitch,
-      maxPitch
-    );
 
-    const baseFov = this.settingsManager?.data?.graphics?.fov || 60;
-    const targetFov = adsActive ? Math.max(32, baseFov - 18) : baseFov;
-    const fovAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, fovAlpha);
-    if (Math.abs(this.engine.camera.fov - this.currentFov) > 0.05) {
-      this.engine.camera.fov = this.currentFov;
-      this.engine.camera.updateProjectionMatrix();
-    }
-
-    if (this.reducedMotion) {
-      this.cameraPivot.copy(followTarget);
-    } else {
-      const alpha = 1 - Math.exp(-followSmoothness * dt);
-      this.cameraPivot.lerp(followTarget, alpha);
-    }
-
-    const activeDist =
-      this.drivingMode === 'tank'
-        ? Math.max(this.cameraDistance, 10.0)
-        : this.drivingMode === 'tractor' || this.drivingMode === 'vehicle'
-          ? Math.max(this.cameraDistance, 8.2)
-          : adsActive
-            ? Math.min(this.cameraDistance, 3.0)
-            : this.cameraDistance;
-    const shoulderOffset = !this.drivingMode ? (adsActive ? 0.62 : hasWeapon ? 0.48 : 0.32) : 0;
-    const rightX = Math.cos(viewYaw) * shoulderOffset;
-    const rightZ = -Math.sin(viewYaw) * shoulderOffset;
-
-    const focusPoint = new THREE.Vector3(
-      this.cameraPivot.x + rightX,
-      this.cameraPivot.y + (this.drivingMode ? 2.1 : adsActive ? 1.52 : targetHeight),
-      this.cameraPivot.z + rightZ
-    );
-
-    const horizontalDist = Math.cos(viewPitch) * activeDist;
-    const verticalOffset = Math.sin(viewPitch) * activeDist;
-
-    const camOffset = new THREE.Vector3(
-      Math.sin(viewYaw) * horizontalDist,
-      verticalOffset,
-      Math.cos(viewYaw) * horizontalDist
-    );
-
-    const camPos = focusPoint.clone().add(camOffset);
-
-    const terrainFloor = this.world ? this.world.getFloorY(camPos.x, camPos.z) : 0;
-    const minGroundY = terrainFloor + 0.35;
-    if (camPos.y < minGroundY && camOffset.y < -0.001) {
-      const scale = Math.max(0.2, (focusPoint.y - minGroundY) / -camOffset.y);
-      camPos.copy(focusPoint).addScaledVector(camOffset, scale);
-    }
-
-    this.engine.camera.position.copy(camPos);
-    this.engine.camera.lookAt(focusPoint);
-    this.engine.camera.updateMatrixWorld();
-
-    const camUnderwater = camPos.y < GAME_SETTINGS.world.oceanLevel || Boolean(this.player?.underwater);
+    const { camUnderwater } = this.cameraController.updateView(dt, {
+      camera: this.engine.camera,
+      followTarget,
+      drivingMode: this.drivingMode,
+      adsActive,
+      hasWeapon,
+      baseFov: this.settingsManager?.data?.graphics?.fov || 60,
+      reducedMotion: this.reducedMotion,
+      getFloorY: this.world ? (x, z) => this.world.getFloorY(x, z) : null,
+      playerUnderwater: Boolean(this.player?.underwater),
+    });
     this.hud.setUnderwater(camUnderwater);
   }
+
+  get moveYaw() { return this.cameraController.moveYaw; }
+  set moveYaw(v) { this.cameraController.moveYaw = v; }
+  get freeYawOffset() { return this.cameraController.freeYawOffset; }
+  set freeYawOffset(v) { this.cameraController.freeYawOffset = v; }
+  get freePitchOffset() { return this.cameraController.freePitchOffset; }
+  set freePitchOffset(v) { this.cameraController.freePitchOffset = v; }
+  get cameraPitch() { return this.cameraController.cameraPitch; }
+  set cameraPitch(v) { this.cameraController.cameraPitch = v; }
+  get cameraDistance() { return this.cameraController.cameraDistance; }
+  set cameraDistance(v) { this.cameraController.cameraDistance = v; }
+  get cameraPivot() { return this.cameraController.cameraPivot; }
+  set cameraPivot(v) { if (v) this.cameraController.cameraPivot.copy(v); }
+  get currentFov() { return this.cameraController.currentFov; }
+  set currentFov(v) { this.cameraController.currentFov = v; }
+  get tractorCamLookHoldTimer() { return this.cameraController.tractorCamLookHoldTimer; }
+  set tractorCamLookHoldTimer(v) { this.cameraController.tractorCamLookHoldTimer = v; }
 
   _emitWorldAction(action, data = {}) {
     if (this.net?.mode === 'solo') return;

@@ -14,8 +14,9 @@
   - Reviewing all Qwen outputs, testing, and final project integration
 
 ## Automatic Delegation & Safety Rules
-1. Analyze every task independently and proactively delegate suitable small/repetitive parts to `ask_local_qwen` or `review_code_locally` without waiting for the user to ask.
-2. Prefer `qwen2.5-coder:3b` or `qwen3.5:4b` (fast 4GB VRAM fit on GTX 1650); use `qwen3:8b` or `qwen3.5:9b` only when needed.
-3. **Stop-and-Notify on Downtime**: If local Qwen / Ollama is unavailable, immediately inform the user instead of silently doing everything with Gemini.
-4. Review every Qwen output in Gemini. If incomplete or incorrect, retry once with a refined prompt; otherwise fix or complete it directly.
-5. **Project Safety**: Never let Qwen directly modify important project files or automatically execute Qwen-generated Python/Blender scripts. Preserve existing architecture and gameplay functionality; inspect and confirm before applying changes.
+1. Check `get_local_model_status` when starting a phase; select `qwen2.5-coder:3b`, `qwen3.5:4b`, `qwen3:8b`, or `qwen3.5:9b` based on task complexity and 4GB VRAM limits.
+2. Analyze every task and Phase 1–6 checkpoint independently and proactively delegate suitable subtasks (analysis, duplicate detection, helpers, JSON configs/data, boilerplate, tests, performance suggestions, docs, and reviews) to `ask_local_qwen` or `review_code_locally`. Never skip Qwen just because a task is small or wait for the user to ask.
+3. **Troubleshoot & Stop-and-Notify on Downtime**: If local Qwen / Ollama is unavailable, attempt to troubleshoot the existing connection; if still unavailable, report clearly instead of silently doing everything with Gemini or claiming Qwen was used.
+4. Review, validate, and fix every Qwen output in Gemini before integrating into project files.
+5. **Project Safety**: Never let Qwen directly overwrite important project files or execute arbitrary Python/Blender scripts. Preserve existing architecture, Blender MCP (port 9876), and gameplay functionality.
+6. **Mandatory Usage Report**: Include the Qwen usage report table (Qwen used?, Model name, Delegated tasks, Qwen output, Gemini review, Integration, Time) at the end of every phase and every Phase 4 migration checkpoint, plus a combined 6-phase summary at project completion.

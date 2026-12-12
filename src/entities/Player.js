@@ -1,33 +1,46 @@
 import * as THREE from 'three';
-import { clampToIsland, GAME_SETTINGS } from '../config/settings.js';
+import { defaultConfigManager } from '../core/ConfigManager.js';
+import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
+import { circleIntersectsObstacleXZ } from '../lib/CollisionUtils.js';
+import { clampToIsland } from '../lib/MathUtils.js';
+import { SurvivalSystem } from '../systems/player/SurvivalSystem.js';
 import { CharacterWeaponPose } from './CharacterWeaponPose.js';
 
 const LOOP_ONCE_STATES = new Set(['Jump', 'Celebrate']);
 
 /**
- * Playable 3D character with Blender animations and PUBG-style Health & 4-tier Boost Energy.
+ * Playable 3D character with shared Blender animations, collision, and Survival vitals.
  */
 export class Player {
-  constructor(model = null, animations = []) {
+  constructor(model = null, animations = [], options = {}) {
+    const configManager = options.configManager || defaultConfigManager;
+    const survivalCfg = configManager.getDomain('survival');
+
+    this.configManager = configManager;
+    this.survival = options.survivalSystem || new SurvivalSystem({ configManager });
     this.mesh = model || this._createFallbackMesh();
     this.velocity = new THREE.Vector3();
     this.onGround = true;
 
-    this.maxHealth = GAME_SETTINGS.player.maxHealth;
-    this.maxEnergy = GAME_SETTINGS.player.maxEnergy;
-    this.maxOxygen = GAME_SETTINGS.player.maxOxygen;
+    this.maxHealth = Number(survivalCfg.maxHealth ?? 100);
+    this.maxEnergy = Number(survivalCfg.maxEnergy ?? 100);
+    this.maxOxygen = Number(survivalCfg.maxOxygen ?? 100);
     this.health = this.maxHealth;
-    this.energy = GAME_SETTINGS.player.startEnergy;
+    this.energy = Number(survivalCfg.startEnergy ?? 25);
     this.oxygen = this.maxOxygen;
     this.damageCooldown = 0;
     this.underwater = false;
     this.inDeepWater = false;
     this.dead = false;
 
+    this.animRig = { mixer: null, actions: {}, currentState: null };
     this.mixer = null;
     this.actions = {};
     this.currentState = null;
     this.celebrating = false;
+
+    this._moveDir = { x: 0, z: 0 };
+    this._clampedPos = { x: 0, z: 0 };
 
     this.weaponMount = new THREE.Group();
     this.poseController = new CharacterWeaponPose(this.mesh, this.weaponMount);
@@ -124,19 +137,11 @@ export class Player {
   }
 
   _setupAnimations(animations) {
-    if (!animations || animations.length === 0) return;
-
-    this.mixer = new THREE.AnimationMixer(this.mesh);
-    for (const clip of animations) {
-      const action = this.mixer.clipAction(clip);
-      if (LOOP_ONCE_STATES.has(clip.name)) {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      } else {
-        action.setLoop(THREE.LoopRepeat, Infinity);
-      }
-      this.actions[clip.name] = action;
-    }
+    this.animRig = bindAnimationClips(this.mesh, animations, LOOP_ONCE_STATES);
+    this.mixer = this.animRig.mixer;
+    this.actions = this.animRig.actions;
+    this.currentState = this.animRig.currentState;
+    if (!this.mixer) return;
 
     this.mixer.addEventListener('finished', (event) => {
       if (event.action === this.actions.Celebrate) {
@@ -171,13 +176,15 @@ export class Player {
   }
 
   reset() {
-    const { x, y, z } = GAME_SETTINGS.player.startPosition;
+    const playerCfg = this.configManager.getDomain('player');
+    const survivalCfg = this.configManager.getDomain('survival');
+    const { x, y, z } = playerCfg.startPosition || { x: 0, y: 0, z: 0 };
     this.mesh.position.set(x, y, z);
     this.mesh.rotation.set(0, 0, 0);
     this.velocity.set(0, 0, 0);
     this.onGround = true;
     this.health = this.maxHealth;
-    this.energy = GAME_SETTINGS.player.startEnergy;
+    this.energy = Number(survivalCfg.startEnergy ?? 25);
     this.oxygen = this.maxOxygen;
     this.damageCooldown = 0;
     this.underwater = false;
@@ -191,11 +198,7 @@ export class Player {
   }
 
   getBoostState() {
-    if (this.energy <= 0) return { tier: 0, healPerSec: 0, speedBonus: 1.0 };
-    if (this.energy <= 20) return { tier: 1, healPerSec: 1.0, speedBonus: 1.0 };
-    if (this.energy <= 60) return { tier: 2, healPerSec: 2.0, speedBonus: 1.0 };
-    if (this.energy <= 90) return { tier: 3, healPerSec: 3.0, speedBonus: 1.06 };
-    return { tier: 4, healPerSec: 4.0, speedBonus: 1.1 };
+    return this.survival.getBoostState(this.energy);
   }
 
   heal(amount, maxCap = this.maxHealth) {
@@ -241,19 +244,17 @@ export class Player {
   ) {
     if (this.dead) return;
 
-    const {
-      moveSpeed,
-      swimSpeed,
-      sprintMultiplier,
-      jumpSpeed,
-      gravity,
-      radius,
-      boostDecayPerSec,
-      oxygenDrainPerSec,
-      oxygenRegenPerSec,
-      drownDamagePerSec,
-    } = GAME_SETTINGS.player;
-    const { playBoundary, oceanLevel } = GAME_SETTINGS.world;
+    const playerCfg = this.configManager.getDomain('player');
+    const worldCfg = this.configManager.getDomain('world');
+    const moveSpeed = Number(playerCfg.moveSpeed ?? 9);
+    const swimSpeed = Number(playerCfg.swimSpeed ?? 5.4);
+    const sprintMultiplier = Number(playerCfg.sprintMultiplier ?? 1.45);
+    const jumpSpeed = Number(playerCfg.jumpSpeed ?? 9.5);
+    const gravity = Number(playerCfg.gravity ?? 24);
+    const radius = Number(playerCfg.radius ?? 0.6);
+    const playBoundary = Number(worldCfg.playBoundary ?? 29.8);
+    const oceanLevel = Number(worldCfg.oceanLevel ?? -0.26);
+
     const { forward, right } = input.getMoveAxes();
     const isMoving = forward !== 0 || right !== 0;
 
@@ -267,12 +268,7 @@ export class Player {
       this.recoilTimer = Math.max(0, this.recoilTimer - dt);
     }
 
-    // PUBG-style Boost Energy: decays over time, heals HP passively, boosts speed at Tier 3-4
-    const boost = this.getBoostState();
-    if (this.energy > 0) {
-      this.heal(boost.healPerSec * dt, this.maxHealth);
-      this.energy = Math.max(0, this.energy - boostDecayPerSec * dt);
-    }
+    const boost = this.survival.getBoostState(this.energy);
 
     const preFloorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z) : 0;
     this.inDeepWater = preFloorY < oceanLevel - 0.55;
@@ -286,23 +282,30 @@ export class Player {
       this.playCelebrate();
     }
 
-    const moveDir = new THREE.Vector3();
+    let dirX = 0;
+    let dirZ = 0;
     if (isMoving) {
       this.celebrating = false;
-      const forwardVec = new THREE.Vector3(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
-      const rightVec = new THREE.Vector3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
-      moveDir
-        .addScaledVector(forwardVec, forward)
-        .addScaledVector(rightVec, right)
-        .normalize();
+      const sinY = Math.sin(cameraYaw);
+      const cosY = Math.cos(cameraYaw);
+      const rawX = -sinY * forward + cosY * right;
+      const rawZ = -cosY * forward - sinY * right;
+      const len = Math.hypot(rawX, rawZ);
+      if (len > 1e-6) {
+        dirX = rawX / len;
+        dirZ = rawZ / len;
+      }
 
-      this.mesh.rotation.y = aimLock ? cameraYaw : Math.atan2(-moveDir.x, -moveDir.z);
+      this.mesh.rotation.y = aimLock ? cameraYaw : Math.atan2(-dirX, -dirZ);
     } else if (aimLock) {
       this.mesh.rotation.y = cameraYaw;
     }
 
-    const nextX = this.mesh.position.x + moveDir.x * speed * dt;
-    const nextZ = this.mesh.position.z + moveDir.z * speed * dt;
+    this._moveDir.x = dirX;
+    this._moveDir.z = dirZ;
+
+    const nextX = this.mesh.position.x + dirX * speed * dt;
+    const nextZ = this.mesh.position.z + dirZ * speed * dt;
 
     if (!this._collides(nextX, this.mesh.position.z, radius, obstacles)) {
       this.mesh.position.x = nextX;
@@ -313,9 +316,9 @@ export class Player {
     const maxRadius = getMaxRadius
       ? getMaxRadius(this.mesh.position.x, this.mesh.position.z)
       : playBoundary;
-    const clamped = clampToIsland(this.mesh.position.x, this.mesh.position.z, maxRadius);
-    this.mesh.position.x = clamped.x;
-    this.mesh.position.z = clamped.z;
+    clampToIsland(this.mesh.position.x, this.mesh.position.z, maxRadius, this._clampedPos);
+    this.mesh.position.x = this._clampedPos.x;
+    this.mesh.position.z = this._clampedPos.z;
 
     const floorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z) : 0;
     this.inDeepWater = floorY < oceanLevel - 0.55;
@@ -355,20 +358,10 @@ export class Player {
       }
     }
 
-    // Underwater Oxygen & Drowning check (head height = y + 1.42)
+    // Head height = y + 1.42: resolve Boost Energy regen/decay & Oxygen/Drowning via SurvivalSystem
     const headY = this.mesh.position.y + 1.42;
     this.underwater = headY < oceanLevel;
-    if (this.underwater) {
-      this.oxygen = Math.max(0, this.oxygen - oxygenDrainPerSec * dt);
-      if (this.oxygen <= 0) {
-        this.health = Math.max(0, this.health - drownDamagePerSec * dt);
-        if (this.health <= 0) {
-          this.dead = true;
-        }
-      }
-    } else {
-      this.oxygen = Math.min(this.maxOxygen, this.oxygen + oxygenRegenPerSec * dt);
-    }
+    this.survival.stepBoostAndOxygen(this, this.underwater, dt);
 
     const movingBackward = isMoving && aimLock && forward < 0;
     this._updateAnimation(dt, isMoving, sprinting, boost.speedBonus, reducedMotion, movingBackward);
@@ -423,33 +416,18 @@ export class Player {
   }
 
   _playState(name, fadeDuration = 0.14, forceRestart = false) {
-    const nextAction = this.actions[name];
-    if (!nextAction) return;
-
-    const prevAction = this.currentState ? this.actions[this.currentState] : null;
-    if (prevAction === nextAction && !forceRestart) return;
-
-    nextAction.reset();
-    if (prevAction && prevAction !== nextAction && fadeDuration > 0) {
-      nextAction.play();
-      prevAction.crossFadeTo(nextAction, fadeDuration, false);
-    } else {
-      if (prevAction && prevAction !== nextAction) {
-        prevAction.stop();
-      }
-      nextAction.fadeIn(fadeDuration).play();
+    if (playClipState(this.animRig, name, fadeDuration, forceRestart)) {
+      this.currentState = this.animRig.currentState;
     }
-
-    this.currentState = name;
   }
 
   _collides(x, z, playerRadius, obstacles) {
-    for (const obstacle of obstacles) {
-      if (obstacle.radius <= 0) continue;
-      const dx = x - obstacle.x;
-      const dz = z - obstacle.z;
-      const minDist = playerRadius + obstacle.radius;
-      if (dx * dx + dz * dz < minDist * minDist) {
+    if (!Array.isArray(obstacles)) return false;
+    for (let i = 0; i < obstacles.length; i += 1) {
+      const obstacle = obstacles[i];
+      if (!obstacle) continue;
+      if (obstacle.radius !== undefined && obstacle.radius <= 0) continue;
+      if (circleIntersectsObstacleXZ(x, z, playerRadius, obstacle)) {
         return true;
       }
     }
