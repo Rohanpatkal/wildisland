@@ -1,4 +1,5 @@
 import itemsData from '../../data/items/items.json' with { type: 'json' };
+import shopData from '../../data/items/shop.json' with { type: 'json' };
 import weaponsData from '../../data/items/weapons.json' with { type: 'json' };
 import resourcesData from '../../data/resources/resources.json' with { type: 'json' };
 import zombiesData from '../../data/enemies/zombies.json' with { type: 'json' };
@@ -24,6 +25,7 @@ export class DataRegistry {
   constructor() {
     this._categories = new Map();
     this.registerCategory('items', itemsData);
+    this.registerCategory('shop', shopData);
     this.registerCategory('weapons', weaponsData);
     this.registerCategory('resources', resourcesData);
     this.registerCategory('zombies', zombiesData);

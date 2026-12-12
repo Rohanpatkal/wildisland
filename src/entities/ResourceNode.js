@@ -1,10 +1,44 @@
 import * as THREE from 'three';
+import { defaultDataRegistry } from '../core/DataRegistry.js';
 
-const RESOURCE_SPECS = {
-  tree: { maxHealth: 60, dropId: 'wood', dropCount: 3, respawnTime: null, tool: 'axe' },
-  stone: { maxHealth: 75, dropId: 'stone', dropCount: 3, respawnTime: null, tool: 'pickaxe' },
-  gold: { maxHealth: 90, dropId: 'gold', dropCount: 2, respawnTime: null, tool: 'pickaxe' },
+const RESOURCE_SPECS = defaultDataRegistry.getAll('resources');
+
+const DROP_COLORS = {
+  wood: 0x8b5a2b,
+  stone: 0x94a3b8,
+  gold: 0xfacc15,
+  coin: 0xfbbf24,
+  sapling: 0x22c55e,
 };
+
+const sharedDropGeos = {};
+const sharedDropMats = {};
+
+function getSharedDropGeo(itemId) {
+  const key = itemId === 'wood' ? 'wood' : itemId === 'sapling' ? 'sapling' : 'default';
+  if (!sharedDropGeos[key]) {
+    sharedDropGeos[key] =
+      key === 'wood'
+        ? new THREE.CylinderGeometry(0.14, 0.14, 0.46, 7)
+        : key === 'sapling'
+          ? new THREE.ConeGeometry(0.18, 0.44, 6)
+          : new THREE.DodecahedronGeometry(0.24, 0);
+  }
+  return sharedDropGeos[key];
+}
+
+function getSharedDropMat(itemId) {
+  if (!sharedDropMats[itemId]) {
+    const glowing = itemId === 'gold' || itemId === 'coin';
+    sharedDropMats[itemId] = new THREE.MeshStandardMaterial({
+      color: DROP_COLORS[itemId] || 0xfacc15,
+      emissive: glowing ? 0xb45309 : 0x000000,
+      emissiveIntensity: glowing ? 0.35 : 0,
+      roughness: 0.45,
+    });
+  }
+  return sharedDropMats[itemId];
+}
 
 /**
  * Harvestable tree, stone boulder, or gold ore node with hit-shake and regrowth.
@@ -102,25 +136,8 @@ export class ResourceDrop {
     this.collected = false;
     this.phase = Math.random() * Math.PI * 2;
 
-    const colorMap = {
-      wood: 0x8b5a2b,
-      stone: 0x94a3b8,
-      gold: 0xfacc15,
-      coin: 0xfbbf24,
-      sapling: 0x22c55e,
-    };
-    const geo =
-      itemId === 'wood'
-        ? new THREE.CylinderGeometry(0.14, 0.14, 0.46, 7)
-        : itemId === 'sapling'
-          ? new THREE.ConeGeometry(0.18, 0.44, 6)
-          : new THREE.DodecahedronGeometry(0.24, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: colorMap[itemId] || 0xfacc15,
-      emissive: itemId === 'gold' || itemId === 'coin' ? 0xb45309 : 0x000000,
-      emissiveIntensity: itemId === 'gold' || itemId === 'coin' ? 0.35 : 0,
-      roughness: 0.45,
-    });
+    const geo = getSharedDropGeo(itemId);
+    const mat = getSharedDropMat(itemId);
     this.mesh = new THREE.Mesh(geo, mat);
     if (itemId === 'wood') {
       this.mesh.rotation.z = Math.PI / 2;

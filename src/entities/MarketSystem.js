@@ -1,3 +1,4 @@
+import { defaultConfigManager } from '../core/ConfigManager.js';
 import { SELL_VALUES } from './ShopCatalog.js';
 
 /**
@@ -5,8 +6,8 @@ import { SELL_VALUES } from './ShopCatalog.js';
  * in their Farm Storage Silo and sell when demand & prices surge.
  */
 export class MarketSystem {
-  constructor() {
-    this.shiftDuration = 50; // Market updates every 50 seconds
+  constructor(configManager = defaultConfigManager) {
+    this.shiftDuration = Number(configManager.get('game', 'marketShiftSeconds', 50));
     this.shiftTimer = this.shiftDuration;
     this.multipliers = {
       crop: 1.0,
