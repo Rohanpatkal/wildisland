@@ -1,10 +1,5 @@
 import * as THREE from 'three';
-
-function shortestAngleDiff(from, to) {
-  let diff = (to - from + Math.PI) % (Math.PI * 2);
-  if (diff < 0) diff += Math.PI * 2;
-  return diff - Math.PI;
-}
+import { shortestAngleDiff } from '../lib/MathUtils.js';
 
 /**
  * Coastal ocean Sand Collector machine.

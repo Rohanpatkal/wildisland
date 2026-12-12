@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { GAME_SETTINGS } from '../config/settings.js';
 import { STORAGE_SPOT } from '../entities/FarmStorage.js';
 import { ResourceDrop, ResourceNode } from '../entities/ResourceNode.js';
+import { createHealthBarWidget } from '../lib/HealthBarWidget.js';
+import { SpatialGrid } from '../lib/SpatialGrid.js';
 import { createRock, createTree } from './Environment.js';
+import { OceanShaderSystem } from './OceanShaderSystem.js';
 import {
   createIslandTerrainMesh,
   createOceanVisuals,
@@ -44,7 +47,7 @@ const TREE_SPOTS = [
   [9, -10, 1.2],
   [-14, 6, 1.0],
   [12, 8, 1.3],
-  [-7, 18, 0.95],
+  [-12.2, 19.6, 0.95],
   [16, -3, 1.15],
   [-18, -12, 1.25],
   [4, -18, 1.05],
@@ -170,7 +173,10 @@ export class World {
     this.seabedMesh = null;
     this.oceanMesh = null;
     this.oceanBaseY = null;
+    this.oceanShader = null;
     this.foamMesh = null;
+    this.obstacleGrid = new SpatialGrid(8);
+    this._waterNormalTick = 0;
 
     this._addLights();
     this._rebuildTerrainMeshes();
@@ -179,6 +185,15 @@ export class World {
     this._populateWaterPool();
     this._populateDefenses();
     this._populateVolcano();
+    this.rebuildObstacleGrid();
+  }
+
+  rebuildObstacleGrid() {
+    this.obstacleGrid.rebuild(this.obstacles);
+  }
+
+  queryNearbyObstacles(x, z, radius, out = []) {
+    return this.obstacleGrid.queryRadius(x, z, radius, out);
   }
 
   _addLights() {
@@ -255,6 +270,8 @@ export class World {
     this.oceanMesh = oceanMesh;
     this.oceanBaseY = oceanBaseY;
     this.foamMesh = foamMesh;
+    this.oceanShader?.dispose?.();
+    this.oceanShader = new OceanShaderSystem(this.oceanMesh, this.oceanBaseY);
     this.scene.add(seabedMesh);
     this.scene.add(oceanMesh);
     this.scene.add(foamMesh);
@@ -340,6 +357,10 @@ export class World {
       new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.65 }),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 }),
     ];
+    const tuftTransforms = [[], []];
+    const flowerTransforms = [[], []];
+    const dummy = new THREE.Object3D();
+
     for (let i = 0; i < 64; i += 1) {
       const a = (i * 2.39996) % (Math.PI * 2);
       const rad = 4.2 + ((i * 3.7) % (this.islandRadius - 6.8));
@@ -353,22 +374,38 @@ export class World {
       if (getFarmRoadWeight(x, z) > 0.25) continue;
 
       const y = this.getFloorY(x, z);
-      const cluster = new THREE.Group();
-      const tMat = tuftMats[i % tuftMats.length];
+      const tBucket = i % tuftMats.length;
       for (let b = 0; b < 4; b += 1) {
-        const blade = new THREE.Mesh(tuftGeo, tMat);
-        blade.position.set((b - 1.5) * 0.11, 0.2, ((b % 2) - 0.5) * 0.14);
-        blade.rotation.set(0.18 * (b - 1.5), b * 0.9, 0.14 * (1 - b));
-        cluster.add(blade);
+        dummy.position.set(x + (b - 1.5) * 0.11, y + 0.2, z + ((b % 2) - 0.5) * 0.14);
+        dummy.rotation.set(0.18 * (b - 1.5), b * 0.9, 0.14 * (1 - b));
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tuftTransforms[tBucket].push(dummy.matrix.clone());
       }
       if (i % 3 === 0) {
-        const blossom = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
-        blossom.position.set(0.12, 0.36, -0.06);
-        cluster.add(blossom);
+        const fBucket = i % flowerMats.length;
+        dummy.position.set(x + 0.12, y + 0.36, z - 0.06);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        flowerTransforms[fBucket].push(dummy.matrix.clone());
       }
-      cluster.position.set(x, y, z);
-      this.scene.add(cluster);
     }
+
+    tuftTransforms.forEach((mats, idx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(tuftGeo, tuftMats[idx], mats.length);
+      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+    });
+    flowerTransforms.forEach((mats, idx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(flowerGeo, flowerMats[idx], mats.length);
+      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+    });
   }
 
   _registerObstacleMeshes(root) {
@@ -686,7 +723,15 @@ export class World {
     }
 
     // 2. Climbable Wooden Defense Watchtower facing South Sea (+Z) with North (-Z) entry ramp
-    const towerY = this.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z);
+    // Sample base terrain height directly so Watchtower sits grounded rather than floating by +3.24m deckHeight.
+    const towerY = getTerrainHeight(
+      WATCHTOWER_SPOT.x,
+      WATCHTOWER_SPOT.z,
+      this.islandRadius,
+      GAME_SETTINGS.world.beachWidth,
+      WATER_POOL_SPOT,
+      this.expansions
+    );
     const towerMesh = this.assets?.clone('watchtower');
     if (towerMesh) {
       towerMesh.position.set(WATCHTOWER_SPOT.x, towerY, WATCHTOWER_SPOT.z);
@@ -919,13 +964,15 @@ export class World {
       }
     }
 
-    // Natural scattered small coastal pebbles & basalt chips around Volcano Quarry floor (non-blocking detail)
+    // Natural scattered small coastal pebbles & basalt chips around Volcano Quarry floor (InstancedMesh batched)
     const pebbleGeo = new THREE.DodecahedronGeometry(0.26, 0);
     const pebbleMats = [
       new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.92, flatShading: true }),
       new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.88, flatShading: true }),
       new THREE.MeshStandardMaterial({ color: 0x5c473e, roughness: 0.90, flatShading: true }),
     ];
+    const pebbleBuckets = [[], [], []];
+    const pebbleDummy = new THREE.Object3D();
     for (let i = 0; i < 24; i += 1) {
       const ang = (i * 2.39996) % (Math.PI * 2);
       const rad = VOLCANO_ISLAND.peakRadius + 1.4 + ((i * 2.9) % 7.5);
@@ -933,17 +980,22 @@ export class World {
       const pz = VOLCANO_ISLAND.peakZ + Math.sin(ang) * rad;
       const py = this.getFloorY(px, pz);
       if (py < 0.15) continue;
-      const cl = new THREE.Group();
       for (let c = 0; c < 3; c += 1) {
-        const sm = new THREE.Mesh(pebbleGeo, pebbleMats[(i + c) % pebbleMats.length]);
-        sm.position.set((c - 1) * 0.24, 0.08, ((c % 2) - 0.5) * 0.22);
-        sm.scale.set(0.6 + c * 0.28, 0.42 + (c % 2) * 0.18, 0.65 + (2 - c) * 0.22);
-        sm.rotation.set(c * 0.4, i * 0.9, c * 0.3);
-        cl.add(sm);
+        const bucketIdx = (i + c) % pebbleMats.length;
+        pebbleDummy.position.set(px + (c - 1) * 0.24, py + 0.08, pz + ((c % 2) - 0.5) * 0.22);
+        pebbleDummy.scale.set(0.6 + c * 0.28, 0.42 + (c % 2) * 0.18, 0.65 + (2 - c) * 0.22);
+        pebbleDummy.rotation.set(c * 0.4, i * 0.9, c * 0.3);
+        pebbleDummy.updateMatrix();
+        pebbleBuckets[bucketIdx].push(pebbleDummy.matrix.clone());
       }
-      cl.position.set(px, py, pz);
-      this.scene.add(cl);
     }
+    pebbleBuckets.forEach((mats, idx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(pebbleGeo, pebbleMats[idx], mats.length);
+      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+    });
 
     // Infinite Volcano Quarry stones: Big Hero Boulders, Medium Rocks & Small Quarry Stones
     for (const [x, z, scale] of VOLCANO_QUARRY_ROCKS) {
@@ -1259,20 +1311,17 @@ export class World {
       }
     });
 
-    // Overhead 3D health bar (appears once damaged by Zombies)
-    const hpGroup = new THREE.Group();
-    hpGroup.position.set(0, 1.72, 0);
-    hpGroup.visible = false;
-    const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.3, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
-    );
-    const hpFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.22, 0.09),
-      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
-    );
-    hpFill.position.z = 0.01;
-    hpGroup.add(hpBg, hpFill);
+    // Overhead 3D health bar sharing unit billboard geometry via HealthBarWidget
+    const hpWidget = createHealthBarWidget({
+      width: 1.22,
+      height: 0.12,
+      yOffset: 1.72,
+      bgColor: 0x0f172a,
+      fillColor: 0x22c55e,
+    });
+    const hpGroup = hpWidget.group;
+    const hpFill = hpWidget.fillMesh;
+    hpWidget.setVisible(false);
     mesh.add(hpGroup);
 
     // 3 tight colliders along fence width (local X axis) so Zombies cannot walk through
@@ -1287,6 +1336,7 @@ export class World {
         fenceId: id,
       };
       this.obstacles.push(col);
+      this.obstacleGrid.insert(col);
       colliders.push(col);
     }
 
@@ -1303,6 +1353,7 @@ export class World {
       hitShake: 0,
       hpGroup,
       hpFill,
+      hpWidget,
     };
     this.fences.push(fence);
     return fence;
@@ -1311,6 +1362,8 @@ export class World {
   _removeFenceByIndex(idx) {
     const fence = this.fences[idx];
     this.scene.remove(fence.mesh);
+    fence.colliders?.forEach((c) => this.obstacleGrid.remove(c));
+    fence.hpWidget?.dispose?.();
     this.obstacles = this.obstacles.filter((o) => o.fenceId !== fence.id);
     const removedSet = new Set(fence.meshChildren);
     this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
@@ -1332,12 +1385,10 @@ export class World {
     }
 
     const ratio = Math.max(0.01, fence.health / fence.maxHealth);
-    fence.hpGroup.visible = true;
-    fence.hpFill.scale.x = ratio;
-    fence.hpFill.position.x = -(1 - ratio) * 0.61;
-    fence.hpFill.material.color.setHex(
-      ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444
-    );
+    const color = ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444;
+    fence.hpWidget.setVisible(true);
+    fence.hpWidget.setProgress(ratio);
+    fence.hpWidget.setColor(color);
     return { damaged: true, destroyed: false, health: fence.health };
   }
 
@@ -1450,6 +1501,7 @@ export class World {
 
   update(dt, elapsed, playerPos, reducedMotion, cameraPos = null) {
     if (!reducedMotion) {
+      this._waterNormalTick += 1;
       if (this.waterMesh && this.waterBaseY) {
         const posAttr = this.waterMesh.geometry.attributes.position;
         for (let i = 0; i < posAttr.count; i += 1) {
@@ -1461,23 +1513,13 @@ export class World {
           posAttr.setY(i, this.waterBaseY[i] + wave);
         }
         posAttr.needsUpdate = true;
-        this.waterMesh.geometry.computeVertexNormals();
-      }
-      if (this.oceanMesh && this.oceanBaseY) {
-        const posAttr = this.oceanMesh.geometry.attributes.position;
-        for (let i = 0; i < posAttr.count; i += 1) {
-          const x = posAttr.getX(i);
-          const z = posAttr.getZ(i);
-          const dist = Math.hypot(x, z);
-          if (dist < 110) {
-            const swell =
-              Math.sin(dist * 0.25 - elapsed * 1.6) * 0.06 +
-              Math.cos(x * 0.14 + z * 0.14 + elapsed * 1.1) * 0.04;
-            posAttr.setY(i, this.oceanBaseY[i] + swell);
-          }
+        if (this._waterNormalTick % 2 === 0) {
+          this.waterMesh.geometry.computeVertexNormals();
         }
-        posAttr.needsUpdate = true;
       }
+      this.oceanShader?.update(elapsed, reducedMotion);
+    } else {
+      this.oceanShader?.update(elapsed, true);
     }
 
     for (const node of this.resourceNodes) {
