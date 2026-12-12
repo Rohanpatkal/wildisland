@@ -1,0 +1,19 @@
+{
+  "startCoins": 150,
+  "startClockMinutes": 480,
+  "autoSaveIntervalSec": 12,
+  "marketShiftSeconds": 50,
+  "wheatGrowthSeconds": 240,
+  "treeGrowthSeconds": 300,
+  "zombieMinDelayMin": 5,
+  "zombieMaxDelayMin": 15,
+  "zombieWaveSeconds": 120,
+  "inventory": {
+    "hotbarSize": 9,
+    "backpackSize": 27
+  },
+  "accessibility": {
+    "reducedMotion": false,
+    "highContrast": false
+  }
+}

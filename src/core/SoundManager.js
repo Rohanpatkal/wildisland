@@ -7,6 +7,52 @@ export class SoundManager {
     this.muted = false;
     this.engineOsc = null;
     this.engineGain = null;
+    this._eventUnsubs = [];
+  }
+
+  /**
+   * Subscribes SoundManager to EventManager audio topics without changing direct calls.
+   * @param {import('./EventManager.js').EventManager} eventManager
+   * @returns {Function} Unbind callback
+   */
+  bindEvents(eventManager) {
+    if (!eventManager || typeof eventManager.on !== 'function') return () => {};
+    this.unbindEvents();
+    this._eventUnsubs.push(
+      eventManager.on('audio:pickup', (p) => this.playPickup(Boolean(p?.isGold))),
+      eventManager.on('audio:shopBuy', () => this.playShopBuy()),
+      eventManager.on('audio:zombieHit', () => this.playZombieHit()),
+      eventManager.on('audio:zombieDeath', () => this.playZombieDeath()),
+      eventManager.on('audio:playerHurt', () => this.playPlayerHurt()),
+      eventManager.on('audio:explosion', () => this.playExplosion()),
+      eventManager.on('audio:cropHarvest', () => this.playHarvestCrop())
+    );
+    return () => this.unbindEvents();
+  }
+
+  unbindEvents() {
+    for (let i = 0; i < this._eventUnsubs.length; i += 1) {
+      this._eventUnsubs[i]();
+    }
+    this._eventUnsubs.length = 0;
+  }
+
+  dispose() {
+    this.unbindEvents();
+    if (this.engineOsc) {
+      try {
+        this.engineOsc.stop();
+        this.engineOsc.disconnect();
+      } catch {
+        // ignore oscillator stop edge cases
+      }
+      this.engineOsc = null;
+      this.engineGain = null;
+    }
+    if (this.ctx && typeof this.ctx.close === 'function') {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
   }
 
   _getCtx() {
@@ -179,3 +225,5 @@ export class SoundManager {
     this.engineGain.gain.setTargetAtTime(targetVol, ctx.currentTime, 0.08);
   }
 }
+
+export { SoundManager as AudioManager };

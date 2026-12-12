@@ -84,3 +84,8 @@ making mony and buying wheecle's are whery easy in game make it more difficult s
 task--
 jump on rock
 scroll to item switch
+same camera center like wheecle for player also
+
+i want one lava little mounten in game that always fall lava like liquid and 
+then merge ocean and that side of island genarate one another stones this is 
+infinide area to collect stones

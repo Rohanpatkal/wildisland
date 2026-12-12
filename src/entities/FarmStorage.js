@@ -1,8 +1,11 @@
+import { defaultConfigManager } from '../core/ConfigManager.js';
+
+const configuredSilo = defaultConfigManager.get('building', 'siloSpot', null);
 export const STORAGE_SPOT = {
-  x: -11.5,
-  z: 11.2,
-  yaw: -Math.PI * 0.5,
-  interactRadius: 4.5,
+  x: Number(configuredSilo?.x ?? -11.5),
+  z: Number(configuredSilo?.z ?? 11.2),
+  yaw: Number(configuredSilo?.yaw ?? -Math.PI * 0.5),
+  interactRadius: Number(configuredSilo?.interactRadius ?? 4.5),
 };
 
 /**
@@ -10,7 +13,7 @@ export const STORAGE_SPOT = {
  * are stored safely while waiting for high market prices.
  */
 export class FarmStorage {
-  constructor(capacity = 200) {
+  constructor(capacity = Number(defaultConfigManager.get('building', 'defaultStorageCapacity', 200))) {
     this.capacity = capacity;
     this.stored = {
       crop: 0,

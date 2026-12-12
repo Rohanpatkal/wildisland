@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GAME_SETTINGS } from '../config/settings.js';
 import { AssetLoader } from './AssetLoader.js';
+import { CameraController } from './CameraController.js';
+import { defaultConfigManager } from './ConfigManager.js';
 import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
@@ -18,10 +20,12 @@ import { SELL_VALUES } from '../entities/ShopCatalog.js';
 import { Tank } from '../entities/Tank.js';
 import { FarmEquipment, Tractor } from '../entities/Tractor.js';
 import { Vehicle } from '../entities/Vehicle.js';
-import { ZombieManager } from '../entities/Zombie.js';
+import { ZombieManager } from '../systems/combat/ZombieWaveManager.js';
 import { FarmSystem } from '../world/FarmSystem.js';
+import { PirateRaidManager } from '../world/PirateRaidManager.js';
 import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
+import { SurvivalSystem } from '../systems/player/SurvivalSystem.js';
 
 /**
  * Coordinates game loop, zombie horde waves, resource gathering, guns, defensive fences,
@@ -98,14 +102,8 @@ export class Game {
     this.toolWarnTimer = 0;
     this.tractorDustTimer = 0;
     this.plowRestoreMode = false;
-    this.tractorCamLookHoldTimer = 0;
-    this.moveYaw = 0;
-    this.freeYawOffset = 0;
-    this.freePitchOffset = 0;
-    this.cameraPitch = GAME_SETTINGS.camera.defaultPitch;
-    this.cameraDistance = GAME_SETTINGS.camera.distance;
-    this.cameraPivot = new THREE.Vector3(0, 0, 0);
-    this.currentFov = 60;
+    this.survival = new SurvivalSystem({ configManager: defaultConfigManager });
+    this.cameraController = new CameraController({ configManager: defaultConfigManager });
     this.elapsed = 0;
     this.lastTime = 0;
     this.rafId = null;
@@ -129,6 +127,7 @@ export class Game {
       onSendChat: (text) => this.sendChatMessage(text),
       onToggleInventory: () => this.toggleInventory(),
       onToggleShop: () => this.toggleShop(),
+      onToggleFarmHub: () => this.toggleFarmHub(),
       onToggleAdmin: () => this.toggleAdmin(),
       onToggleControls: () => this.toggleControls(),
       onBackToMenuFromControls: () => {
@@ -202,6 +201,20 @@ export class Game {
         this.hud.showBanner('🧟 Zombie Horde Wave Started (2:00)!', 3000);
         this._emitWorldAction('trigger_wave', {});
       },
+      onTriggerPirateRaid: () => {
+        if (!this.pirates) return;
+        const started = this.pirates.triggerRaid({
+          devMetrics: this._getIslandDevMetrics(),
+          world: this.world,
+        });
+        if (!started) {
+          this.hud.showBanner('🏴‍☠️ A Pirate Raid is already active!', 2200);
+          return;
+        }
+        this.hud.setPirateRaidStatus(this.pirates.getStatus());
+        this.hud.showBanner(started.banner, 3600);
+        this.toggleAdmin();
+      },
       onEndWave: () => {
         if (!this.zombies) return;
         this.zombies.endWaveNow();
@@ -242,9 +255,17 @@ export class Game {
     this.world = new World(this.engine.scene, this.assets);
     this.applyUserSettings(this.settingsManager.data);
     this.zombies = new ZombieManager(this.engine.scene, this.assets);
+    this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
+    this.saves.registerProvider('pirates', {
+      exportState: () => this.pirates?.exportState?.(),
+      importState: (state) => this.pirates?.importState?.(state),
+    });
 
     const { model, animations } = this.assets.createInstance('player');
-    this.player = new Player(model, animations);
+    this.player = new Player(model, animations, {
+      configManager: defaultConfigManager,
+      survivalSystem: this.survival,
+    });
     this.player.attachWeaponModels({
       rifle: this.assets.clone('rifle'),
       pistol: this.assets.clone('pistol'),
@@ -871,8 +892,16 @@ export class Game {
         hasAttached: Boolean(eq),
         canHitch: Boolean(eq || nearEq),
         toolActive: Boolean(this.tractor?.toolActive),
+        canUndoPlow: eq?.type === 'plow',
         refillLabel,
-        vehInteractLabel: eq?.type === 'trailer' && nearStore && eq.supply > 0 ? '💲 Sell' : '',
+        vehInteractLabel:
+          eq?.type === 'trailer' && nearStore && eq.supply > 0
+            ? '💲 Sell'
+            : eq?.type === 'plow'
+              ? this.plowRestoreMode
+                ? '🌾 Plow Mode'
+                : '🌱 Grass Mode'
+              : '',
       });
       return;
     }
@@ -922,6 +951,7 @@ export class Game {
       aimActive: adsActive,
       hasGun,
       canToggleMode: weaponId === 'rifle',
+      fireModeLabel: this.weapons?.weaponStates?.[weaponId]?.mode || 'AUTO',
       hasConsumable: isConsumable,
       interactLabel,
       driveLabel,
@@ -943,7 +973,7 @@ export class Game {
   toggleShop() {
     if (this.paused || this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen) return;
     if (!this.shopOpen && (!this.world || !this.world.isNearStore(this.player.mesh.position))) {
-      this.hud.showBanner('Walk up to the Supply Store counter (West) to shop!', 1800);
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to shop — or press O for Farming Hub!', 2000);
       return;
     }
     this.shopOpen = !this.shopOpen;
@@ -951,6 +981,22 @@ export class Game {
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
+    }
+    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
+  }
+
+  toggleFarmHub() {
+    if (this.inventoryOpen || this.adminOpen || this.controlsOpen || this.storageOpen || this.saveOpen || this.mpOpen) return;
+    if (this.paused) {
+      this.paused = false;
+      this.hud.setPaused(false);
+    }
+    this.shopOpen = !this.shopOpen;
+    if (this.shopOpen) {
+      this.input.exitPointerLock();
+      this.sound.updateEngineSound(false);
+      this.hud.setFreeLook(false);
+      this.hud.activeTopTab = 'farming';
     }
     this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
   }
@@ -992,6 +1038,30 @@ export class Game {
 
     if (this.storage.isNear(this.player.mesh.position)) {
       this.toggleStorage();
+      return;
+    }
+
+    if (this.world.isNearAlarmBell(this.player.mesh.position)) {
+      this.sound.playClick(980, 0.14);
+      const pStatus = this.pirates?.getStatus();
+      if (!pStatus || pStatus.state === 'Idle' || pStatus.state === 'Cooldown') {
+        const nextRaid = this.pirates?.triggerRaid({
+          devMetrics: this._getIslandDevMetrics(),
+          world: this.world,
+        });
+        if (nextRaid?.banner) {
+          this.hud.showBanner(`🔔 Alarm Bell Rung! ${nextRaid.banner}`, 3500);
+          this.hud.setPirateRaidStatus(this.pirates.getStatus());
+        } else {
+          this.hud.showBanner('🔔 Alarm Bell rung — Ocean horizon clear!', 2000);
+        }
+      } else {
+        const f = pStatus.faction;
+        this.hud.showBanner(
+          `🔔 ${f?.name || 'Pirates'} (${f?.flagLabel || 'Hostile'}) · Phase: ${pStatus.state} · ${pStatus.alivePirates} Raiders`,
+          3000
+        );
+      }
       return;
     }
 
@@ -1054,16 +1124,42 @@ export class Game {
     for (const eq of this.equipments) {
       equipmentsOwned[eq.type] = Boolean(eq.owned);
     }
+    const fStats = this.farm?.getStats ? this.farm.getStats() : { total: 0, tilled: 0, growing: 0, ripe: 0 };
+    const eq = this.tractor?.attachedEquipment || null;
+    const canBuyHere = Boolean(this.world && this.player && this.world.isNearStore(this.player.mesh.position));
     return {
       tractorOwned: Boolean(this.tractor?.owned),
       vehicleOwned: Boolean(this.vehicle?.owned),
       tankOwned: Boolean(this.tank?.owned),
       equipmentsOwned,
+      canBuyHere,
+      farmStats: fStats,
+      siloCropCount: this.storage?.getCount ? this.storage.getCount('crop') : 0,
+      cropMarketPrice: this.market?.getPrice ? this.market.getPrice('crop') : 22,
+      tractorStatus: {
+        fuel: Math.round(this.tractor?.fuel ?? 0),
+        maxFuel: Math.round(this.tractor?.maxFuel ?? 100),
+        health: Math.round(this.tractor?.health ?? 100),
+        maxHealth: Math.round(this.tractor?.maxHealth ?? 100),
+        attachedName: eq?.name || 'None',
+        attachedType: eq?.type || null,
+        supply: eq?.supply ?? 0,
+        maxSupply: eq?.maxSupply ?? 0,
+        toolActive: Boolean(this.tractor?.toolActive),
+      },
     };
   }
 
   purchaseShopItem(item) {
-    if (this.coins < item.price) return;
+    if (this.world && this.player && !this.world.isNearStore(this.player.mesh.position)) {
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to purchase items!', 2000);
+      return;
+    }
+    if (this.coins < item.price) {
+      const deficit = item.price - this.coins;
+      this.hud.showBanner(`Need 🪙 ${deficit} more Coins to buy ${item.name}!`, 2000);
+      return;
+    }
 
     if (item.type === 'tractor') {
       if (this.tractor.owned) return;
@@ -1456,6 +1552,7 @@ export class Game {
     this.storage.reset();
     this.weapons.reset();
     this.zombies?.reset();
+    this.pirates?.reset();
     this.world.reset();
     for (const eq of this.equipments) {
       eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
@@ -1467,6 +1564,7 @@ export class Game {
     this.sandCollectors = [];
     this.hud.setKills(0);
     this.hud.setWaveStatus(this.zombies.getSessionStatus());
+    this.hud.setPirateRaidStatus(this.pirates?.getStatus());
     this.hud.setCoins(this.coins);
     this.hud.setResources(this.inventory);
     this.hud.setInteractPrompt('');
@@ -1514,6 +1612,8 @@ export class Game {
       this.hud.toggleStatsDrawer();
     } else if (this.input.isShopPressed() && !this.player?.dead && this.activeWorldId) {
       this._handleInteractG();
+    } else if (this.input.isFarmHubPressed() && !this.player?.dead && this.activeWorldId) {
+      this.toggleFarmHub();
     } else if (this.input.isInventoryPressed() && this.activeWorldId) {
       this.toggleInventory();
     }
@@ -1567,7 +1667,6 @@ export class Game {
   }
 
   _update(dt) {
-    const cam = GAME_SETTINGS.camera;
     const { x: mouseX, y: mouseY } = this.input.consumeLookDelta();
     const zoomDelta = this.input.consumeZoomDelta();
     const turn = this.input.getCameraTurn();
@@ -1578,72 +1677,22 @@ export class Game {
     const isAdsCheck = Boolean(equippedWep) && !freeLook && this.input.isAiming();
     const isFireCheck = Boolean(equippedWep) && !freeLook && this.input.isFiring();
     const sensMult = isFireCheck && !this.drivingMode ? sens.firing : isAdsCheck ? sens.ads : sens.camera;
-    const invertSign = sens.invertY ? -1 : 1;
 
-    const yawDelta = -mouseX * cam.mouseSensitivity * sensMult + turn * cam.rotateSpeed * dt;
-    const pitchDelta = mouseY * cam.mouseSensitivity * sensMult * invertSign;
-    this.cameraDistance = THREE.MathUtils.clamp(
-      this.cameraDistance + zoomDelta * 0.01,
-      cam.minDistance,
-      cam.maxDistance
-    );
-
-    if (freeLook) {
-      this.freeYawOffset += yawDelta;
-      this.freePitchOffset =
-        THREE.MathUtils.clamp(
-          this.cameraPitch + this.freePitchOffset + pitchDelta,
-          cam.minPitch,
-          cam.maxPitch
-        ) - this.cameraPitch;
-    } else {
-      this.moveYaw += yawDelta;
-      this.cameraPitch = THREE.MathUtils.clamp(
-        this.cameraPitch + pitchDelta,
-        cam.minPitch,
-        cam.maxPitch
-      );
-      if (this.reducedMotion || Math.abs(this.freeYawOffset) < 0.002) {
-        this.freeYawOffset = 0;
-      } else {
-        this.freeYawOffset *= Math.exp(-cam.freeLookReturnSpeed * dt);
-      }
-      if (this.reducedMotion || Math.abs(this.freePitchOffset) < 0.002) {
-        this.freePitchOffset = 0;
-      } else {
-        this.freePitchOffset *= Math.exp(-cam.freeLookReturnSpeed * dt);
-      }
-    }
-
-    if (this.drivingMode === 'tractor') {
-      const userLooked = Math.abs(mouseX) > 1.2 || Math.abs(mouseY) > 1.2 || turn !== 0 || freeLook;
-      if (userLooked) {
-        this.tractorCamLookHoldTimer = 1.4;
-      } else {
-        this.tractorCamLookHoldTimer = Math.max(0, this.tractorCamLookHoldTimer - dt);
-      }
-      if (this.input.isCelebratePressed()) {
-        this.tractorCamLookHoldTimer = 0;
-      }
-      if (!freeLook && this.tractorCamLookHoldTimer <= 0) {
-        let yawDiff = (this.tractor.yaw - this.moveYaw + Math.PI) % (Math.PI * 2);
-        if (yawDiff < 0) yawDiff += Math.PI * 2;
-        yawDiff -= Math.PI;
-        const speedAbs = Math.abs(this.tractor.speed);
-        const followRate = speedAbs > 0.25 ? 3.8 : 2.4;
-        const yawAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-followRate * dt);
-        this.moveYaw += yawDiff * yawAlpha;
-
-        const targetDrivePitch = 0.28;
-        const pitchAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-1.6 * dt);
-        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, targetDrivePitch, pitchAlpha);
-      }
-    } else {
-      this.tractorCamLookHoldTimer = 0;
-    }
+    const compassYaw = this.cameraController.updateLook(dt, {
+      mouseX,
+      mouseY,
+      zoomDelta,
+      turn,
+      freeLook,
+      sens: { ...sens, activeMult: sensMult },
+      reducedMotion: this.reducedMotion,
+      drivingMode: this.drivingMode,
+      tractor: this.tractor,
+      celebratePressed: this.input.isCelebratePressed(),
+    });
 
     this.hud.setFreeLook(freeLook);
-    this.hud.setCompass(this.moveYaw + this.freeYawOffset);
+    this.hud.setCompass(compassYaw);
 
     if (this.input.isRestoreGrassPressed()) {
       const targetPos =
@@ -1922,6 +1971,7 @@ export class Game {
       muzzleWorldPos: muzzlePos,
       inventory: this.inventory,
       zombieMeshes: this.zombies.getHitMeshes(),
+      pirateMeshes: this.pirates ? this.pirates.getHitMeshes() : [],
       worldMeshes: this.world.obstacleMeshes,
       remotePlayerMeshes,
     });
@@ -1934,12 +1984,7 @@ export class Game {
       if (weaponResult.bulletShot && this.net.mode !== 'solo') {
         this.net.broadcast({ kind: 'bullet_fx', shot: weaponResult.bulletShot });
       }
-      this.cameraPitch = THREE.MathUtils.clamp(
-        this.cameraPitch - weaponResult.recoilPitch,
-        cam.minPitch,
-        cam.maxPitch
-      );
-      this.moveYaw += weaponResult.recoilYaw;
+      this.cameraController.applyRecoil(weaponResult.recoilPitch, weaponResult.recoilYaw);
     }
 
     if (weaponResult.reloadCompleted) {
@@ -1958,6 +2003,14 @@ export class Game {
           isHead: Boolean(weaponResult.hitResult.isHead),
           source: `${weaponResult.hitResult.weaponId?.toUpperCase() || 'Gun'} PvP`,
         });
+      } else if (weaponResult.hitResult.type === 'pirate') {
+        if (weaponResult.hitResult.killed) {
+          this._onPirateKilled(
+            weaponResult.hitResult.x,
+            weaponResult.hitResult.z,
+            weaponResult.hitResult.isHead
+          );
+        }
       } else if (weaponResult.hitResult.type === 'zombie') {
         if (this.net.mode === 'client' && weaponResult.hitResult.zombieNetId) {
           this._emitWorldAction('hit_zombie', {
@@ -2086,6 +2139,84 @@ export class Game {
       this.hud.showBanner(`-${zResult.playerDamage} HP (${hitSrc})`, 1300);
     }
 
+    // Pirate Raid & Island Defence update
+    if (this.pirates) {
+      const pResult = this.pirates.update(dt, this.elapsed, {
+        playerPos: this.player.mesh.position,
+        world: this.world,
+        storage: this.storage,
+        farm: this.farm,
+        devMetrics: this._getIslandDevMetrics(),
+        attackRangeOverride: this.drivingMode ? zombieReach : 0,
+        cameraPos: this.engine.camera.position,
+        reducedMotion: this.reducedMotion,
+      });
+
+      if (pResult.cannonExplosion) {
+        this.sound.playExplosion();
+      }
+      if (pResult.fenceHit) {
+        this.sound.playChopWood();
+      }
+      if (pResult.fenceDestroyed) {
+        this.hud.showBanner('🏴‍☠️ Pirates broke down a Wooden Fence!', 2200);
+      }
+      if (pResult.banners?.length > 0) {
+        this.hud.showBanner(pResult.banners[pResult.banners.length - 1], 3400);
+      }
+
+      if (pResult.rewards) {
+        const rw = pResult.rewards;
+        if (rw.coins > 0) {
+          this.coins += rw.coins;
+          this.hud.setCoins(this.coins);
+        }
+        for (const [id, count] of Object.entries(rw.items || {})) {
+          if (count > 0) {
+            this.inventory.addItem(id, count);
+          }
+        }
+        if (rw.blueprint) {
+          this.hud.showBanner(`✨ Rare Blueprint Unlocked: ${rw.blueprint}!`, 3800);
+        }
+        this.sound.playPickup(true);
+        this.hud.renderInventory(this.inventory);
+        this.hud.setResources(this.inventory);
+      }
+
+      if (pResult.playerDamage > 0 && this.player.takeDamage(pResult.playerDamage)) {
+        if (this.drivingMode) {
+          const activeVeh =
+            this.drivingMode === 'tractor'
+              ? this.tractor
+              : this.drivingMode === 'tank'
+                ? this.tank
+                : this.vehicle;
+          activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
+        }
+        this.sound.playPlayerHurt();
+        if (this.player.dead) {
+          this.drivingMode = null;
+          this.tractor.toolActive = false;
+          this.sound.updateEngineSound(false);
+          this.input.exitPointerLock();
+          this.hud.setCrosshair({ visible: false });
+          this._syncVitals();
+          this.hud.setDead(true, 'You fell defending the island against Pirates.');
+          return;
+        }
+        this.hud.showBanner(`-${pResult.playerDamage} HP (🏴‍☠️ Pirate Attack!)`, 1300);
+      }
+
+      this.hud.setPirateRaidStatus(this.pirates.getStatus());
+      this.hud.updatePirateRadar({
+        pos: this.player.mesh.position,
+        yaw: this.moveYaw,
+        world: this.world,
+        markers: this.pirates.getRadarMarkers(),
+      });
+    }
+
     // Farm crop growth & harvest
     const farmResult = this.farm.update(
       dt,
@@ -2201,6 +2332,8 @@ export class Game {
       this.hud.setInteractPrompt(
         `🏛️ Press G to Open Farm Grain Silo (${this.storage.getTotalStored()}/${this.storage.capacity} stored · Wheat 🪙 ${this.market.getPrice('crop')})`
       );
+    } else if (this.world.isNearAlarmBell(this.player.mesh.position)) {
+      this.hud.setInteractPrompt('🔔 Press G to Ring Village Alarm Bell & Scout Ocean');
     } else if (this.world.isNearStore(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🏪 Press G to Open Supply Store');
     } else if (this.tractor?.isNear(this.player.mesh.position)) {
@@ -2209,8 +2342,35 @@ export class Game {
       this.hud.setInteractPrompt('🛡️ Press V to Command Armored Tank');
     } else if (this.vehicle?.isNear(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🚙 Press V to Drive Off-Road Buggy');
+    } else if (this.world.isInLava(this.player.mesh.position)) {
+      this.hud.setInteractPrompt('🔥 MOLTEN LAVA HAZARD — Step back or burn!');
+      const activeVeh =
+        this.drivingMode === 'tractor'
+          ? this.tractor
+          : this.drivingMode === 'tank'
+            ? this.tank
+            : this.vehicle;
+      const hazard = this.survival.stepEnvironmentHazards(this.player, dt, {
+        inLava: true,
+        activeVehicle: activeVeh,
+        drivingMode: this.drivingMode,
+      });
+      if (hazard.damaged) {
+        this.sound.playPlayerHurt();
+        if (hazard.died) {
+          this.drivingMode = null;
+          this.tractor.toolActive = false;
+          this.sound.updateEngineSound(false);
+          this.input.exitPointerLock();
+          this.hud.setCrosshair({ visible: false });
+          this._syncVitals();
+          this.hud.setDead(true, 'You burned in molten volcanic lava.');
+          return;
+        }
+        this.hud.showBanner('-16 HP (🔥 Molten Lava Burn!)', 1100);
+      }
     } else if (this.world.isInWater(this.player.mesh.position)) {
-      this.player.heal(2.5 * dt, this.player.maxHealth);
+      this.survival.stepEnvironmentHazards(this.player, dt, { inWater: true });
       this.hud.setInteractPrompt('💧 Oasis Water Pool (+2.5 HP/s cooling)');
     } else if (this.player.underwater) {
       this.hud.setInteractPrompt(
@@ -2704,6 +2864,28 @@ export class Game {
         }
       }
     }
+
+    if (this.pirates) {
+      for (const p of this.pirates.pirates) {
+        if (p.dead) continue;
+        const dx = p.mesh.position.x - vehPos.x;
+        const dz = p.mesh.position.z - vehPos.z;
+        if (dx * dx + dz * dz <= 2.3 * 2.3) {
+          const canDamageVeh = this.elapsed - (p._lastVehHitAt ?? -9) >= 0.55;
+          const res = p.takeDamage(dmg, false, vehPos);
+          if (res && canDamageVeh) {
+            p._lastVehHitAt = this.elapsed;
+            veh.damageVehicle?.(selfDamage);
+          }
+          if (res?.killed) {
+            this.sound.playZombieDeath();
+            this._onPirateKilled(p.mesh.position.x, p.mesh.position.z, false);
+          } else if (res) {
+            this.sound.playZombieHit();
+          }
+        }
+      }
+    }
   }
 
   _handleToolAction(toolId) {
@@ -2800,6 +2982,40 @@ export class Game {
         break;
       }
     }
+
+    if (this.pirates) {
+      const nearPirate = this.pirates.findNearestPirate(pos, 2.5);
+      if (nearPirate) {
+        const res = nearPirate.takeDamage(30, false, pos);
+        if (res) {
+          this.hud.flashHitMarker(false);
+          if (res.killed) {
+            this.sound.playZombieDeath();
+            this._onPirateKilled(nearPirate.mesh.position.x, nearPirate.mesh.position.z, false);
+          } else {
+            this.sound.playZombieHit();
+          }
+        }
+      }
+    }
+  }
+
+  _getIslandDevMetrics() {
+    return {
+      coins: this.coins,
+      storedTotal: this.storage?.getTotalStored() || 0,
+      defenseCount: (this.world?.fences?.length || 0) + 1,
+      hasWatchtower: true,
+      hasTank: Boolean(this.tank?.owned),
+      hasRifle: this.inventory.getItemCount('rifle') > 0,
+    };
+  }
+
+  _onPirateKilled(x, z, isHead) {
+    this.hud.setKills((this.zombies?.kills || 0) + (this.pirates?.pirateKills || 0));
+    const cCount = isHead ? 35 : 25;
+    const dCoin = this.world.spawnDrop('coin', cCount, x, z);
+    this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
   }
 
   _onZombieKilled(x, z, isHead) {
@@ -2862,7 +3078,6 @@ export class Game {
   }
 
   _updateCamera(dt, adsActive = false, hasWeapon = false) {
-    const { targetHeight, followSmoothness, minPitch, maxPitch } = GAME_SETTINGS.camera;
     const followTarget =
       this.drivingMode === 'tank'
         ? this.tank.mesh.position
@@ -2871,72 +3086,37 @@ export class Game {
           : this.drivingMode === 'vehicle'
             ? this.vehicle.mesh.position
             : this.player.mesh.position;
-    const viewYaw = this.moveYaw + this.freeYawOffset;
-    const viewPitch = THREE.MathUtils.clamp(
-      this.cameraPitch + this.freePitchOffset,
-      minPitch,
-      maxPitch
-    );
 
-    const baseFov = this.settingsManager?.data?.graphics?.fov || 60;
-    const targetFov = adsActive ? Math.max(32, baseFov - 18) : baseFov;
-    const fovAlpha = this.reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, fovAlpha);
-    if (Math.abs(this.engine.camera.fov - this.currentFov) > 0.05) {
-      this.engine.camera.fov = this.currentFov;
-      this.engine.camera.updateProjectionMatrix();
-    }
-
-    if (this.reducedMotion) {
-      this.cameraPivot.copy(followTarget);
-    } else {
-      const alpha = 1 - Math.exp(-followSmoothness * dt);
-      this.cameraPivot.lerp(followTarget, alpha);
-    }
-
-    const activeDist =
-      this.drivingMode === 'tank'
-        ? Math.max(this.cameraDistance, 10.0)
-        : this.drivingMode === 'tractor' || this.drivingMode === 'vehicle'
-          ? Math.max(this.cameraDistance, 8.2)
-          : adsActive
-            ? Math.min(this.cameraDistance, 3.0)
-            : this.cameraDistance;
-    const shoulderOffset = !this.drivingMode ? (adsActive ? 0.62 : hasWeapon ? 0.48 : 0.32) : 0;
-    const rightX = Math.cos(viewYaw) * shoulderOffset;
-    const rightZ = -Math.sin(viewYaw) * shoulderOffset;
-
-    const focusPoint = new THREE.Vector3(
-      this.cameraPivot.x + rightX,
-      this.cameraPivot.y + (this.drivingMode ? 2.1 : adsActive ? 1.52 : targetHeight),
-      this.cameraPivot.z + rightZ
-    );
-
-    const horizontalDist = Math.cos(viewPitch) * activeDist;
-    const verticalOffset = Math.sin(viewPitch) * activeDist;
-
-    const camOffset = new THREE.Vector3(
-      Math.sin(viewYaw) * horizontalDist,
-      verticalOffset,
-      Math.cos(viewYaw) * horizontalDist
-    );
-
-    const camPos = focusPoint.clone().add(camOffset);
-
-    const terrainFloor = this.world ? this.world.getFloorY(camPos.x, camPos.z) : 0;
-    const minGroundY = terrainFloor + 0.35;
-    if (camPos.y < minGroundY && camOffset.y < -0.001) {
-      const scale = Math.max(0.2, (focusPoint.y - minGroundY) / -camOffset.y);
-      camPos.copy(focusPoint).addScaledVector(camOffset, scale);
-    }
-
-    this.engine.camera.position.copy(camPos);
-    this.engine.camera.lookAt(focusPoint);
-    this.engine.camera.updateMatrixWorld();
-
-    const camUnderwater = camPos.y < GAME_SETTINGS.world.oceanLevel || Boolean(this.player?.underwater);
+    const { camUnderwater } = this.cameraController.updateView(dt, {
+      camera: this.engine.camera,
+      followTarget,
+      drivingMode: this.drivingMode,
+      adsActive,
+      hasWeapon,
+      baseFov: this.settingsManager?.data?.graphics?.fov || 60,
+      reducedMotion: this.reducedMotion,
+      getFloorY: this.world ? (x, z) => this.world.getFloorY(x, z) : null,
+      playerUnderwater: Boolean(this.player?.underwater),
+    });
     this.hud.setUnderwater(camUnderwater);
   }
+
+  get moveYaw() { return this.cameraController.moveYaw; }
+  set moveYaw(v) { this.cameraController.moveYaw = v; }
+  get freeYawOffset() { return this.cameraController.freeYawOffset; }
+  set freeYawOffset(v) { this.cameraController.freeYawOffset = v; }
+  get freePitchOffset() { return this.cameraController.freePitchOffset; }
+  set freePitchOffset(v) { this.cameraController.freePitchOffset = v; }
+  get cameraPitch() { return this.cameraController.cameraPitch; }
+  set cameraPitch(v) { this.cameraController.cameraPitch = v; }
+  get cameraDistance() { return this.cameraController.cameraDistance; }
+  set cameraDistance(v) { this.cameraController.cameraDistance = v; }
+  get cameraPivot() { return this.cameraController.cameraPivot; }
+  set cameraPivot(v) { if (v) this.cameraController.cameraPivot.copy(v); }
+  get currentFov() { return this.cameraController.currentFov; }
+  set currentFov(v) { this.cameraController.currentFov = v; }
+  get tractorCamLookHoldTimer() { return this.cameraController.tractorCamLookHoldTimer; }
+  set tractorCamLookHoldTimer(v) { this.cameraController.tractorCamLookHoldTimer = v; }
 
   _emitWorldAction(action, data = {}) {
     if (this.net?.mode === 'solo') return;

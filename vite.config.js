@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 
 /**
  * Lightweight zero-dependency room relay for Vite dev/LAN testing (same Wi-Fi devices).
@@ -121,7 +122,12 @@ function wildlandMpRelayPlugin() {
 export default defineConfig({
   base: './',
   cacheDir: path.join(os.tmpdir(), 'wildland-vite-cache'),
-  plugins: [wildlandMpRelayPlugin()],
+  plugins: [
+    react({
+      exclude: [/[\\/]node_modules[\\/]/, /[\\/]wildland-vite-cache[\\/]/],
+    }),
+    wildlandMpRelayPlugin(),
+  ],
   server: {
     host: true,
     port: 5173,

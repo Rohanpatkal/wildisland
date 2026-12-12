@@ -79,11 +79,85 @@ function getFlatPadFactor(x, z, poolSpot) {
   return Math.max(storeFlat, barnFlat, spawnFlat, poolFlat);
 }
 
+export const VOLCANO_BRIDGE = {
+  ax: 23.0,
+  az: -5.2,
+  bx: 38.5,
+  bz: -9.0,
+  halfWidth: 3.3,
+};
+
+export const VOLCANO_ISLAND = {
+  x: 52.0,
+  z: -10.5,
+  peakX: 55.0,
+  peakZ: -11.5,
+  peakRadius: 8.6,
+  quarryRadius: 19.5,
+};
+
+export function getVolcanoIslandRadius(angle) {
+  return (
+    VOLCANO_ISLAND.quarryRadius +
+    Math.sin(angle * 4 + 0.6) * 1.15 +
+    Math.cos(angle * 7 - 0.8) * 0.58 +
+    Math.sin(angle * 3 + 2.1) * 0.75
+  );
+}
+
+export function getVolcanoLandHeight(x, z) {
+  // 1. Sandy causeway connecting East shore of main island to Volcano Island
+  const dBridge = distToSegment(
+    x,
+    z,
+    VOLCANO_BRIDGE.ax,
+    VOLCANO_BRIDGE.az,
+    VOLCANO_BRIDGE.bx,
+    VOLCANO_BRIDGE.bz
+  );
+  const bridgeMaxSpan = VOLCANO_BRIDGE.halfWidth + 3.4;
+  let bridgeY = -2.0;
+  if (dBridge <= bridgeMaxSpan) {
+    if (dBridge <= VOLCANO_BRIDGE.halfWidth) {
+      const crown = Math.cos((dBridge / VOLCANO_BRIDGE.halfWidth) * (Math.PI * 0.5));
+      bridgeY = 0.22 + 0.20 * crown;
+    } else {
+      const t = smoothstep(VOLCANO_BRIDGE.halfWidth, bridgeMaxSpan, dBridge);
+      bridgeY = THREE.MathUtils.lerp(0.22, -1.25, t);
+    }
+  }
+
+  // 2. Volcano Quarry shelf + foothills rising around volcano cone
+  const vx = x - VOLCANO_ISLAND.x;
+  const vz = z - VOLCANO_ISLAND.z;
+  const distV = Math.hypot(vx, vz);
+  const angV = Math.atan2(vz, vx);
+  const rimR = getVolcanoIslandRadius(angV);
+  const outerR = rimR + 4.2;
+
+  let islandY = -2.0;
+  if (distV <= outerR) {
+    const peakDist = Math.hypot(x - VOLCANO_ISLAND.peakX, z - VOLCANO_ISLAND.peakZ);
+    const foothill = peakDist < 12.0 ? Math.pow(1 - peakDist / 12.0, 1.35) * 2.45 : 0;
+    const micro = Math.sin(x * 0.34) * Math.cos(z * 0.31) * 0.11;
+    const interiorY = 0.36 + micro + foothill;
+    if (distV <= rimR - 1.6) {
+      islandY = interiorY;
+    } else {
+      const t = smoothstep(rimR - 1.6, outerR, distV);
+      islandY = THREE.MathUtils.lerp(interiorY, -1.25, t);
+    }
+  }
+
+  return Math.max(bridgeY, islandY);
+}
+
 /**
  * Natural height (y) at any world (x, z) including rolling meadow, sandy beach slope,
- * deep ocean seabed, and the freshwater pool basin.
+ * deep ocean seabed, freshwater pool basin, and the connected Volcano Island.
  */
 export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot, expansions = []) {
+  const volcanoY = getVolcanoLandHeight(x, z);
   const nx = (x - poolSpot.x) / poolSpot.radiusX;
   const nz = (z - poolSpot.z) / poolSpot.radiusZ;
   const rPool = Math.hypot(nx, nz);
@@ -109,19 +183,20 @@ export function getTerrainHeight(x, z, baseRadius, beachWidth, poolSpot, expansi
   // Smooth natural sandy beach slope into shallow water, then deeper ocean floor
   const sandStart = coastR - 2.2;
   const sandEnd = coastR + beachWidth;
+  let mainY;
   if (dist <= sandStart) {
-    return interiorY;
-  }
-
-  if (dist <= sandEnd) {
+    mainY = interiorY;
+  } else if (dist <= sandEnd) {
     const t = smoothstep(sandStart, sandEnd, dist);
     const beachCrest = 0.08 * (1 - flatFactor);
-    return THREE.MathUtils.lerp(interiorY + beachCrest * (1 - t), -1.15, t);
+    mainY = THREE.MathUtils.lerp(interiorY + beachCrest * (1 - t), -1.15, t);
+  } else {
+    // Deep ocean shelf sloping from -1.15m down to -6.5m deep
+    const deepT = smoothstep(sandEnd, coastR + 36, dist);
+    mainY = THREE.MathUtils.lerp(-1.15, -6.5, deepT);
   }
 
-  // Deep ocean shelf sloping from -1.15m down to -6.5m deep
-  const deepT = smoothstep(sandEnd, coastR + 36, dist);
-  return THREE.MathUtils.lerp(-1.15, -6.5, deepT);
+  return Math.max(mainY, volcanoY);
 }
 
 /**
@@ -385,4 +460,116 @@ export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLev
   foamMesh.position.y = oceanLevel + 0.03;
 
   return { seabedMesh, oceanMesh, oceanBaseY: new Float32Array(baseY), foamMesh };
+}
+
+/**
+ * Builds the connected sandy causeway + Volcano Island apron mesh (beach -> mossy grass -> volcanic basalt floor).
+ */
+export function createVolcanoTerrainMesh() {
+  const minX = 20;
+  const maxX = 78;
+  const minZ = -35;
+  const maxZ = 15;
+  const nx = 68;
+  const nz = 58;
+  const stride = nx + 1;
+
+  const positions = [];
+  const colors = [];
+  const heights = [];
+
+  const sandColor = new THREE.Color(0xf2d36b);
+  const wetSandColor = new THREE.Color(0xceab5f);
+  const grassColor = new THREE.Color(0x5eb338);
+  const mossColor = new THREE.Color(0x3f8829);
+  const basaltColor = new THREE.Color(0x524c58);
+  const scorchedColor = new THREE.Color(0x6e3a2c);
+  const darkAshColor = new THREE.Color(0x312e36);
+  const color = new THREE.Color();
+
+  for (let iz = 0; iz <= nz; iz += 1) {
+    const z = THREE.MathUtils.lerp(minZ, maxZ, iz / nz);
+    for (let ix = 0; ix <= nx; ix += 1) {
+      const x = THREE.MathUtils.lerp(minX, maxX, ix / nx);
+      const y = getVolcanoLandHeight(x, z);
+      heights.push(y);
+      positions.push(x, y, z);
+
+      const dBridge = distToSegment(
+        x,
+        z,
+        VOLCANO_BRIDGE.ax,
+        VOLCANO_BRIDGE.az,
+        VOLCANO_BRIDGE.bx,
+        VOLCANO_BRIDGE.bz
+      );
+      const peakDist = Math.hypot(x - VOLCANO_ISLAND.peakX, z - VOLCANO_ISLAND.peakZ);
+      const westDist = Math.hypot(x - 40.5, z - (-9.5));
+
+      if (y < 0.04) {
+        const wetT = smoothstep(-1.1, 0.04, y);
+        color.copy(wetSandColor).lerp(sandColor, wetT);
+      } else if (dBridge <= VOLCANO_BRIDGE.halfWidth + 1.6 || westDist < 5.6) {
+        const grassBlend = smoothstep(37.0, 44.5, x) * 0.85;
+        color.copy(sandColor).lerp(grassColor, grassBlend);
+      } else if (peakDist < 12.2) {
+        const lavaDarkT = smoothstep(12.2, 7.6, peakDist);
+        const heatMix = Math.max(0, Math.cos(x * 0.45 - z * 0.4)) * 0.45;
+        color.copy(basaltColor).lerp(scorchedColor, heatMix).lerp(darkAshColor, lavaDarkT);
+      } else {
+        const shoreSandT = smoothstep(0.05, 0.30, y);
+        const mossWave = Math.max(0, Math.sin(x * 0.38 + z * 0.34)) * 0.62;
+        color.copy(sandColor).lerp(basaltColor, shoreSandT);
+        color.lerp(grassColor.clone().lerp(mossColor, 0.35), mossWave);
+      }
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+
+  const vertMap = new Int32Array(heights.length).fill(-1);
+  const usedPos = [];
+  const usedCol = [];
+  const remap = (idx) => {
+    if (vertMap[idx] === -1) {
+      vertMap[idx] = usedPos.length / 3;
+      usedPos.push(positions[idx * 3], positions[idx * 3 + 1], positions[idx * 3 + 2]);
+      usedCol.push(colors[idx * 3], colors[idx * 3 + 1], colors[idx * 3 + 2]);
+    }
+    return vertMap[idx];
+  };
+
+  const indices = [];
+  for (let iz = 0; iz < nz; iz += 1) {
+    for (let ix = 0; ix < nx; ix += 1) {
+      const a = iz * stride + ix;
+      const b = a + 1;
+      const c = (iz + 1) * stride + ix;
+      const d = c + 1;
+      // Cull submerged flat-abyss cells outside bridge + island footprint
+      if (heights[a] <= -1.3 && heights[b] <= -1.3 && heights[c] <= -1.3 && heights[d] <= -1.3) {
+        continue;
+      }
+      const ra = remap(a);
+      const rb = remap(b);
+      const rc = remap(c);
+      const rd = remap(d);
+      indices.push(ra, rc, rb, rb, rc, rd);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(usedPos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(usedCol, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.03,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
 }

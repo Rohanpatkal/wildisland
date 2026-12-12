@@ -26,6 +26,44 @@ export class SaveSystem {
     } else {
       this.storage = null;
     }
+    this._providers = new Map();
+  }
+
+  /**
+   * Registers an independent subsystem save serializer `{ exportState(), importState(state) }`.
+   * Allows migrating subsystems cleanly without reading private `Game` fields.
+   * @param {string} id
+   * @param {{ exportState: Function, importState?: Function }} provider
+   */
+  registerProvider(id, provider) {
+    if (id && provider && typeof provider.exportState === 'function') {
+      this._providers.set(id, provider);
+    }
+  }
+
+  unregisterProvider(id) {
+    this._providers.delete(id);
+  }
+
+  exportRegisteredState() {
+    const subsystems = {};
+    this._providers.forEach((provider, id) => {
+      try {
+        subsystems[id] = provider.exportState();
+      } catch (err) {
+        console.warn(`SaveSystem provider "${id}" export failed:`, err);
+      }
+    });
+    return subsystems;
+  }
+
+  importRegisteredState(subsystems = {}) {
+    if (!subsystems || typeof subsystems !== 'object') return;
+    this._providers.forEach((provider, id) => {
+      if (subsystems[id] !== undefined && typeof provider.importState === 'function') {
+        provider.importState(subsystems[id]);
+      }
+    });
   }
 
   _getStorageKey(slotId) {
@@ -240,6 +278,7 @@ export class SaveSystem {
       farm: game.farm?.exportPlots ? game.farm.exportPlots() : [],
       world: game.world?.exportState ? game.world.exportState() : { expansions: [] },
       zombies: game.zombies?.exportState ? game.zombies.exportState() : { kills: 0 },
+      subsystems: this.exportRegisteredState(),
     };
   }
 
@@ -498,6 +537,13 @@ export class SaveSystem {
       target.zombies.importState(data.zombies);
     }
 
+    // 9. Registered modular subsystem providers
+    if (data.subsystems) {
+      this.importRegisteredState(data.subsystems);
+    }
+
     return { ok: true, data };
   }
 }
+
+export { SaveSystem as SaveManager };

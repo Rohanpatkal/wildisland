@@ -1,10 +1,14 @@
+import { defaultConfigManager } from './ConfigManager.js';
+
 export const SETTINGS_STORAGE_KEY = 'wildland_user_settings_v1';
 
+const configuredPresets = defaultConfigManager.get('graphics', 'presets', {});
+
 export const GRAPHICS_PRESETS = {
-  low: { quality: 'low', resolutionScale: 0.75, shadows: false, fov: 60 },
-  medium: { quality: 'medium', resolutionScale: 0.88, shadows: true, fov: 60 },
-  high: { quality: 'high', resolutionScale: 1.0, shadows: true, fov: 62 },
-  ultra: { quality: 'ultra', resolutionScale: 1.0, shadows: true, fov: 65 },
+  low: configuredPresets.low || { quality: 'low', resolutionScale: 0.75, shadows: false, fov: 60 },
+  medium: configuredPresets.medium || { quality: 'medium', resolutionScale: 0.88, shadows: true, fov: 60 },
+  high: configuredPresets.high || { quality: 'high', resolutionScale: 1.0, shadows: true, fov: 62 },
+  ultra: configuredPresets.ultra || { quality: 'ultra', resolutionScale: 1.0, shadows: true, fov: 65 },
 };
 
 export const SENSITIVITY_PRESETS = {

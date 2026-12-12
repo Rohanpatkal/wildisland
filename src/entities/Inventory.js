@@ -1,175 +1,18 @@
-import { GAME_SETTINGS } from '../config/settings.js';
+import { defaultConfigManager } from '../core/ConfigManager.js';
+import { defaultDataRegistry } from '../core/DataRegistry.js';
 
-export const ITEMS = {
-  rifle: {
-    id: 'rifle',
-    name: 'M416 Rifle',
-    icon: '🔫',
-    maxStack: 1,
-    weaponId: 'rifle',
-    description: '5.56mm Assault Rifle (LMB Fire · RMB Aim · B Mode · R Reload)',
-  },
-  pistol: {
-    id: 'pistol',
-    name: 'P92 Pistol',
-    icon: '🔫',
-    maxStack: 1,
-    weaponId: 'pistol',
-    description: '9mm Sidearm (LMB Fire · RMB Aim · R Reload)',
-  },
-  axe: {
-    id: 'axe',
-    name: 'Woodcutter Axe',
-    icon: '🪓',
-    maxStack: 1,
-    toolId: 'axe',
-    description: 'Chop trees to collect Wood (Left Click / J)',
-  },
-  pickaxe: {
-    id: 'pickaxe',
-    name: 'Mining Pickaxe',
-    icon: '⛏️',
-    maxStack: 1,
-    toolId: 'pickaxe',
-    description: 'Mine boulders to collect Stone & Gold (Left Click / J)',
-  },
-  ammo556: {
-    id: 'ammo556',
-    name: '5.56mm Ammo',
-    icon: '🟨',
-    maxStack: 180,
-    description: 'Rifle ammunition',
-  },
-  ammo9: {
-    id: 'ammo9',
-    name: '9mm Ammo',
-    icon: '🟧',
-    maxStack: 120,
-    description: 'Pistol ammunition',
-  },
-  wood: {
-    id: 'wood',
-    name: 'Wood Log',
-    icon: '🪵',
-    maxStack: 64,
-    description: 'Harvested timber (sell for 🪙 5 or fuel Sand Collector)',
-  },
-  stone: {
-    id: 'stone',
-    name: 'Stone',
-    icon: '🪨',
-    maxStack: 64,
-    description: 'Mined stone (sell at Store for 🪙 7)',
-  },
-  gold: {
-    id: 'gold',
-    name: 'Gold Ore',
-    icon: '✨',
-    maxStack: 64,
-    description: 'Precious gold ore (sell at Store for 🪙 18)',
-  },
-  crop: {
-    id: 'crop',
-    name: 'Wheat Harvest',
-    icon: '🌾',
-    maxStack: 64,
-    heal: 8,
-    healCap: 100,
-    description: 'Fresh farm crop (sell for 🪙 22 or eat for +8 HP)',
-  },
-  wheatseed: {
-    id: 'wheatseed',
-    name: 'Wheat Seed Bag',
-    icon: '🌰',
-    maxStack: 20,
-    description: 'Refills Tractor Seed Drill hopper (press R inside Tractor)',
-  },
-  sapling: {
-    id: 'sapling',
-    name: 'Pine Sapling',
-    icon: '🌲',
-    maxStack: 32,
-    placeable: 'sapling',
-    description: 'Plant on grass to grow a harvestable Pine Tree (LMB Plant)',
-  },
-  decostone: {
-    id: 'decostone',
-    name: 'Decorative Stone',
-    icon: '🪨',
-    maxStack: 64,
-    placeable: 'decostone',
-    description: 'Place decorative boulders anywhere on the island (LMB Place · RMB Reclaim)',
-  },
-  fence: {
-    id: 'fence',
-    name: 'Wooden Fence',
-    icon: '🪵',
-    maxStack: 32,
-    placeable: 'fence',
-    description: 'Defensive fence wall that blocks Zombies (LMB Place · RMB Reclaim)',
-  },
-  sandcollector: {
-    id: 'sandcollector',
-    name: 'Sand Collector',
-    icon: '🏗️',
-    maxStack: 5,
-    placeable: 'sandcollector',
-    description: 'Place near the ocean coast to dredge sand & expand your island (LMB Place)',
-  },
-  bandage: {
-    id: 'bandage',
-    name: 'Bandage',
-    icon: '🩹',
-    maxStack: 10,
-    heal: 10,
-    healCap: 75,
-    description: 'Heals +10 HP (up to 75%)',
-  },
-  firstaid: {
-    id: 'firstaid',
-    name: 'First Aid Kit',
-    icon: '🧰',
-    maxStack: 5,
-    heal: 75,
-    healCap: 75,
-    description: 'Restores HP up to 75%',
-  },
-  medkit: {
-    id: 'medkit',
-    name: 'Med Kit',
-    icon: '🏥',
-    maxStack: 2,
-    heal: 100,
-    healCap: 100,
-    description: 'Restores HP to 100%',
-  },
-  energydrink: {
-    id: 'energydrink',
-    name: 'Energy Drink',
-    icon: '🥤',
-    maxStack: 8,
-    energy: 40,
-    description: '+40 Boost Energy (regen + speed)',
-  },
-  painkiller: {
-    id: 'painkiller',
-    name: 'Painkiller',
-    icon: '💊',
-    maxStack: 5,
-    energy: 60,
-    description: '+60 Boost Energy (regen + speed)',
-  },
-};
+export const ITEMS = defaultDataRegistry.getAll('items');
 
 /**
  * Minecraft-style 36-slot inventory (9 hotbar slots + 27 backpack slots).
  * Player starts with an empty inventory and 150 coins.
  */
 export class Inventory {
-  constructor() {
-    const { hotbarSize, backpackSize } = GAME_SETTINGS.inventory;
-    this.hotbarSize = hotbarSize;
-    this.totalSize = hotbarSize + backpackSize;
+  constructor(configManager = defaultConfigManager) {
+    const invCfg = configManager.get('game', 'inventory', { hotbarSize: 9, backpackSize: 27 });
+    this.hotbarSize = Number(invCfg.hotbarSize ?? 9);
+    const backpackSize = Number(invCfg.backpackSize ?? 27);
+    this.totalSize = this.hotbarSize + backpackSize;
     this.slots = new Array(this.totalSize).fill(null);
     this.selectedSlot = 0;
     this.reset();

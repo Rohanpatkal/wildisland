@@ -1,0 +1,23 @@
+{
+  "tree": {
+    "maxHealth": 60,
+    "dropId": "wood",
+    "dropCount": 3,
+    "respawnTime": null,
+    "tool": "axe"
+  },
+  "stone": {
+    "maxHealth": 75,
+    "dropId": "stone",
+    "dropCount": 3,
+    "respawnTime": null,
+    "tool": "pickaxe"
+  },
+  "gold": {
+    "maxHealth": 90,
+    "dropId": "gold",
+    "dropCount": 2,
+    "respawnTime": null,
+    "tool": "pickaxe"
+  }
+}

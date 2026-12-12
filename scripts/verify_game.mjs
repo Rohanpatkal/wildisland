@@ -20,10 +20,28 @@ import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../src/entities/Shop
 import { Tank } from '../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../src/entities/Tractor.js';
 import { Vehicle } from '../src/entities/Vehicle.js';
-import { Zombie, ZombieManager } from '../src/entities/Zombie.js';
+import { Zombie } from '../src/entities/Zombie.js';
+import { ZombieManager } from '../src/systems/combat/ZombieWaveManager.js';
 import { FarmSystem } from '../src/world/FarmSystem.js';
-import { createIslandTerrainMesh, createOceanVisuals, getCoastRadius, getFarmRoadWeight } from '../src/world/IslandTerrain.js';
-import { BARN_SPOT, FUEL_SPOT, REPAIR_SPOT, UNIFIED_PARKING, World } from '../src/world/World.js';
+import { PirateRaidManager } from '../src/world/PirateRaidManager.js';
+import { computeIslandDevelopmentScore, PIRATE_FACTIONS, RAID_STATES, selectFactionForProgression } from '../src/config/pirateFactions.js';
+import {
+  createIslandTerrainMesh,
+  createOceanVisuals,
+  createVolcanoTerrainMesh,
+  getCoastRadius,
+  getFarmRoadWeight,
+} from '../src/world/IslandTerrain.js';
+import {
+  ALARM_BELL_SPOT,
+  BARN_SPOT,
+  DOCK_SPOT,
+  FUEL_SPOT,
+  REPAIR_SPOT,
+  UNIFIED_PARKING,
+  WATCHTOWER_SPOT,
+  World,
+} from '../src/world/World.js';
 
 // 1. Clean start: empty inventory & expected catalog
 const inv = new Inventory();
@@ -308,6 +326,9 @@ const expectedGlbs = [
   'axe.glb', 'pickaxe.glb', 'store_house.glb', 'vehicle.glb', 'tank.glb', 'water_pool.glb',
   'zombie.glb', 'tractor.glb', 'tractor_plow.glb', 'tractor_seeder.glb', 'tractor_pump.glb',
   'tractor_trailer.glb', 'storage_silo.glb', 'sand_collector.glb', 'wooden_fence.glb',
+  'volcano_island.glb', 'pirate_boat_small.glb', 'pirate_ship_medium.glb',
+  'pirate_warship_large.glb', 'pirate.glb', 'cutlass.glb', 'wooden_dock.glb',
+  'watchtower.glb', 'treasure_chest.glb', 'alarm_bell.glb',
 ];
 for (const file of expectedGlbs) {
   const full = path.join('public', 'assets', 'models', file);
@@ -772,8 +793,122 @@ try {
   else globalThis.document = prevDoc;
 }
 
-console.log('ALL 13 TASK VERIFICATIONS PASSED:', {
+// 14. Volcano Island causeway, ocean-merging flowing lava, hazard burn & varied infinite quarry stones
+const volcanoMesh = createVolcanoTerrainMesh();
+const vNormals = volcanoMesh.geometry.attributes.normal;
+for (let i = 0; i < vNormals.count; i += 1) {
+  assert.ok(vNormals.getY(i) > 0, 'Volcano causeway & quarry normals must point upward (+Y)');
+}
+const volcanoWorld = new World(new THREE.Scene(), null);
+assert.ok(volcanoWorld.getFloorY(30, -6.9) > 0.15, 'Sandy causeway should sit safely above ocean level');
+assert.ok(volcanoWorld.getFloorY(42.2, -16.8) > 0.2, 'Volcano quarry shore should be walkable');
+assert.ok(volcanoWorld.getWalkBoundaryAt(42.2, -16.8, 0) >= 45, 'Vehicle/walk boundary must allow crossing causeway onto Volcano Island');
+assert.equal(volcanoWorld.volcanoLavaGlobs.length, 21, 'Volcano should stream flowing lava crests across 3 channels');
+assert.equal(volcanoWorld.volcanoOceanPuffs.length, 15, 'Volcano should emit ocean-merge steam puffs at sea mouths');
+assert.ok(volcanoWorld.volcanoLavaZones.length >= 3, 'Volcano should expose shoreline molten lava hazard zones');
+
+const lavaZone = volcanoWorld.volcanoLavaZones[1];
+assert.equal(volcanoWorld.isInLava(new THREE.Vector3(lavaZone.x, 0.2, lavaZone.z)), true, 'Player entering lava delta should trigger lava hazard');
+assert.equal(volcanoWorld.isInLava(new THREE.Vector3(42.2, 0.4, -16.8)), false, 'Safe quarry apron stones must stay clear of lava hazard');
+
+const burnPlayer = new Player(new THREE.Scene());
+const hpBeforeLava = burnPlayer.health;
+assert.equal(burnPlayer.takeDamage(16), true, 'Lava contact should damage player');
+assert.equal(burnPlayer.health, hpBeforeLava - 16);
+
+const firstGlobU = volcanoWorld.volcanoLavaGlobs[0].u;
+volcanoWorld.update(0.4, 1.0, new THREE.Vector3(0, 0, 0), false);
+assert.notEqual(volcanoWorld.volcanoLavaGlobs[0].u, firstGlobU, 'Lava crests should flow continuously along volcano channels');
+
+const quarryRocks = volcanoWorld.resourceNodes.filter((n) => n.quarry && n.type === 'stone');
+assert.equal(quarryRocks.length, 12, 'Volcano quarry should populate 12 varied harvestable big/medium/small stones');
+assert.ok(quarryRocks.some((r) => r.health >= 50), 'Quarry should include heavy Big Hero boulders');
+assert.ok(quarryRocks.some((r) => r.health <= 20), 'Quarry should include Small quarry stones');
+const starterTree = volcanoWorld.resourceNodes[0];
+starterTree.hit(999);
+quarryRocks[0].hit(999);
+assert.equal(quarryRocks[0].depleted, true, 'Quarry stone should deplete when mined');
+volcanoWorld.update(5.0, 2.0, new THREE.Vector3(0, 0, 0), false);
+assert.equal(quarryRocks[0].depleted, true, 'Quarry stone should wait full respawn cooldown');
+volcanoWorld.update(5.0, 7.0, new THREE.Vector3(0, 0, 0), false);
+assert.equal(quarryRocks[0].depleted, false, 'Quarry stone must respawn infinitely after cooldown');
+assert.equal(quarryRocks[0].health, quarryRocks[0].maxHealth);
+assert.equal(starterTree.depleted, true, 'Main-island starter trees must stay depleted');
+
+// 15. Pirate Raid & Island Defence (factions, ship approach, landing, looting, combat, rewards & defenses)
+assert.equal(RAID_STATES.length, 11, 'Pirate raid state sequence should define all 11 lifecycle states');
+assert.equal(Object.keys(PIRATE_FACTIONS).length, 4, 'Should define 4 escalating pirate factions');
+const earlyScore = computeIslandDevelopmentScore({ coins: 100 });
+assert.equal(selectFactionForProgression(earlyScore, 'coastal_raiders').id, 'coastal_raiders');
+const richScore = computeIslandDevelopmentScore({
+  coins: 1600,
+  storedTotal: 150,
+  defenseCount: 8,
+  raidsCleared: 4,
+  hasWatchtower: true,
+  hasTank: true,
+  hasRifle: true,
+});
+assert.ok(richScore >= PIRATE_FACTIONS.legendary.minPower, 'Developed island score should unlock Legendary tier');
+
+assert.ok(
+  volcanoWorld.getFloorY(WATCHTOWER_SPOT.x, WATCHTOWER_SPOT.z) >= 3.0,
+  'Watchtower deck must support climbing player above 3m'
+);
+assert.ok(
+  volcanoWorld.getFloorY(DOCK_SPOT.x, DOCK_SPOT.z + 3.0) >= 0.6,
+  'Coastal Wooden Dock must let player walk out over shallow ocean water'
+);
+assert.equal(
+  volcanoWorld.isNearAlarmBell(new THREE.Vector3(ALARM_BELL_SPOT.x, 0, ALARM_BELL_SPOT.z)),
+  true
+);
+
+const raidScene = new THREE.Scene();
+const raidMgr = new PirateRaidManager(raidScene, null);
+const raidStorage = new FarmStorage(100);
+raidStorage.stored.crop = 10;
+
+const startInfo = raidMgr.triggerRaid({ factionId: 'coastal_raiders', world: volcanoWorld });
+assert.equal(startInfo.started, true);
+assert.equal(raidMgr.state, 'Detection');
+
+// Fast-forward Detection -> Warning -> Approaching -> Landing -> Invasion
+raidMgr.phaseTimer = 0.05;
+raidMgr.update(0.1, 1.0, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
+assert.equal(raidMgr.state, 'Warning');
+
+raidMgr.phaseTimer = 0.05;
+raidMgr.update(0.1, 2.0, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
+assert.equal(raidMgr.state, 'Approaching');
+
+// Step ship smoothly to anchor & deploy landing party
+for (let t = 0; t < 260 && raidMgr.state === 'Approaching'; t += 1) {
+  raidMgr.update(0.2, 3.0 + t * 0.2, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
+}
+assert.ok(raidMgr.state === 'Landing' || raidMgr.state === 'Invasion', `Expected Landing/Invasion, got ${raidMgr.state}`);
+for (let t = 0; t < 40 && raidMgr.state === 'Landing'; t += 1) {
+  raidMgr.update(0.2, 60 + t * 0.2, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
+}
+assert.ok(
+  ['Invasion', 'Looting', 'Combat'].includes(raidMgr.state),
+  `Expected active raid state, got ${raidMgr.state}`
+);
+assert.ok(raidMgr.pirates.length >= 3, 'Landing crew should spawn onto beach');
+
+// Defeat all landed pirates -> verify Defeat rewards & recovery
+for (const p of raidMgr.pirates) {
+  p.takeDamage(999, true);
+}
+const defeatRes = raidMgr.update(0.1, 90, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
+assert.equal(raidMgr.state, 'Defeat');
+assert.ok(defeatRes.rewards && defeatRes.rewards.coins >= 50, 'Defeating raid must award fair Pirate loot & coins');
+
+console.log('ALL 15 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,
+  quarryRocks: quarryRocks.length,
+  pirateFactions: Object.keys(PIRATE_FACTIONS).length,
+  raidRewardCoins: defeatRes.rewards.coins,
   islandExpandedDelta: +(rAfter - rBefore).toFixed(2),
   farmStatsAfterHarvest: farm.getStats(),
   marketBoomCropPrice: market.getPrice('crop'),

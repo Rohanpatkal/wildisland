@@ -1,13 +1,9 @@
 import * as THREE from 'three';
 import { CharacterWeaponPose } from '../entities/CharacterWeaponPose.js';
+import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
+import { shortestAngleDiff } from '../lib/MathUtils.js';
 
 const LOOP_ONCE_STATES = new Set(['Jump', 'Celebrate']);
-
-function shortestAngleDiff(from, to) {
-  let diff = (to - from + Math.PI) % (Math.PI * 2);
-  if (diff < 0) diff += Math.PI * 2;
-  return diff - Math.PI;
-}
 
 /**
  * Renders and smoothly interpolates another connected survivor/opponent in 3D:
@@ -125,38 +121,19 @@ export class RemotePlayer {
   }
 
   _setupAnimations(animations) {
-    if (!animations || animations.length === 0) return;
-    this.mixer = new THREE.AnimationMixer(this.mesh);
-    for (const clip of animations) {
-      const action = this.mixer.clipAction(clip);
-      if (LOOP_ONCE_STATES.has(clip.name)) {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      } else {
-        action.setLoop(THREE.LoopRepeat, Infinity);
-      }
-      this.actions[clip.name] = action;
-    }
+    this.animRig = bindAnimationClips(this.mesh, animations, LOOP_ONCE_STATES);
+    this.mixer = this.animRig.mixer;
+    this.actions = this.animRig.actions;
+    this.currentState = this.animRig.currentState;
     if (this.actions.Idle) {
       this._playState('Idle', 0);
     }
   }
 
   _playState(name, fadeDuration = 0.14) {
-    const nextAction = this.actions[name];
-    if (!nextAction) return;
-    const prevAction = this.currentState ? this.actions[this.currentState] : null;
-    if (prevAction === nextAction) return;
-
-    nextAction.reset();
-    if (prevAction && prevAction !== nextAction && fadeDuration > 0) {
-      nextAction.play();
-      prevAction.crossFadeTo(nextAction, fadeDuration, false);
-    } else {
-      if (prevAction && prevAction !== nextAction) prevAction.stop();
-      nextAction.fadeIn(fadeDuration).play();
+    if (playClipState(this.animRig, name, fadeDuration)) {
+      this.currentState = this.animRig.currentState;
     }
-    this.currentState = name;
   }
 
   _redrawLabel(force = false) {
