@@ -1,4 +1,26 @@
 /**
+ * Maps physical screen touch offsets/deltas into game-space coordinates when CSS
+ * portrait-to-landscape rotation (`transform: rotate(90deg)`) is active.
+ * @param {number} dxScreen
+ * @param {number} dyScreen
+ * @param {boolean} isCssRotated
+ * @returns {{ dx: number, dy: number }}
+ */
+export function mapTouchToGameAxes(dxScreen, dyScreen, isCssRotated) {
+  if (!isCssRotated) return { dx: dxScreen, dy: dyScreen };
+  return { dx: dyScreen, dy: -dxScreen };
+}
+
+function isCssLandscapeRotated() {
+  return (
+    typeof document !== 'undefined' &&
+    typeof window !== 'undefined' &&
+    document.body.classList.contains('force-landscape') &&
+    window.innerHeight > window.innerWidth
+  );
+}
+
+/**
  * Modular Touch Controls UI controller for Mobile Combat, Vehicle Driving, and Tractor Farming.
  * Isolates joystick/pedal/action bindings and contextual visibility from HUD.js.
  */
@@ -22,15 +44,36 @@ export class TouchControlsUI {
     this.bound = true;
 
     const r = this.refs;
+    this._input = input;
     let joyTouchId = null;
+    let joyMouseDown = false;
+    let steerTouchId = null;
+    let steerMouseDown = false;
     const maxRadius = this.uiConfig?.joystickMaxRadiusPx ?? 44;
+    const steerRadius = this.uiConfig?.steerJoystickMaxRadiusPx ?? 40;
 
     const resetJoy = () => {
       joyTouchId = null;
+      joyMouseDown = false;
       input.setTouchMove(0, 0);
       if (r.joyKnobEl) {
         r.joyKnobEl.style.transform = 'translate(0px, 0px)';
       }
+    };
+
+    const resetSteer = () => {
+      steerTouchId = null;
+      steerMouseDown = false;
+      input.setTouchMove(0, 0);
+      if (r.vehSteerKnobEl) {
+        r.vehSteerKnobEl.style.transform = 'translate(0px, 0px)';
+      }
+    };
+    const activeResetFns = [];
+    this._resetJoysticks = () => {
+      resetJoy();
+      resetSteer();
+      for (const fn of activeResetFns) fn();
     };
 
     const updateJoyPoint = (clientX, clientY) => {
@@ -38,8 +81,7 @@ export class TouchControlsUI {
       const rect = r.joyBaseEl.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+      let { dx, dy } = mapTouchToGameAxes(clientX - cx, clientY - cy, isCssLandscapeRotated());
       const dist = Math.hypot(dx, dy);
       if (dist > maxRadius) {
         const s = maxRadius / dist;
@@ -50,6 +92,20 @@ export class TouchControlsUI {
         r.joyKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
       }
       input.setTouchMove(-dy / maxRadius, dx / maxRadius);
+    };
+
+    const updateSteerPoint = (clientX, clientY) => {
+      if (!r.vehSteerBaseEl) return;
+      const rect = r.vehSteerBaseEl.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const { dx: rawDx } = mapTouchToGameAxes(clientX - cx, clientY - cy, isCssLandscapeRotated());
+      const dx = Math.max(-steerRadius, Math.min(steerRadius, rawDx));
+      if (r.vehSteerKnobEl) {
+        r.vehSteerKnobEl.style.transform = `translate(${dx.toFixed(1)}px, 0px)`;
+      }
+      // Horizontal steering only; forward/backward comes strictly from right throttle pill
+      input.setTouchMove(0, dx / steerRadius);
     };
 
     if (r.joyBaseEl) {
@@ -91,28 +147,120 @@ export class TouchControlsUI {
       };
       r.joyBaseEl.addEventListener('touchend', endJoy, { passive: false });
       r.joyBaseEl.addEventListener('touchcancel', endJoy, { passive: false });
+      r.joyBaseEl.addEventListener('mousedown', (e) => {
+        if (this.isEditingLayout()) return;
+        e.preventDefault();
+        joyMouseDown = true;
+        updateJoyPoint(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (joyMouseDown) updateJoyPoint(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        if (joyMouseDown) resetJoy();
+      });
+    }
+
+    if (r.vehSteerBaseEl) {
+      r.vehSteerBaseEl.addEventListener(
+        'touchstart',
+        (e) => {
+          if (this.isEditingLayout()) return;
+          if (e.cancelable) e.preventDefault();
+          if (steerTouchId === null && e.changedTouches.length > 0) {
+            const t = e.changedTouches[0];
+            steerTouchId = t.identifier;
+            updateSteerPoint(t.clientX, t.clientY);
+          }
+        },
+        { passive: false }
+      );
+      r.vehSteerBaseEl.addEventListener(
+        'touchmove',
+        (e) => {
+          if (this.isEditingLayout()) return;
+          for (const t of e.changedTouches) {
+            if (t.identifier === steerTouchId) {
+              if (e.cancelable) e.preventDefault();
+              updateSteerPoint(t.clientX, t.clientY);
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+      const endSteer = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === steerTouchId) {
+            if (e.cancelable) e.preventDefault();
+            resetSteer();
+            break;
+          }
+        }
+      };
+      r.vehSteerBaseEl.addEventListener('touchend', endSteer, { passive: false });
+      r.vehSteerBaseEl.addEventListener('touchcancel', endSteer, { passive: false });
+      r.vehSteerBaseEl.addEventListener('mousedown', (e) => {
+        if (this.isEditingLayout()) return;
+        e.preventDefault();
+        steerMouseDown = true;
+        updateSteerPoint(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (steerMouseDown) updateSteerPoint(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        if (steerMouseDown) resetSteer();
+      });
     }
 
     const bindHold = (btn, holdName) => {
       if (!btn) return;
-      const onStart = (e) => {
-        if (this.isEditingLayout()) return;
-        if (e.cancelable) e.preventDefault();
-        btn.classList.add('is-active');
-        input.setTouchHold(holdName, true);
+      const activeTouchIds = new Set();
+      let mouseActive = false;
+      const syncHold = () => {
+        const isHeld = activeTouchIds.size > 0 || mouseActive;
+        btn.classList.toggle('is-active', isHeld);
+        input.setTouchHold(holdName, isHeld);
       };
-      const onEnd = (e) => {
-        if (this.isEditingLayout()) return;
+      btn.addEventListener(
+        'touchstart',
+        (e) => {
+          if (this.isEditingLayout()) return;
+          if (e.cancelable) e.preventDefault();
+          for (const t of e.changedTouches) activeTouchIds.add(t.identifier);
+          syncHold();
+        },
+        { passive: false }
+      );
+      const onTouchEnd = (e) => {
         if (e.cancelable) e.preventDefault();
-        btn.classList.remove('is-active');
-        input.setTouchHold(holdName, false);
+        for (const t of e.changedTouches) activeTouchIds.delete(t.identifier);
+        syncHold();
       };
-      btn.addEventListener('touchstart', onStart, { passive: false });
-      btn.addEventListener('touchend', onEnd, { passive: false });
-      btn.addEventListener('touchcancel', onEnd, { passive: false });
-      btn.addEventListener('mousedown', onStart);
-      btn.addEventListener('mouseup', onEnd);
-      btn.addEventListener('mouseleave', onEnd);
+      btn.addEventListener('touchend', onTouchEnd, { passive: false });
+      btn.addEventListener('touchcancel', onTouchEnd, { passive: false });
+      btn.addEventListener('mousedown', (e) => {
+        if (this.isEditingLayout()) return;
+        e.preventDefault();
+        mouseActive = true;
+        syncHold();
+      });
+      const onMouseEnd = () => {
+        if (!mouseActive) return;
+        mouseActive = false;
+        syncHold();
+      };
+      btn.addEventListener('mouseup', onMouseEnd);
+      btn.addEventListener('mouseleave', onMouseEnd);
+      window.addEventListener('mouseup', onMouseEnd);
+      const resetThisHold = () => {
+        activeTouchIds.clear();
+        mouseActive = false;
+        syncHold();
+      };
+      activeResetFns.push(resetThisHold);
+      window.addEventListener('blur', resetThisHold);
     };
 
     const bindTap = (btn, keyCode) => {
@@ -131,11 +279,8 @@ export class TouchControlsUI {
 
     bindHold(r.fireLeftBtn, 'fire');
     bindHold(r.tankFireBtn, 'fire');
-    bindHold(r.gasBtn, 'gas');
-    bindHold(r.revBtn, 'rev');
-    bindHold(r.brakeBtn, 'brake');
-    bindHold(r.steerLeftBtn, 'steerLeft');
-    bindHold(r.steerRightBtn, 'steerRight');
+    bindHold(r.fwdBtn, 'gas');
+    bindHold(r.bwdBtn, 'rev');
 
     // Right Fire Trigger supports Drag-to-Aim while firing cleanly without colliding with swipe zone
     if (r.fireBtn) {
@@ -166,7 +311,12 @@ export class TouchControlsUI {
           for (const t of e.changedTouches) {
             if (t.identifier === fireTouchId) {
               if (e.cancelable) e.preventDefault();
-              input.addTouchLookDelta(t.clientX - fireLastX, t.clientY - fireLastY);
+              const { dx, dy } = mapTouchToGameAxes(
+                t.clientX - fireLastX,
+                t.clientY - fireLastY,
+                isCssLandscapeRotated()
+              );
+              input.addTouchLookDelta(dx, dy);
               fireLastX = t.clientX;
               fireLastY = t.clientY;
               break;
@@ -232,11 +382,10 @@ export class TouchControlsUI {
     bindTap(r.jumpBtn, 'Space');
     bindTap(r.reloadBtn, 'KeyR');
     bindTap(r.modeBtn, 'KeyB');
-    bindTap(r.useBtn, 'KeyF');
+    bindTap(r.useBtn, 'KeyV');
     bindTap(r.interactBtn, 'KeyG');
-    bindTap(r.driveBtn, 'KeyV');
-    bindTap(r.exitBtn, 'KeyV');
-    bindTap(r.camBtn, 'KeyC');
+    bindTap(r.driveBtn, 'KeyF');
+    bindTap(r.exitBtn, 'KeyQ');
     bindTap(r.hitchBtn, 'KeyT');
     bindTap(r.toolBtn, 'KeyN');
     bindTap(r.undoBtn, 'KeyX');
@@ -254,11 +403,18 @@ export class TouchControlsUI {
     if (!r.rootEl) return;
     if (!touchEnabled || !state) {
       r.rootEl.hidden = true;
+      this._resetJoysticks?.();
+      this._input?.clearTouchInput?.();
       return;
     }
 
     r.rootEl.hidden = false;
     const driving = Boolean(state.drivingMode);
+    if (this._lastDriving !== driving) {
+      this._lastDriving = driving;
+      this._resetJoysticks?.();
+      this._input?.clearTouchInput?.();
+    }
     if (r.footLeftEl) r.footLeftEl.hidden = driving;
     if (r.footRightEl) r.footRightEl.hidden = driving;
     if (r.vehLeftEl) r.vehLeftEl.hidden = !driving;
@@ -294,9 +450,17 @@ export class TouchControlsUI {
 
     const isTractor = state.drivingMode === 'tractor';
     const isTank = state.drivingMode === 'tank';
-    if (r.tractorRowEl) r.tractorRowEl.hidden = !isTractor;
+    const showTractorRow =
+      isTractor &&
+      Boolean(
+        state.canHitch ||
+          state.hasAttached ||
+          state.canUndoPlow ||
+          state.refillLabel ||
+          state.vehInteractLabel
+      );
+    if (r.tractorRowEl) r.tractorRowEl.hidden = !showTractorRow;
     if (r.tankRowEl) r.tankRowEl.hidden = !isTank;
-    if (r.camBtn) r.camBtn.hidden = !isTractor;
 
     if (isTractor) {
       if (r.hitchBtn) {

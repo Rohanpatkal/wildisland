@@ -34,7 +34,7 @@ export class FarmSystem {
 
     this.plotSize = Number(this.configManager.get('farming', 'plotSize', this.cropSpec.plotSize ?? 1.15));
     this.rowOffsets = Array.isArray(this.cropSpec.rowOffsets) ? this.cropSpec.rowOffsets : [-0.34, 0, 0.34];
-    this.maxParticles = Number(this.configManager.get('farming', 'workDustCap', 110));
+    this.maxParticles = Math.min(72, Number(this.configManager.get('farming', 'workDustCap', 72)));
     this.earlyScales = this.cropSpec.earlyScales || { y: [0.32, 0.62, 1.0, 1.42], xz: [0.78, 0.9, 1.0, 1.08] };
     this.headingScales = this.cropSpec.headingScales || { y: [0.92, 1.14, 1.38], xz: [0.96, 1.04, 1.1] };
 
@@ -108,14 +108,13 @@ export class FarmSystem {
       reset: (pt) => {
         pt.mesh.visible = false;
         pt.mesh.scale.setScalar(1);
-        pt.mesh.position.set(0, 0, 0);
+        pt.mesh.position.set(0, -50, 0);
         pt.vx = 0;
         pt.vy = 0;
         pt.vz = 0;
         pt.gravity = 7.5;
         pt.life = 0;
         pt.maxLife = 0.6;
-        this.scene?.remove?.(pt.mesh);
       },
       initialSize: 20,
       maxSize: this.maxParticles + 16,
@@ -304,7 +303,9 @@ export class FarmSystem {
     pt.gravity = gravity;
     pt.life = life;
     pt.maxLife = maxLife;
-    this.scene?.add?.(pt.mesh);
+    if (!pt.mesh.parent) {
+      this.scene?.add?.(pt.mesh);
+    }
     this.particles.push(pt);
   }
 
@@ -794,6 +795,9 @@ export class FarmSystem {
 
   dispose() {
     this.reset();
+    for (const pt of this.particlePool.pool || []) {
+      this.scene?.remove?.(pt.mesh);
+    }
     this.particlePool.disposeAll();
     this.furrowSoilGeo?.dispose?.();
     this.seededKernelsGeo?.dispose?.();

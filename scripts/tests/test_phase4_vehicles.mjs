@@ -50,4 +50,20 @@ const detached = tractor.detach(scene, () => 0);
 assert.equal(detached, trailer);
 assert.equal(trailer.attached, false);
 
+// 0.2.1 Coastal rocks ignored by vehicles & ocean water edge blocked
+buggy.spawnInParking(0, 0, 0);
+const coastalRocks = [{ x: 0, z: -1.5, radius: 1.2, ignoreVehicleCollision: true }];
+const driveForwardInput = { getMoveAxes: () => ({ forward: 1, right: 0 }), isDown: () => false };
+for (let i = 0; i < 12; i += 1) {
+  buggy.update(0.1, driveForwardInput, coastalRocks, () => 0.1, () => 40);
+}
+assert.ok(buggy.mesh.position.z < -2.0, 'Vehicles must pass coastal rocks without glitching/blocking');
+
+buggy.spawnInParking(0, 0, 0);
+buggy.speed = 6;
+for (let i = 0; i < 15; i += 1) {
+  buggy.update(0.1, driveForwardInput, [], (_x, z) => (z < -2.0 ? -0.35 : 0.2), () => 40);
+}
+assert.ok(buggy.mesh.position.z >= -2.05, 'Vehicles must be blocked from entering ocean water (floorY < oceanLevel + 0.08)');
+
 console.log('ALL PHASE 4 STEP 6 (BASE VEHICLE & MACHINERY) TESTS PASSED');

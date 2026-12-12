@@ -262,7 +262,7 @@ export class ConfigManager {
         startPosition: { ...player.startPosition },
       },
       inventory: {
-        ...(game.inventory || { hotbarSize: 9, backpackSize: 27 }),
+        ...(game.inventory || { hotbarSize: 9, backpackSize: 9 }),
       },
       camera: {
         ...(player.camera || {}),

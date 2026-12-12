@@ -154,8 +154,10 @@ export class World {
     this.fences = [];
     this.saplings = [];
     this.decoStones = [];
+    this.silos = [];
     this.nextFenceId = 1;
     this.nextDecoId = 1;
+    this.nextSiloId = 1;
     this.waterMesh = null;
     this.waterBaseY = null;
     this.islandMesh = null;
@@ -170,6 +172,9 @@ export class World {
     this.volcanoOceanPuffs = [];
     this.volcanoBoilRings = [];
     this.volcanoLight = null;
+    this.dockTorchFlames = [];
+    this.dockTorchLights = [];
+    this.dockSparks = [];
     this.seabedMesh = null;
     this.oceanMesh = null;
     this.oceanBaseY = null;
@@ -343,7 +348,7 @@ export class World {
         model.rotation.y = a * 2.1;
         this.scene.add(model);
         this._registerObstacleMeshes(model);
-        this.obstacles.push({ x, z, radius: 0.75 * scale });
+        this.obstacles.push({ x, z, radius: 0.75 * scale, ignoreVehicleCollision: true });
       }
     }
 
@@ -457,36 +462,7 @@ export class World {
       0xfacc15
     );
 
-    // Farm Grain Silo / Export Storage near the Farm Bay
-    const siloModel = this.assets?.clone('storageSilo');
-    const siloY = this.getFloorY(STORAGE_SPOT.x, STORAGE_SPOT.z);
-    if (siloModel) {
-      siloModel.position.set(STORAGE_SPOT.x, siloY, STORAGE_SPOT.z);
-      siloModel.rotation.y = STORAGE_SPOT.yaw;
-      this.scene.add(siloModel);
-      this._registerObstacleMeshes(siloModel);
-    } else {
-      const box = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.0, 1.0, 2.8, 12),
-        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.6 })
-      );
-      box.position.set(STORAGE_SPOT.x, siloY + 1.4, STORAGE_SPOT.z);
-      this.scene.add(box);
-    }
-    this.obstacles.push({ x: STORAGE_SPOT.x, z: STORAGE_SPOT.z, radius: 1.75 });
-
-    const siloRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.9, 2.25, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        emissive: 0xeab308,
-        emissiveIntensity: 0.55,
-        side: THREE.DoubleSide,
-      })
-    );
-    siloRing.rotation.x = -Math.PI / 2;
-    siloRing.position.set(STORAGE_SPOT.x + 2.2, siloY + 0.03, STORAGE_SPOT.z);
-    this.scene.add(siloRing);
+    // Grain Silo is purchased from the Store and placed freely anywhere by the player.
 
     // Wooden corner rails framing the realistic South Farm Meadow
     const stakeGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6);
@@ -719,6 +695,70 @@ export class World {
     const dockMesh = this.assets?.clone('woodenDock');
     if (dockMesh) {
       dockMesh.position.set(DOCK_SPOT.x, 0, DOCK_SPOT.z);
+      const seenTorchMats = new Set();
+      const bowlCenters = [];
+      dockMesh.traverse((child) => {
+        if (!child.isMesh || !child.name) return;
+        const name = child.name;
+        if (name.startsWith('DockBrazierBowl_')) {
+          child.geometry?.computeBoundingBox?.();
+          if (child.geometry?.boundingBox) {
+            const c = new THREE.Vector3();
+            child.geometry.boundingBox.getCenter(c);
+            c.applyMatrix4(child.matrix);
+            bowlCenters.push({ x: c.x, y: c.y, z: c.z, phase: name.includes('-1') ? 0.0 : 2.1 });
+          }
+        } else if (
+          name.startsWith('DockBrazierFlame_') ||
+          name.startsWith('DockBrazierFlameTip_') ||
+          name.startsWith('DockBrazierCore_')
+        ) {
+          if (child.material && !seenTorchMats.has(child.material)) {
+            child.material = child.material.clone();
+            seenTorchMats.add(child.material);
+          }
+          this.dockTorchFlames.push({
+            mesh: child,
+            basePos: child.position.clone(),
+            baseScale: child.scale.clone(),
+            mat: child.material,
+            baseEmissive: child.material?.emissiveIntensity || 3.4,
+            isTip: name.startsWith('DockBrazierFlameTip_'),
+            isCore: name.startsWith('DockBrazierCore_'),
+            phase: name.includes('-1') ? 0.0 : 2.35,
+          });
+        }
+      });
+
+      const sparkGeo = new THREE.SphereGeometry(0.036, 4, 4);
+      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffb732 });
+      const sparkAnchors =
+        bowlCenters.length > 0
+          ? bowlCenters
+          : [
+              { x: -1.45, y: 1.72, z: -4.2, phase: 0.0 },
+              { x: 1.45, y: 1.72, z: -4.2, phase: 2.1 },
+            ];
+      for (const anchor of sparkAnchors) {
+        const torchLight = new THREE.PointLight(0xff8c24, 2.2, 12.5, 1.5);
+        torchLight.position.set(anchor.x, anchor.y + 0.65, anchor.z);
+        dockMesh.add(torchLight);
+        this.dockTorchLights.push({ light: torchLight, baseIntensity: 2.2, phase: anchor.phase });
+
+        for (let k = 0; k < 4; k += 1) {
+          const spark = new THREE.Mesh(sparkGeo, sparkMat);
+          spark.position.set(anchor.x, anchor.y + 0.22 + k * 0.22, anchor.z);
+          dockMesh.add(spark);
+          this.dockSparks.push({
+            mesh: spark,
+            baseX: anchor.x,
+            baseY: anchor.y + 0.22,
+            baseZ: anchor.z,
+            phase: anchor.phase + k * 0.92,
+            speed: 0.72 + (k % 3) * 0.22,
+          });
+        }
+      }
       this.scene.add(dockMesh);
     }
 
@@ -735,6 +775,20 @@ export class World {
     const towerMesh = this.assets?.clone('watchtower');
     if (towerMesh) {
       towerMesh.position.set(WATCHTOWER_SPOT.x, towerY, WATCHTOWER_SPOT.z);
+      // Match North (-Z) left & right parapet guardrails on either side of the 1.15m stair opening
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x6b4221, roughness: 0.84 });
+      const midRailMat = new THREE.MeshStandardMaterial({ color: 0xa36e38, roughness: 0.78 });
+      for (const sx of [-1.06, 1.06]) {
+        for (const [ry, mat] of [
+          [4.02, railMat],
+          [3.58, midRailMat],
+        ]) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.16, 0.14), mat);
+          bar.position.set(sx, ry, -1.48);
+          bar.castShadow = true;
+          towerMesh.add(bar);
+        }
+      }
       this.scene.add(towerMesh);
       this._registerObstacleMeshes(towerMesh);
     }
@@ -1013,6 +1067,9 @@ export class World {
         maxHealth: scale >= 1.4 ? 50 : scale <= 0.8 ? 20 : undefined,
         dropCount: scale >= 1.4 ? 4 : scale <= 0.8 ? 1 : 2,
       });
+      if (y < 0.35) {
+        node.collider.ignoreVehicleCollision = true;
+      }
       this.resourceNodes.push(node);
       this.obstacles.push(node.collider);
     }
@@ -1112,6 +1169,55 @@ export class World {
     }
   }
 
+  _updateDockTorches(dt, elapsed, reducedMotion) {
+    if (this.dockTorchFlames.length === 0) return;
+    if (reducedMotion) {
+      for (const f of this.dockTorchFlames) {
+        f.mesh.position.copy(f.basePos);
+        f.mesh.scale.copy(f.baseScale);
+      }
+      for (const l of this.dockTorchLights) {
+        l.light.intensity = l.baseIntensity;
+      }
+      return;
+    }
+
+    for (const f of this.dockTorchFlames) {
+      const waveA = Math.sin(elapsed * 9.5 + f.phase);
+      const waveB = Math.cos(elapsed * 14.2 + f.phase * 1.4);
+      const stretchY = 1.0 + waveA * (f.isTip ? 0.22 : f.isCore ? 0.10 : 0.16) + waveB * 0.08;
+      const squashXZ = 1.0 - waveA * 0.08;
+      f.mesh.scale.set(f.baseScale.x * squashXZ, f.baseScale.y * stretchY, f.baseScale.z * squashXZ);
+      f.mesh.position.set(
+        f.basePos.x + waveB * (f.isTip ? 0.032 : 0.016),
+        f.basePos.y + Math.max(0, waveA) * (f.isTip ? 0.048 : 0.025),
+        f.basePos.z + waveA * (f.isTip ? 0.024 : 0.012)
+      );
+      f.mesh.rotation.y += dt * (f.isTip ? 2.4 : -1.5);
+      f.mesh.rotation.z = waveB * (f.isTip ? 0.14 : 0.06);
+      if (f.mat && f.mat.emissiveIntensity !== undefined) {
+        f.mat.emissiveIntensity = f.baseEmissive * (0.88 + 0.26 * (0.5 + 0.5 * waveA));
+      }
+    }
+
+    for (const l of this.dockTorchLights) {
+      const flicker = Math.sin(elapsed * 10.5 + l.phase) * 0.35 + Math.cos(elapsed * 17.0 + l.phase) * 0.2;
+      l.light.intensity = l.baseIntensity + flicker;
+    }
+
+    for (const s of this.dockSparks) {
+      const cycle = ((elapsed * s.speed + s.phase) % 1 + 1) % 1;
+      const sway = Math.sin(elapsed * 6.0 + s.phase * 2.0) * 0.12 * cycle;
+      s.mesh.position.set(
+        s.baseX + sway,
+        s.baseY + cycle * 1.05,
+        s.baseZ + Math.cos(elapsed * 5.2 + s.phase) * 0.10 * cycle
+      );
+      const sc = Math.max(0.05, 1.0 - cycle * 0.85);
+      s.mesh.scale.setScalar(sc);
+    }
+  }
+
   isInLava(pos) {
     if (!pos) return false;
     for (const zone of this.volcanoLavaZones) {
@@ -1141,7 +1247,7 @@ export class World {
     return nx * nx + nz * nz <= 1.0;
   }
 
-  getFloorY(x, z) {
+  getFloorY(x, z, refY = null) {
     let baseH = getTerrainHeight(
       x,
       z,
@@ -1156,23 +1262,71 @@ export class World {
       baseH = Math.max(baseH, 0.66);
     }
 
-    // Climbable Watchtower North ramp (-Z in Three.js) & elevated 3.24m sniper deck
+    // Climbable Watchtower North ramp (-Z in Three.js) & elevated 3.24m sniper deck.
+    // When refY is provided (player/entity height), require being near deck/ramp height
+    // so walking underneath or against outer sides never teleports straight onto the roof.
     const tBaseY = this.watchtowerBaseY || 0;
+    const deckY = tBaseY + WATCHTOWER_SPOT.deckHeight;
     if (
       Math.abs(x - WATCHTOWER_SPOT.x) <= 1.66 &&
       Math.abs(z - WATCHTOWER_SPOT.z) <= 1.66
     ) {
-      baseH = Math.max(baseH, tBaseY + WATCHTOWER_SPOT.deckHeight);
+      if (refY === null || refY >= deckY - 1.35) {
+        baseH = Math.max(baseH, deckY);
+      }
     } else if (
       Math.abs(x - WATCHTOWER_SPOT.x) <= 0.72 &&
       z >= WATCHTOWER_SPOT.z - 4.95 &&
       z < WATCHTOWER_SPOT.z - 1.5
     ) {
       const u = Math.max(0, Math.min(1, (z - (WATCHTOWER_SPOT.z - 4.95)) / 3.45));
-      baseH = Math.max(baseH, tBaseY + u * WATCHTOWER_SPOT.deckHeight);
+      const rampY = tBaseY + u * WATCHTOWER_SPOT.deckHeight;
+      if (refY === null || refY >= rampY - 0.85) {
+        baseH = Math.max(baseH, rampY);
+      }
     }
 
     return baseH;
+  }
+
+  /**
+   * Prevents grounded players on top of the Watchtower deck or upper stairs from falling off edges
+   * without jumping; leaves the North (-Z) stair doorway open to walk down, and lifts when airborne.
+   */
+  clampWatchtowerBarrier(prevX, prevZ, prevY, nextX, nextZ, onGround) {
+    if (!onGround) return { x: nextX, z: nextZ };
+    const tx = WATCHTOWER_SPOT.x;
+    const tz = WATCHTOWER_SPOT.z;
+    const tBaseY = this.watchtowerBaseY || 0;
+    const deckY = tBaseY + WATCHTOWER_SPOT.deckHeight;
+
+    // On elevated sniper deck: keep inside parapet rails unless walking into North stair doorway
+    if (
+      prevY >= deckY - 0.45 &&
+      prevY <= deckY + 0.35 &&
+      Math.abs(prevX - tx) <= 1.72 &&
+      Math.abs(prevZ - tz) <= 1.72
+    ) {
+      let cx = Math.max(tx - 1.34, Math.min(tx + 1.34, nextX));
+      let cz = Math.min(tz + 1.34, nextZ);
+      if (cz < tz - 1.34 && Math.abs(cx - tx) > 0.56) {
+        cz = tz - 1.34;
+      }
+      return { x: cx, z: cz };
+    }
+
+    // On elevated section of North stairs: keep between stair side rails until near ground foot
+    if (
+      prevY >= tBaseY + 0.55 &&
+      prevZ < tz - 1.34 &&
+      prevZ >= tz - 4.95 &&
+      Math.abs(prevX - tx) <= 0.85
+    ) {
+      const cx = Math.max(tx - 0.54, Math.min(tx + 0.54, nextX));
+      return { x: cx, z: nextZ };
+    }
+
+    return { x: nextX, z: nextZ };
   }
 
   getCoastRadiusAt(angle) {
@@ -1195,11 +1349,27 @@ export class World {
     return mainMax;
   }
 
+  /**
+   * Stricter land-only outer radius for vehicles so cars, tanks, and tractors stop at dry sand
+   * rather than entering the ocean, while allowing traversal onto dry Volcano Island bridge terrain.
+   */
+  getVehicleBoundaryAt(x, z, margin = 0) {
+    const angle = Math.atan2(z, x);
+    const mainMax = this.getCoastRadiusAt(angle) - 0.65 - margin;
+    const volcanoH = getVolcanoLandHeight(x, z);
+    if (volcanoH > GAME_SETTINGS.world.oceanLevel + 0.14) {
+      return Math.max(mainMax, Math.hypot(x, z) + 2.0);
+    }
+    return mainMax;
+  }
+
   canFarmAt(x, z) {
     const angle = Math.atan2(z, x);
     if (Math.hypot(x, z) > this.getCoastRadiusAt(angle) - 1.2) return false;
     if (Math.hypot(x - -19.2, z) < 9.5) return false;
-    if (Math.hypot(x - STORAGE_SPOT.x, z - STORAGE_SPOT.z) < 2.8) return false;
+    for (const s of this.silos) {
+      if (Math.hypot(x - s.x, z - s.z) < 2.8) return false;
+    }
 
     const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.5);
     const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.5);
@@ -1235,9 +1405,9 @@ export class World {
     return best;
   }
 
-  spawnDrop(itemId, count, x, z, uid = null) {
+  spawnDrop(itemId, count, x, z, uid = null, opts = null) {
     const y = this.getFloorY(x, z);
-    const drop = new ResourceDrop(itemId, count, x, y, z, uid);
+    const drop = new ResourceDrop(itemId, count, x, y, z, uid, opts);
     this.scene.add(drop.mesh);
     this.drops.push(drop);
     return drop;
@@ -1477,6 +1647,90 @@ export class World {
     return stone;
   }
 
+  placeSilo(x, z, yaw = 0) {
+    if (!this.canPlacePropAt(x, z)) return null;
+    const id = this.nextSiloId++;
+    const y = this.getFloorY(x, z);
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+
+    const model = this.assets?.clone('storageSilo');
+    if (model) {
+      model.rotation.y = yaw;
+      group.add(model);
+    } else {
+      const box = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 1.0, 2.8, 12),
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.6 })
+      );
+      box.position.y = 1.4;
+      group.add(box);
+    }
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.25, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xeab308,
+        emissiveIntensity: 0.55,
+        side: THREE.DoubleSide,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.03, 0);
+    group.add(ring);
+
+    this.scene.add(group);
+    const meshChildren = [];
+    group.traverse((child) => {
+      if (child.isMesh && child !== ring) {
+        meshChildren.push(child);
+        this.obstacleMeshes.push(child);
+      }
+    });
+    const col = { x, z, radius: 1.75, siloId: id };
+    this.obstacles.push(col);
+    this.obstacleGrid.insert(col);
+    const silo = { id, x, z, yaw, mesh: group, col, meshChildren };
+    this.silos.push(silo);
+    return silo;
+  }
+
+  removeNearestSilo(pos, maxDist = 5.5) {
+    let bestIdx = -1;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.silos.length; i += 1) {
+      const s = this.silos[i];
+      const dx = s.x - pos.x;
+      const dz = s.z - pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return false;
+    const silo = this.silos[bestIdx];
+    this.scene.remove(silo.mesh);
+    this.obstacleGrid.remove(silo.col);
+    this.obstacles = this.obstacles.filter((o) => o.siloId !== silo.id);
+    const removedSet = new Set(silo.meshChildren);
+    this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    this.silos.splice(bestIdx, 1);
+    return true;
+  }
+
+  isNearSilo(pos, maxDist = 4.5) {
+    if (!pos) return false;
+    const maxSq = maxDist * maxDist;
+    for (const s of this.silos) {
+      const dx = pos.x - s.x;
+      const dz = pos.z - s.z;
+      if (dx * dx + dz * dz <= maxSq) return true;
+    }
+    return false;
+  }
+
   removeNearestDecoStone(pos, maxDist = 4.2) {
     let bestIdx = -1;
     let bestDistSq = maxDist * maxDist;
@@ -1529,6 +1783,7 @@ export class World {
     }
 
     this._updateVolcanoEffects(dt, elapsed, reducedMotion);
+    this._updateDockTorches(dt, elapsed, reducedMotion);
 
     for (const fence of this.fences) {
       if (fence.hpGroup?.visible && cameraPos) {
@@ -1588,7 +1843,7 @@ export class World {
         node.reset();
       }
     }
-    this.obstacles = this.obstacles.filter((o) => !o.planted && !o.fenceId && !o.decoStoneId);
+    this.obstacles = this.obstacles.filter((o) => !o.planted && !o.fenceId && !o.decoStoneId && !o.siloId);
     for (const s of this.saplings) {
       this.scene.remove(s.mesh);
     }
@@ -1609,6 +1864,12 @@ export class World {
       this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
     }
     this.decoStones = [];
+    for (const silo of this.silos) {
+      this.scene.remove(silo.mesh);
+      const removedSet = new Set(silo.meshChildren);
+      this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    }
+    this.silos = [];
   }
 
   exportState() {
@@ -1636,6 +1897,7 @@ export class World {
       saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age, duration: s.duration })),
       fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health })),
       decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
+      silos: this.silos.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw })),
       drops: this.drops
         .filter((d) => !d.collected)
         .map((d) => ({
@@ -1721,6 +1983,12 @@ export class World {
     if (Array.isArray(state.decoStones)) {
       for (const d of state.decoStones) {
         this.placeDecoStone(Number(d.x), Number(d.z));
+      }
+    }
+
+    if (Array.isArray(state.silos)) {
+      for (const s of state.silos) {
+        this.placeSilo(Number(s.x), Number(s.z), Number(s.yaw) || 0);
       }
     }
 

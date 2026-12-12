@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Inventory } from '../../src/entities/Inventory.js';
 import { HUD } from '../../src/ui/HUD.js';
 import { UIStore } from '../../src/ui/UIStore.js';
 
@@ -61,4 +62,15 @@ assert.equal(store.getSlice('vehicleHud').controlsCollapsed, false);
 hud.mpCodeInput.value = 'ROOM42';
 assert.equal(store.getSlice('mp').joinCode, 'ROOM42');
 
-console.log('ALL REACT UISTORE & HUD BRIDGE TESTS PASSED (5 suites)');
+// 6. Inventory meta hydration & 3x3 backpack (18 total slots)
+const testInv = new Inventory();
+testInv.addItem('wood', 5);
+testInv.addItem('silo', 1);
+hud.renderInventory(testInv);
+const invSlice = store.getSlice('inventory');
+assert.equal(invSlice.totalSize, 18);
+assert.equal(invSlice.slots.length, 18);
+assert.equal(invSlice.slots[0]?.meta?.id, 'wood', 'HUD.renderInventory must attach item meta so icons show');
+assert.equal(invSlice.slots[1]?.meta?.icon, '🏛️', 'Silo icon meta must render in hotbar/backpack');
+
+console.log('ALL REACT UISTORE & HUD BRIDGE TESTS PASSED (6 suites)');

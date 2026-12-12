@@ -671,6 +671,75 @@ def build_player():
         }),
     ])
 
+    # 6. Swim (25 frames, horizontal freestyle swimming stroke + flutter kick)
+    _author_action(arm, "Swim", [
+        (1, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
+        }),
+        (7, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.42, 0.0, 0.55)},
+            "Forearm_L": {"rot": (0.85, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.65, 0.0, -0.45)},
+            "Forearm_R": {"rot": (0.65, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.28, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.38, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.16, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.22, 0.0, 0.0)},
+        }),
+        (13, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, -0.12, 0.0)},
+            "Torso": {"rot": (-0.16, 0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (-0.75, 0.0, 0.35)},
+            "Forearm_L": {"rot": (0.55, 0.0, 0.0)},
+            "Arm_R": {"rot": (1.85, 0.0, -0.24)},
+            "Forearm_R": {"rot": (0.28, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.34, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.42, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.18, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.28, 0.0, 0.0)},
+        }),
+        (19, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.65, 0.0, 0.45)},
+            "Forearm_L": {"rot": (0.65, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.42, 0.0, -0.55)},
+            "Forearm_R": {"rot": (0.85, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.16, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.22, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.28, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.38, 0.0, 0.0)},
+        }),
+        (25, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
+        }),
+    ])
+
     # 2. Run (25 frames, athletic forward-leaning bent-knee & bent-elbow stride)
     _author_action(arm, "Run", [
         (1, {
@@ -879,6 +948,75 @@ def build_player():
             "Shin_L": {"rot": (-0.02, 0.0, 0.0)},
             "Leg_R": {"rot": (0.0, 0.0, 0.0)},
             "Shin_R": {"rot": (-0.02, 0.0, 0.0)},
+        }),
+    ])
+
+    # 6. Swim (25 frames, horizontal freestyle swimming stroke + flutter kick)
+    _author_action(arm, "Swim", [
+        (1, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
+        }),
+        (7, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.42, 0.0, 0.55)},
+            "Forearm_L": {"rot": (0.85, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.65, 0.0, -0.45)},
+            "Forearm_R": {"rot": (0.65, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.28, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.38, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.16, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.22, 0.0, 0.0)},
+        }),
+        (13, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, -0.12, 0.0)},
+            "Torso": {"rot": (-0.16, 0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (-0.75, 0.0, 0.35)},
+            "Forearm_L": {"rot": (0.55, 0.0, 0.0)},
+            "Arm_R": {"rot": (1.85, 0.0, -0.24)},
+            "Forearm_R": {"rot": (0.28, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.34, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.42, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.18, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.28, 0.0, 0.0)},
+        }),
+        (19, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.65, 0.0, 0.45)},
+            "Forearm_L": {"rot": (0.65, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.42, 0.0, -0.55)},
+            "Forearm_R": {"rot": (0.85, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.16, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.22, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.28, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.38, 0.0, 0.0)},
+        }),
+        (25, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
         }),
     ])
 
@@ -3841,6 +3979,21 @@ def build_wooden_dock():
     )
     parent_to(barrel, root)
 
+    flame_core_mat = make_material(
+        "DockFireCore",
+        srgb_color(1.0, 0.92, 0.45),
+        roughness=0.15,
+        emission=srgb_color(1.0, 0.85, 0.25),
+        emission_strength=4.6,
+    )
+    flame_tip_mat = make_material(
+        "DockFireTip",
+        srgb_color(1.0, 0.36, 0.05),
+        roughness=0.22,
+        emission=srgb_color(1.0, 0.30, 0.04),
+        emission_strength=3.2,
+    )
+
     for side in (-1, 1):
         bx = side * 1.45
         by = 4.2
@@ -3850,16 +4003,67 @@ def build_wooden_dock():
             iron_mat,
         )
         parent_to(bowl, root)
+        core = _add_icosphere_part(
+            f"DockBrazierCore_{side}",
+            (0.0, 0.0, 0.0),
+            (0.16, 0.16, 0.22),
+            flame_core_mat,
+            subdivisions=1,
+            jitter=0.06,
+            seed=2 + side,
+        )
+        parent_to(core, root)
         flame = _add_icosphere_part(
             f"DockBrazierFlame_{side}",
-            (bx, by, 1.98),
-            (0.24, 0.24, 0.36),
+            (0.0, 0.0, 0.0),
+            (0.24, 0.24, 0.42),
             fire_mat,
             subdivisions=1,
-            jitter=0.10,
+            jitter=0.12,
             seed=5 + side,
         )
         parent_to(flame, root)
+        tip = _add_icosphere_part(
+            f"DockBrazierFlameTip_{side}",
+            (0.0, 0.0, 0.0),
+            (0.12, 0.12, 0.28),
+            flame_tip_mat,
+            subdivisions=1,
+            jitter=0.14,
+            seed=9 + side,
+        )
+        parent_to(tip, root)
+
+        # Author smooth GLTF NLA flicker loop with geometry centered at (0,0,0) and location at bowl top
+        for part_obj, base_z, base_sx, base_sz, phase in (
+            (core, 1.86, 1.0, 1.0, 1 if side < 0 else 5),
+            (flame, 2.02, 1.0, 1.0, 0 if side < 0 else 4),
+            (tip, 2.30, 1.0, 1.0, 2 if side < 0 else 6),
+        ):
+            part_obj.location = (bx, by, base_z)
+            part_obj.animation_data_create()
+            act = bpy.data.actions.new(name=f"{part_obj.name}_Flicker")
+            part_obj.animation_data.action = act
+            frames = [
+                (1, base_z, base_sx, base_sz),
+                (7 + (phase % 3), base_z + 0.04, 0.92, 1.16),
+                (13, base_z - 0.015, 1.06, 0.92),
+                (19 + (phase % 2), base_z + 0.05, 0.95, 1.22),
+                (25, base_z, base_sx, base_sz),
+            ]
+            for fr, lz, sx, sz in frames:
+                part_obj.location = (bx, by, lz)
+                part_obj.scale = (sx, sx, sz)
+                part_obj.keyframe_insert(data_path="location", frame=fr)
+                part_obj.keyframe_insert(data_path="scale", frame=fr)
+            part_obj.location = (bx, by, base_z)
+            part_obj.scale = (base_sx, base_sx, base_sz)
+            part_obj.animation_data.action = None
+            tr = part_obj.animation_data.nla_tracks.new()
+            tr.name = "TorchFlicker"
+            strip = tr.strips.new(tr.name, 1, act)
+            if hasattr(strip, "action_slot") and len(act.slots) > 0:
+                strip.action_slot = act.slots[0]
 
     export_asset("wooden_dock")
 

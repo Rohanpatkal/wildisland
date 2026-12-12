@@ -5,8 +5,6 @@ import { defaultUIStore } from '../../ui/UIStore.js';
  * Mobile Portrait Landscape-Orientation Guide Overlay React Component.
  */
 export function RotatePrompt() {
-  const actions = defaultUIStore.actions;
-
   return (
     <div
       id="portrait-rotate-prompt"
@@ -28,7 +26,7 @@ export function RotatePrompt() {
             id="portrait-landscape-btn"
             className="primary-button"
             type="button"
-            onClick={() => actions.onRequestFullscreen?.()}
+            onClick={() => defaultUIStore.actions.onRequestFullscreen?.()}
           >
             ↻ Switch to Horizontal Fullscreen
           </button>

@@ -89,3 +89,58 @@ same camera center like wheecle for player also
 i want one lava little mounten in game that always fall lava like liquid and 
 then merge ocean and that side of island genarate one another stones this is 
 infinide area to collect stones
+
+
+===============================================================
+
+game overall isues 0.2.1 -- done
+    1) if wheecle neer ocean must block from getting inside 
+    2) stone arround see not effect or block wheecle it make gliches or permanant wheecle block
+    3) inventory items not showing //bug
+    4) make backpack size only 3x3 storage need to make low space
+    5) when player in the ocean or water add swiming animation use blender mcp if needed
+    6) when user in tractor game become more laggy find and fix if possible
+    7) menu has lots of options lets manage them like minecraft manage options by adding sub-options
+    8) side mashal's of neer ocean ship stop has no animations add animations on them use blender
+    9) user can buy sile from store and playse where he want by self like sand collector make silo ui must simple it has lots of options we don't need all
+    10) if player inside wheecle and he press q so he can quite the wheecle and if not in wheecle and press q so he can thro item
+    11) if player wants to drive wheecle so he need to press f not v 
+
+
+game features or adjestments fix store ui
+    1) store - player can sell item's from garage if he want's but selling price is 20 percent low of buying price
+    2) store - remove sell ui from store he only sell from  sell market all and own items he can sell from garage
+    3) store - fix right side details component has some issues 3d rotating itme is show half only and 
+    extra details like "🔗 Supports Plow, Seed Drill, Water Sprayer & Crop Trolley"
+     of item show only when user click on i icon other wise less text only show hp speed fuel storage price like details working and use of item must show only user click on i icon
+    4) and store has only master menu's like farming , defence, tools, health and building like that and user click farming then move to farming store area where only farming sell
+    5) game quite and save option shuld be outside in menu
+
+
+
+
+
+1. farm
+    1) not look like farm just looks tiles
+    2) add second tracotr with advance improve and third tractor for more advance speed and hp
+    3) add 2 harwesters
+
+
+
+
+2. store
+    1) improve overall ui remove unessesory things and leveles of storage
+
+
+3. enemy (zombis / pirates)
+
+4. economy and servival
+
+5. building creation
+    1)sand collector fix add now 3d model 
+    2)add building hammer so user can select item from hammer and upgrade wood walls to stone 
+    3) using crafting table user can genarate stone walls 
+
+6. levels (pirates / zombi / player / mony)
+    1) starting must have only hand tools and level 1 store need to upgrade by mony to unlook
+    2) 

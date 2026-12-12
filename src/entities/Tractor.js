@@ -26,6 +26,21 @@ export class Tractor extends BaseVehicle {
     this.mesh = model || this._createFallbackMesh();
     enhanceMachineryMaterials(this.mesh);
     this.hitchNode = this.mesh.getObjectByName('TractorHitch') || null;
+    this.seatNode = this.mesh.getObjectByName('SeatBase') || null;
+    this.seatLocalPos = new THREE.Vector3(0, 1.13, 0.78);
+    if (this.seatNode?.geometry) {
+      this.seatNode.geometry.computeBoundingBox();
+      const bb = this.seatNode.geometry.boundingBox;
+      if (bb) {
+        this.seatLocalPos.set(
+          (bb.min.x + bb.max.x) * 0.5,
+          bb.max.y,
+          (bb.min.z + bb.max.z) * 0.5
+        );
+      }
+    }
+    this._seatWorldPos = new THREE.Vector3();
+    this._seatRootLocal = null;
     this.steerAngle = 0;
     this.implementSway = 0;
     this.accelPitch = 0;
@@ -206,6 +221,20 @@ export class Tractor extends BaseVehicle {
     return this.attachedEquipment ? 'Work Gear' : 'Road Gear';
   }
 
+  getDriverSeatWorldPosition(out = this._seatWorldPos) {
+    if (!this._seatRootLocal) {
+      this._seatRootLocal = this.seatLocalPos.clone();
+      if (this.seatNode) {
+        this.mesh.updateMatrixWorld(true);
+        const tmp = this.seatLocalPos.clone();
+        this.seatNode.localToWorld(tmp);
+        this.mesh.worldToLocal(tmp);
+        this._seatRootLocal.copy(tmp);
+      }
+    }
+    return out.copy(this._seatRootLocal).applyQuaternion(this.mesh.quaternion).add(this.mesh.position);
+  }
+
   getExhaustWorldPosition() {
     const sideX = Math.cos(this.yaw) * 0.24 - Math.sin(this.yaw) * 0.68;
     const sideZ = -Math.sin(this.yaw) * 0.24 - Math.cos(this.yaw) * 0.68;
@@ -319,30 +348,7 @@ export class Tractor extends BaseVehicle {
     const vx = -Math.sin(this.yaw) * this.speed * dt;
     const vz = -Math.cos(this.yaw) * this.speed * dt;
     const boundary = Number(this.configManager.get('world', 'playBoundary', 29.8)) - this.boundaryMargin;
-
-    const nextX = this.mesh.position.x + vx;
-    const nextZ = this.mesh.position.z + vz;
-
-    let collided = false;
-    if (!this._collides(nextX, this.mesh.position.z, obstacles)) {
-      this.mesh.position.x = nextX;
-    } else {
-      this.speed *= 0.2;
-      collided = true;
-    }
-    if (!this._collides(this.mesh.position.x, nextZ, obstacles)) {
-      this.mesh.position.z = nextZ;
-    } else {
-      this.speed *= 0.2;
-      collided = true;
-    }
-
-    const maxR = getMaxRadius
-      ? getMaxRadius(this.mesh.position.x, this.mesh.position.z, this.boundaryMargin)
-      : boundary;
-    clampToIsland(this.mesh.position.x, this.mesh.position.z, maxR, this._clampedPos);
-    this.mesh.position.x = this._clampedPos.x;
-    this.mesh.position.z = this._clampedPos.z;
+    const collided = this.resolveStepMovement(vx, vz, obstacles, getFloorY, getMaxRadius, boundary);
 
     const accelRate = dt > 0 ? (this.speed - prevSpeed) / dt : 0;
     const speedRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxRoadSpeed));
@@ -354,7 +360,7 @@ export class Tractor extends BaseVehicle {
     const bumpBounce = Math.sin(this.chugTime * 0.7) * (0.004 + speedRatio * 0.015);
     this.suspensionBob = lerp(this.suspensionBob, bumpBounce, 1 - Math.exp(-14 * dt));
 
-    const floorY = getFloorY ? Math.max(-0.2, getFloorY(this.mesh.position.x, this.mesh.position.z)) : 0;
+    const floorY = getFloorY ? Math.max(-0.15, getFloorY(this.mesh.position.x, this.mesh.position.z, this.mesh.position.y)) : 0;
     this.mesh.position.y = floorY + this.suspensionBob;
     this.mesh.rotation.set(this.accelPitch, this.yaw, this.steerRoll);
     this._applyRigAnimations(this.speed * dt);

@@ -74,7 +74,7 @@ export function InventoryModal() {
           type="button"
           onClick={() => actions.onUseSelectedItem?.()}
         >
-          Use Selected (F)
+          Use Selected (V)
         </button>
       </div>
     </Modal>

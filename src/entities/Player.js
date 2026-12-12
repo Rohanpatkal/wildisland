@@ -31,6 +31,7 @@ export class Player {
     this.damageCooldown = 0;
     this.underwater = false;
     this.inDeepWater = false;
+    this.inSwimWater = false;
     this.dead = false;
 
     this.animRig = { mixer: null, actions: {}, currentState: null };
@@ -189,6 +190,7 @@ export class Player {
     this.damageCooldown = 0;
     this.underwater = false;
     this.inDeepWater = false;
+    this.inSwimWater = false;
     this.dead = false;
     this.celebrating = false;
 
@@ -240,7 +242,8 @@ export class Player {
     reducedMotion = false,
     aimLock = false,
     getFloorY = null,
-    getMaxRadius = null
+    getMaxRadius = null,
+    clampBarrier = null
   ) {
     if (this.dead) return;
 
@@ -270,7 +273,10 @@ export class Player {
 
     const boost = this.survival.getBoostState(this.energy);
 
-    const preFloorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z) : 0;
+    const prevX = this.mesh.position.x;
+    const prevZ = this.mesh.position.z;
+    const curY = this.mesh.position.y;
+    const preFloorY = getFloorY ? getFloorY(prevX, prevZ, curY) : 0;
     this.inDeepWater = preFloorY < oceanLevel - 0.55;
 
     const sprinting = isMoving && input.isSprinting();
@@ -304,15 +310,30 @@ export class Player {
     this._moveDir.x = dirX;
     this._moveDir.z = dirZ;
 
-    const nextX = this.mesh.position.x + dirX * speed * dt;
-    const nextZ = this.mesh.position.z + dirZ * speed * dt;
+    const nextX = prevX + dirX * speed * dt;
+    const nextZ = prevZ + dirZ * speed * dt;
+    const maxStepUp = 0.78;
 
-    if (!this._collides(nextX, this.mesh.position.z, radius, obstacles)) {
+    const canMoveX =
+      !this._collides(nextX, this.mesh.position.z, radius, obstacles) &&
+      (!getFloorY || getFloorY(nextX, this.mesh.position.z, curY) - curY <= maxStepUp);
+    if (canMoveX) {
       this.mesh.position.x = nextX;
     }
-    if (!this._collides(this.mesh.position.x, nextZ, radius, obstacles)) {
+
+    const canMoveZ =
+      !this._collides(this.mesh.position.x, nextZ, radius, obstacles) &&
+      (!getFloorY || getFloorY(this.mesh.position.x, nextZ, curY) - curY <= maxStepUp);
+    if (canMoveZ) {
       this.mesh.position.z = nextZ;
     }
+
+    if (clampBarrier) {
+      const guarded = clampBarrier(prevX, prevZ, curY, this.mesh.position.x, this.mesh.position.z, this.onGround);
+      this.mesh.position.x = guarded.x;
+      this.mesh.position.z = guarded.z;
+    }
+
     const maxRadius = getMaxRadius
       ? getMaxRadius(this.mesh.position.x, this.mesh.position.z)
       : playBoundary;
@@ -320,8 +341,9 @@ export class Player {
     this.mesh.position.x = this._clampedPos.x;
     this.mesh.position.z = this._clampedPos.z;
 
-    const floorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z) : 0;
+    const floorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z, curY) : 0;
     this.inDeepWater = floorY < oceanLevel - 0.55;
+    this.inSwimWater = floorY < oceanLevel - 0.14;
 
     if (this.inDeepWater) {
       // Swimming & diving: Space swims up toward surface to breathe; otherwise slowly sink along deep ocean floor
@@ -380,6 +402,32 @@ export class Player {
     });
   }
 
+  /**
+   * Places and animates the player sitting on the tractor driver seat holding the steering wheel.
+   * @param {THREE.Vector3} seatWorldPos
+   * @param {number} yaw
+   * @param {number} steerAngle
+   */
+  setSeatedDrivingPose(seatWorldPos, yaw, steerAngle = 0) {
+    if (!seatWorldPos) return;
+    this.mesh.position.set(seatWorldPos.x, seatWorldPos.y - 0.78, seatWorldPos.z);
+    this.mesh.rotation.set(0, yaw, 0);
+    if (this.mixer) {
+      if (this.currentState !== 'Idle' && this.actions.Idle) {
+        this._playState('Idle', 0);
+      }
+      this.mixer.setTime(0);
+    }
+    this.poseController.applyDrivingPose(steerAngle);
+  }
+
+  clearDrivingPose() {
+    this.poseController.clearDrivingPose();
+    if (this.mixer && this.actions.Idle) {
+      this._playState('Idle', 0);
+    }
+  }
+
   _updateAnimation(dt, isMoving, sprinting, speedBonus, reducedMotion, movingBackward = false) {
     if (this.mixer) {
       if (reducedMotion) {
@@ -389,7 +437,9 @@ export class Player {
         this.mixer.setTime(0);
       } else {
         let nextState = 'Idle';
-        if (!this.onGround) {
+        if ((this.inDeepWater || this.inSwimWater) && this.actions.Swim) {
+          nextState = 'Swim';
+        } else if (!this.onGround) {
           nextState = this.velocity.y > -0.6 ? 'Jump' : 'Fall';
         } else if (this.celebrating) {
           nextState = 'Celebrate';
@@ -404,8 +454,12 @@ export class Player {
         const activeAction = this.actions[this.currentState];
         if (activeAction) {
           const dir = movingBackward ? -1 : 1;
-          activeAction.timeScale =
-            this.currentState === 'Run' ? dir * (sprinting ? 1.35 : 1.0) * speedBonus : 1.0;
+          if (this.currentState === 'Swim') {
+            activeAction.timeScale = isMoving ? (sprinting ? 1.45 : 1.15) * speedBonus : 0.48;
+          } else {
+            activeAction.timeScale =
+              this.currentState === 'Run' ? dir * (sprinting ? 1.35 : 1.0) * speedBonus : 1.0;
+          }
         }
 
         this.mixer.update(dt);

@@ -10,6 +10,35 @@ import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 export function TouchControls() {
   const touch = useUISlice('touch');
   const uiConfig = useUISlice('uiConfig');
+  const shop = useUISlice('shop');
+  const storage = useUISlice('storage');
+  const inv = useUISlice('inventory');
+  const pause = useUISlice('pause');
+  const settings = useUISlice('settings');
+  const save = useUISlice('save');
+  const mp = useUISlice('mp');
+  const controls = useUISlice('controls');
+  const admin = useUISlice('admin');
+
+  const modalOpen = Boolean(
+    shop.open ||
+      storage.open ||
+      inv.open ||
+      pause.open ||
+      settings.open ||
+      save.open ||
+      mp.open ||
+      controls.open ||
+      admin.open
+  );
+  const s = touch.hudState || {};
+  const touchActive = Boolean(touch.enabled && !modalOpen && touch.hudState);
+  const driving = Boolean(s.drivingMode);
+  const isTractor = s.drivingMode === 'tractor';
+  const isTank = s.drivingMode === 'tank';
+  const showTractorRow =
+    isTractor &&
+    Boolean(s.canHitch || s.hasAttached || s.canUndoPlow || s.refillLabel || s.vehInteractLabel);
 
   const refs = {
     rootEl: useRef(null),
@@ -19,6 +48,8 @@ export function TouchControls() {
     vehRightEl: useRef(null),
     joyBaseEl: useRef(null),
     joyKnobEl: useRef(null),
+    vehSteerBaseEl: useRef(null),
+    vehSteerKnobEl: useRef(null),
     fireBtn: useRef(null),
     fireLabelEl: useRef(null),
     fireLeftBtn: useRef(null),
@@ -29,10 +60,7 @@ export function TouchControls() {
     useBtn: useRef(null),
     interactBtn: useRef(null),
     driveBtn: useRef(null),
-    steerLeftBtn: useRef(null),
-    steerRightBtn: useRef(null),
     exitBtn: useRef(null),
-    camBtn: useRef(null),
     tractorRowEl: useRef(null),
     tankRowEl: useRef(null),
     hitchBtn: useRef(null),
@@ -41,9 +69,8 @@ export function TouchControls() {
     refillBtn: useRef(null),
     vehInteractBtn: useRef(null),
     tankFireBtn: useRef(null),
-    brakeBtn: useRef(null),
-    revBtn: useRef(null),
-    gasBtn: useRef(null),
+    fwdBtn: useRef(null),
+    bwdBtn: useRef(null),
   };
 
   const editingRef = useRef(touch.editingLayout);
@@ -161,8 +188,12 @@ export function TouchControls() {
   }, [touch.input]);
 
   useEffect(() => {
-    touchUIRef.current?.updateState(touch.enabled, touch.hudState);
-  }, [touch.enabled, touch.hudState]);
+    const active = Boolean(touch.enabled && !modalOpen);
+    touchUIRef.current?.updateState(active, touch.hudState);
+    if (!active) {
+      touch.input?.clearTouchInput?.();
+    }
+  }, [touch.enabled, touch.hudState, touch.input, modalOpen, shop.coins, inv.slots]);
 
   return (
     <section
@@ -170,16 +201,16 @@ export function TouchControls() {
       id="touch-controls"
       className="touch-controls"
       aria-label="Touch screen controls"
-      hidden
+      hidden={!touchActive}
     >
-      <div ref={refs.footLeftEl} id="touch-foot-left" className="touch-left-zone">
+      <div ref={refs.footLeftEl} id="touch-foot-left" className="touch-left-zone" hidden={driving}>
         <button
           ref={refs.fireLeftBtn}
           id="touch-fire-left"
           className="touch-btn pubg-circle-btn pubg-left-fire"
           type="button"
           aria-label="Left Thumb Fire"
-          hidden
+          hidden={driving || !s.hasPrimaryAction}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -194,50 +225,40 @@ export function TouchControls() {
         </div>
       </div>
 
-      <div ref={refs.vehLeftEl} id="touch-veh-left" className="touch-left-zone" hidden>
-        <div className="touch-veh-steer-row">
-          <button
-            ref={refs.steerLeftBtn}
-            id="touch-steer-left"
-            className="touch-btn touch-steer-btn"
-            type="button"
-            aria-label="Steer Left"
-          >
+      <div ref={refs.vehLeftEl} id="touch-veh-left" className="touch-left-zone touch-veh-left" hidden={!driving}>
+        <div
+          ref={refs.vehSteerBaseEl}
+          id="touch-veh-steer-base"
+          className="touch-veh-steer-joy"
+          role="slider"
+          aria-label="Vehicle Steering Joystick"
+          aria-valuemin={-100}
+          aria-valuemax={100}
+          aria-valuenow={0}
+        >
+          <span className="steer-arrow is-left" aria-hidden="true">
             ◀
-          </button>
-          <button
-            ref={refs.steerRightBtn}
-            id="touch-steer-right"
-            className="touch-btn touch-steer-btn"
-            type="button"
-            aria-label="Steer Right"
-          >
+          </span>
+          <div ref={refs.vehSteerKnobEl} id="touch-veh-steer-knob" className="touch-veh-steer-knob" />
+          <span className="steer-arrow is-right" aria-hidden="true">
             ▶
-          </button>
-        </div>
-        <div className="touch-veh-actions-row">
-          <button ref={refs.exitBtn} id="touch-exit-btn" className="touch-btn touch-pill-btn" type="button">
-            🚪 Exit
-          </button>
-          <button ref={refs.camBtn} id="touch-cam-btn" className="touch-btn touch-pill-btn" type="button" hidden>
-            🎥 Cam
-          </button>
+          </span>
         </div>
       </div>
 
-      <div ref={refs.footRightEl} id="touch-foot-right" className="touch-right-zone">
+      <div ref={refs.footRightEl} id="touch-foot-right" className="touch-right-zone" hidden={driving}>
         <div className="touch-context-row">
-          <button ref={refs.interactBtn} id="touch-interact-btn" className="touch-btn touch-ctx-btn" type="button" hidden>
-            🤝 Interact
+          <button ref={refs.interactBtn} id="touch-interact-btn" className="touch-btn touch-ctx-btn" type="button" hidden={driving || !s.interactLabel}>
+            {s.interactLabel || '🤝 Interact'}
           </button>
-          <button ref={refs.driveBtn} id="touch-drive-btn" className="touch-btn touch-ctx-btn" type="button" hidden>
-            🚜 Drive
+          <button ref={refs.driveBtn} id="touch-drive-btn" className="touch-btn touch-ctx-btn" type="button" hidden={driving || !s.driveLabel}>
+            {s.driveLabel || '🚜 Drive'}
           </button>
-          <button ref={refs.useBtn} id="touch-use-btn" className="touch-btn touch-ctx-btn" type="button" hidden>
+          <button ref={refs.useBtn} id="touch-use-btn" className="touch-btn touch-ctx-btn" type="button" hidden={driving || !s.hasConsumable}>
             💊 Use
           </button>
-          <button ref={refs.modeBtn} id="touch-mode-btn" className="touch-btn touch-ctx-btn" type="button" hidden>
-            🔁 AUTO
+          <button ref={refs.modeBtn} id="touch-mode-btn" className="touch-btn touch-ctx-btn" type="button" hidden={driving || !s.canToggleMode}>
+            {s.canToggleMode ? `🔁 ${s.fireModeLabel || 'AUTO'}` : '🔁 AUTO'}
           </button>
         </div>
         <div className="pubg-action-arc">
@@ -247,8 +268,9 @@ export function TouchControls() {
             className="touch-btn pubg-circle-btn pubg-arc-aim"
             type="button"
             aria-label="Scope / Aim"
+            hidden={driving || !s.hasAimAction}
           >
-            🎯
+            {s.aimIcon || '🎯'}
           </button>
           <button
             ref={refs.jumpBtn}
@@ -265,7 +287,7 @@ export function TouchControls() {
             className="touch-btn pubg-circle-btn pubg-arc-reload"
             type="button"
             aria-label="Reload"
-            hidden
+            hidden={driving || !s.hasGun}
           >
             🔄
           </button>
@@ -275,6 +297,7 @@ export function TouchControls() {
             className="touch-btn pubg-fire-trigger"
             type="button"
             aria-label="Fire / Action"
+            hidden={driving || !s.hasPrimaryAction}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -283,55 +306,89 @@ export function TouchControls() {
               />
             </svg>
             <span ref={refs.fireLabelEl} id="touch-fire-label">
-              FIRE
+              {s.fireShortLabel || 'FIRE'}
             </span>
           </button>
         </div>
       </div>
 
-      <div ref={refs.vehRightEl} id="touch-veh-right" className="touch-right-zone" hidden>
-        <div ref={refs.tractorRowEl} id="touch-tractor-row" className="touch-context-row" hidden>
-          <button ref={refs.hitchBtn} id="touch-hitch-btn" className="touch-btn touch-ctx-btn" type="button">
-            🔗 Hitch
-          </button>
-          <button ref={refs.toolBtn} id="touch-tool-btn" className="touch-btn touch-ctx-btn" type="button">
-            ▶️ Start
-          </button>
-          <button ref={refs.undoBtn} id="touch-undo-btn" className="touch-btn touch-ctx-btn" type="button" hidden>
-            ↩ Undo
-          </button>
-          <button ref={refs.refillBtn} id="touch-refill-btn" className="touch-btn touch-ctx-btn" type="button">
-            💧 Refill
-          </button>
-          <button
-            ref={refs.vehInteractBtn}
-            id="touch-veh-interact-btn"
-            className="touch-btn touch-ctx-btn"
-            type="button"
-            hidden
-          >
-            💲 Sell
-          </button>
+      <div ref={refs.vehRightEl} id="touch-veh-right" className="touch-right-zone touch-veh-right" hidden={!driving}>
+        <div className="touch-veh-side-stack">
+          <div className="touch-veh-top-pills">
+            <button
+              ref={refs.exitBtn}
+              id="touch-exit-btn"
+              className="touch-btn touch-ctx-btn touch-exit-pill"
+              type="button"
+              aria-label="Exit Vehicle"
+            >
+              🚪 Exit
+            </button>
+          </div>
+          <div ref={refs.tractorRowEl} id="touch-tractor-row" className="touch-context-row" hidden={!showTractorRow}>
+            <button ref={refs.hitchBtn} id="touch-hitch-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.canHitch}>
+              {s.hasAttached ? '🔓 Detach' : '🔗 Hitch'}
+            </button>
+            <button ref={refs.toolBtn} id="touch-tool-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.hasAttached}>
+              {s.toolActive ? '⏸️ Stop' : '▶️ Start'}
+            </button>
+            <button ref={refs.undoBtn} id="touch-undo-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.canUndoPlow}>
+              ↩ Undo
+            </button>
+            <button ref={refs.refillBtn} id="touch-refill-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.refillLabel}>
+              {s.refillLabel || '💧 Refill'}
+            </button>
+            <button
+              ref={refs.vehInteractBtn}
+              id="touch-veh-interact-btn"
+              className="touch-btn touch-ctx-btn"
+              type="button"
+              hidden={!isTractor || !s.vehInteractLabel}
+            >
+              {s.vehInteractLabel || '💲 Sell'}
+            </button>
+          </div>
+          <div ref={refs.tankRowEl} id="touch-tank-row" className="touch-context-row" hidden={!isTank}>
+            <button
+              ref={refs.tankFireBtn}
+              id="touch-tank-fire-btn"
+              className="touch-btn touch-primary-btn touch-cannon-btn"
+              type="button"
+            >
+              💥 Fire 120mm
+            </button>
+          </div>
         </div>
-        <div ref={refs.tankRowEl} id="touch-tank-row" className="touch-context-row" hidden>
+
+        <div id="touch-veh-throttle-pill" className="touch-veh-throttle-pill" aria-label="Forward and backward controls">
           <button
-            ref={refs.tankFireBtn}
-            id="touch-tank-fire-btn"
-            className="touch-btn touch-primary-btn touch-cannon-btn"
+            ref={refs.fwdBtn}
+            id="touch-fwd-btn"
+            className="touch-btn touch-throttle-btn is-fwd"
             type="button"
+            aria-label="Forward"
           >
-            💥 Fire 120mm
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 5.4l-6.6 6.6 1.8 1.8L12 9l4.8 4.8 1.8-1.8L12 5.4zm0 6.2l-6.6 6.6 1.8 1.8L12 15.2l4.8 4.8 1.8-1.8-6.6-6.6z"
+              />
+            </svg>
           </button>
-        </div>
-        <div className="touch-pedals-row">
-          <button ref={refs.brakeBtn} id="touch-brake-btn" className="touch-btn touch-pedal-btn is-brake" type="button">
-            🛑
-          </button>
-          <button ref={refs.revBtn} id="touch-rev-btn" className="touch-btn touch-pedal-btn is-rev" type="button">
-            ▼ Rev
-          </button>
-          <button ref={refs.gasBtn} id="touch-gas-btn" className="touch-btn touch-pedal-btn is-gas" type="button">
-            ▲ Gas
+          <div className="touch-throttle-divider" aria-hidden="true" />
+          <button
+            ref={refs.bwdBtn}
+            id="touch-bwd-btn"
+            className="touch-btn touch-throttle-btn is-bwd"
+            type="button"
+            aria-label="Backward"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 18.6l6.6-6.6-1.8-1.8L12 15l-4.8-4.8-1.8 1.8 6.6 6.6zm0-6.2l6.6-6.6-1.8-1.8L12 8.8 7.2 4 5.4 5.8 12 12.4z"
+              />
+            </svg>
           </button>
         </div>
       </div>

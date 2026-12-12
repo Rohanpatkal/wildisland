@@ -8,7 +8,7 @@ import {
   evaluatePurchaseAction,
   filterCatalogItems,
 } from '../../src/ui/panels/StoreAndFarmingUI.js';
-import { TouchControlsUI } from '../../src/ui/panels/TouchControlsUI.js';
+import { TouchControlsUI, mapTouchToGameAxes } from '../../src/ui/panels/TouchControlsUI.js';
 import { VehicleHUDUI } from '../../src/ui/panels/VehicleHUDUI.js';
 
 function createFakeEl(initial = {}) {
@@ -131,7 +131,7 @@ assert.equal(vControlsToggle.getAttribute('aria-expanded'), 'true');
 vHud.update(null);
 assert.equal(vRoot.hidden, true);
 
-// 6. TouchControlsUI: Foot Rifle Fire Mode + Tractor Undo (X) + Center Cam (C)
+// 6. TouchControlsUI: Foot Rifle Fire Mode + Tractor Undo (X) + Steering Joy + Forward/Rev Rocker + Exit (V)
 const hadWindow = 'window' in globalThis;
 const prevWindow = globalThis.window;
 globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -144,6 +144,10 @@ const touchRefs = {
   vehRightEl: createFakeEl(),
   tractorRowEl: createFakeEl(),
   tankRowEl: createFakeEl(),
+  vehSteerBaseEl: createFakeEl({
+    getBoundingClientRect: () => ({ left: 20, top: 200, width: 120, height: 120 }),
+  }),
+  vehSteerKnobEl: createFakeEl(),
   fireBtn: createFakeEl(),
   fireLabelEl: createFakeEl(),
   fireLeftBtn: createFakeEl(),
@@ -154,19 +158,15 @@ const touchRefs = {
   useBtn: createFakeEl(),
   interactBtn: createFakeEl(),
   driveBtn: createFakeEl(),
-  steerLeftBtn: createFakeEl(),
-  steerRightBtn: createFakeEl(),
   exitBtn: createFakeEl(),
-  camBtn: createFakeEl(),
   hitchBtn: createFakeEl(),
   toolBtn: createFakeEl(),
   undoBtn: createFakeEl(),
   refillBtn: createFakeEl(),
   vehInteractBtn: createFakeEl(),
   tankFireBtn: createFakeEl(),
-  brakeBtn: createFakeEl(),
-  revBtn: createFakeEl(),
-  gasBtn: createFakeEl(),
+  fwdBtn: createFakeEl(),
+  bwdBtn: createFakeEl(),
 };
 const touchUI = new TouchControlsUI({ refs: touchRefs, uiConfig: uiCfg.touch });
 touchUI.bindInput(input);
@@ -195,16 +195,55 @@ touchUI.updateState(true, {
   refillLabel: '',
   vehInteractLabel: '🌱 Grass Mode',
 });
-assert.equal(touchRefs.camBtn.hidden, false);
+assert.equal(touchRefs.vehLeftEl.hidden, false);
+assert.equal(touchRefs.vehRightEl.hidden, false);
 assert.equal(touchRefs.undoBtn.hidden, false);
 assert.equal(touchRefs.vehInteractBtn.hidden, false);
 touchRefs.undoBtn.dispatchEvent('click');
 assert.equal(input.isRestoreGrassPressed(), true, 'Tapping Undo must pulse KeyX');
-touchRefs.camBtn.dispatchEvent('click');
-assert.equal(input.isCelebratePressed(), true, 'Tapping Cam must pulse KeyC');
+
+// Circular Steering Joystick: left -> right < 0, center forward stays 0, release -> 0
+touchRefs.vehSteerBaseEl.dispatchEvent('touchstart', {
+  changedTouches: [{ identifier: 1, clientX: 40, clientY: 260 }],
+});
+assert.ok(input.getMoveAxes().right < -0.5, 'Dragging steering left must steer left');
+assert.equal(input.getMoveAxes().forward, 0, 'Left steering joystick must not apply throttle');
+touchRefs.vehSteerBaseEl.dispatchEvent('touchmove', {
+  changedTouches: [{ identifier: 1, clientX: 120, clientY: 260 }],
+});
+assert.ok(input.getMoveAxes().right > 0.5, 'Dragging steering right must steer right');
+touchRefs.vehSteerBaseEl.dispatchEvent('touchend', {
+  changedTouches: [{ identifier: 1, clientX: 120, clientY: 260 }],
+});
+assert.equal(input.getMoveAxes().right, 0, 'Releasing steering joystick must reset steering to center');
+
+// Forward & Backward vertical rocker hold/release
+touchRefs.fwdBtn.dispatchEvent('touchstart', { changedTouches: [{ identifier: 2 }] });
+assert.equal(input.getMoveAxes().forward, 1, 'Holding Forward arrow must drive forward');
+touchRefs.fwdBtn.dispatchEvent('touchend', { changedTouches: [{ identifier: 2 }] });
+assert.equal(input.getMoveAxes().forward, 0, 'Releasing Forward arrow must stop input');
+
+touchRefs.bwdBtn.dispatchEvent('touchstart', { changedTouches: [{ identifier: 3 }] });
+assert.equal(input.getMoveAxes().forward, -1, 'Holding Backward arrow must reverse');
+touchRefs.bwdBtn.dispatchEvent('touchend', { changedTouches: [{ identifier: 3 }] });
+assert.equal(input.getMoveAxes().forward, 0, 'Releasing Backward arrow must stop reverse input');
+
+touchRefs.exitBtn.dispatchEvent('click');
+assert.equal(input.isQuitOrThrowPressed(), true, 'Tapping Exit Vehicle must pulse KeyQ');
+
+touchRefs.driveBtn.dispatchEvent('click');
+assert.equal(input.isVehicleInteractPressed(), true, 'Tapping Drive Vehicle must pulse KeyF');
+
+touchRefs.useBtn.dispatchEvent('click');
+assert.equal(input.isUseItemPressed(), true, 'Tapping Use Consumable must pulse KeyV');
 
 input._onKeyDown({ code: 'KeyO', target: { tagName: 'CANVAS' } });
 assert.equal(input.isFarmHubPressed(), true, 'KeyO should open Farming Hub');
+
+// CSS portrait-to-landscape (+90deg) touch mapping check
+assert.deepEqual(mapTouchToGameAxes(12, -8, false), { dx: 12, dy: -8 });
+assert.deepEqual(mapTouchToGameAxes(-10, 25, true), { dx: 25, dy: 10 });
+
 if (hadWindow) globalThis.window = prevWindow;
 else delete globalThis.window;
 
@@ -222,19 +261,40 @@ const collectJsx = (dir) => {
 const uiSources = fs.readFileSync('index.html', 'utf8') + collectJsx('src/components');
 assert.ok(uiSources.includes('id="root"'), 'Expected React root mount in index.html');
 for (const id of [
+  'top-env-pill',
+  'coins-add-btn',
   'farm-hub-toggle',
-  'menu-farm-toggle',
-  'veh-controls-toggle',
+  'bag-toggle',
+  'menu-toggle',
+  'veh-health-card',
+  'veh-kph',
+  'veh-fuel-pct',
   'shop-search-input',
   'shop-location-notice',
   'shop-confirm-row',
   'touch-mode-btn',
   'touch-undo-btn',
-  'touch-cam-btn',
+  'touch-veh-steer-base',
+  'touch-veh-throttle-pill',
+  'touch-fwd-btn',
+  'touch-bwd-btn',
+  'touch-exit-btn',
 ]) {
   assert.ok(uiSources.includes(`id="${id}"`), `Expected UI component id="${id}" in React tree`);
 }
-assert.ok(!uiSources.includes('id="veh-coins"'), 'Duplicate veh-coins should stay removed');
-assert.ok(!uiSources.includes('id="veh-alert-2"'), 'Dead veh-alert-2 should stay removed');
+for (const removedId of [
+  'veh-coins',
+  'veh-alert-2',
+  'veh-rpm',
+  'veh-controls-toggle',
+  'touch-cam-btn',
+  'touch-steer-left',
+  'touch-steer-right',
+  'touch-gas-btn',
+  'touch-rev-btn',
+  'touch-brake-btn',
+]) {
+  assert.ok(!uiSources.includes(`id="${removedId}"`), `Removed id="${removedId}" must not exist in React tree`);
+}
 
 console.log('ALL STAGE 6 UI AUTOMATED CHECKS PASSED (7 suites)');

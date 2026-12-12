@@ -16,6 +16,10 @@ function createInitialState() {
       freeLook: false,
       fps: null,
       compassText: 'N · 0°',
+      weatherIcon: '☀️',
+      weatherText: 'Clear 24°C',
+      clockStr: '06:30',
+      dateStr: 'Aug 1',
     },
     vitals: {
       health: 100,
@@ -31,11 +35,11 @@ function createInitialState() {
     inventory: {
       open: false,
       hotbarSize: 9,
-      totalSize: 36,
+      totalSize: 18,
       selectedSlot: 0,
       pickedSlotIndex: null,
       selectedLabel: '',
-      slots: Array(36).fill(null),
+      slots: Array(18).fill(null),
     },
     weapon: null,
     crosshair: { visible: false, spreadRatio: 0.4, adsActive: false },
@@ -203,7 +207,7 @@ export class UIStore {
   }
 
   setActions(actions) {
-    this.actions = { ...this.actions, ...actions };
+    Object.assign(this.actions, actions);
   }
 
   setRef(key, value) {

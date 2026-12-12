@@ -38,7 +38,15 @@ assert.equal(mockPlayer.health, 60);
 // 2. ShopCatalog & MarketSystem
 assert.equal(SELL_VALUES.crop, 22);
 assert.equal(SHOP_CATEGORIES.length, 8);
-assert.equal(SHOP_CATALOG.length, 23);
+assert.equal(SHOP_CATALOG.length, 24);
+assert.ok(SHOP_CATALOG.some((i) => i.id === 'silo' && i.type === 'item'), 'Grain Silo should be buyable from Store');
+
+// 2b. 0.2.1 Inventory 3x3 backpack size + dropOneFromSelected + custom Silo locations
+assert.equal(inv.hotbarSize, 9);
+assert.equal(inv.totalSize, 18, 'Inventory must be 9 hotbar + 3x3 (9) backpack = 18 slots');
+const dropRes = inv.dropOneFromSelected();
+assert.equal(dropRes.dropped, true);
+assert.equal(dropRes.id, 'bandage');
 
 const market = new MarketSystem();
 assert.equal(market.getPrice('crop'), 22);

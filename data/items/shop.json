@@ -319,6 +319,23 @@
       ]
     },
     {
+      "id": "silo",
+      "category": "base_harvest",
+      "modelKey": "storageSilo",
+      "badge": "STORAGE",
+      "name": "Grain Silo",
+      "icon": "🏛️",
+      "price": 120,
+      "amount": 1,
+      "type": "item",
+      "description": "Buy and place your Grain Silo anywhere on the island to store Wheat, Wood, Stone & Gold.",
+      "stats": [
+        ["Capacity", "200 Items"],
+        ["Placement", "Anywhere on Land"],
+        ["Usage", "LMB Place · G Open"]
+      ]
+    },
+    {
       "id": "bandage",
       "category": "supplies",
       "name": "Bandage",

@@ -41,11 +41,13 @@ export function CombatOverlays() {
       </div>
 
       <aside className="pirate-radar-box" id="pirate-radar-box" aria-label="Island tactical radar">
-        <canvas ref={radarCanvasRef} id="pirate-radar-canvas" width={128} height={128} />
+        <canvas
+          ref={radarCanvasRef}
+          id="pirate-radar-canvas"
+          width={168}
+          height={168}
+        />
         <span className="radar-dir radar-n">N</span>
-        <span className="radar-dir radar-s">S</span>
-        <span className="radar-dir radar-e">E</span>
-        <span className="radar-dir radar-w">W</span>
       </aside>
 
       <div
