@@ -122,7 +122,12 @@ function wildlandMpRelayPlugin() {
 export default defineConfig({
   base: './',
   cacheDir: path.join(os.tmpdir(), 'wildland-vite-cache'),
-  plugins: [react(), wildlandMpRelayPlugin()],
+  plugins: [
+    react({
+      exclude: [/[\\/]node_modules[\\/]/, /[\\/]wildland-vite-cache[\\/]/],
+    }),
+    wildlandMpRelayPlugin(),
+  ],
   server: {
     host: true,
     port: 5173,
