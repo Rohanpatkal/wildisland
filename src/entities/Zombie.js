@@ -4,7 +4,6 @@ import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
 import { circleIntersectsObstacleXZ } from '../lib/CollisionUtils.js';
 import { createHealthBarWidget } from '../lib/HealthBarWidget.js';
 import { shortestAngleDiff } from '../lib/MathUtils.js';
-import { ZombieWaveManager } from '../systems/combat/ZombieWaveManager.js';
 
 export const ZOMBIE_SPECS = defaultDataRegistry.getAll('zombies');
 const ZOMBIE_LOOP_ONCE = new Set(['Attack', 'Death']);
@@ -562,5 +561,3 @@ export class Zombie {
     this._localDisposables.length = 0;
   }
 }
-
-export { ZombieWaveManager, ZombieWaveManager as ZombieManager };

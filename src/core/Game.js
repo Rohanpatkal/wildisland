@@ -20,7 +20,7 @@ import { SELL_VALUES } from '../entities/ShopCatalog.js';
 import { Tank } from '../entities/Tank.js';
 import { FarmEquipment, Tractor } from '../entities/Tractor.js';
 import { Vehicle } from '../entities/Vehicle.js';
-import { ZombieManager } from '../entities/Zombie.js';
+import { ZombieManager } from '../systems/combat/ZombieWaveManager.js';
 import { FarmSystem } from '../world/FarmSystem.js';
 import { PirateRaidManager } from '../world/PirateRaidManager.js';
 import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';

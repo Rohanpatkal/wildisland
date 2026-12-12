@@ -40,6 +40,7 @@ export class ZombieWaveManager {
 
     this._arrowStep = new THREE.Vector3();
     this._arrowLookTarget = new THREE.Vector3();
+    this._nearbyObs = [];
 
     this.blastPool = new ObjectPool({
       create: () => {
@@ -412,11 +413,14 @@ export class ZombieWaveManager {
         }
       }
 
+      const zObs = world?.queryNearbyObstacles
+        ? world.queryNearbyObstacles(z.mesh.position.x, z.mesh.position.z, 3.6, this._nearbyObs)
+        : (world?.obstacles || []);
       const dmg = z.update(
         dt,
         nearestTarget.pos,
         cameraPos,
-        world.obstacles,
+        zObs,
         (x, zz) => world.getFloorY(x, zz),
         this.zombies,
         reducedMotion,
@@ -500,7 +504,10 @@ export class ZombieWaveManager {
       }
 
       if (!removeArrow && world?.obstacles) {
-        for (const obs of world.obstacles) {
+        const arrowObs = world.queryNearbyObstacles
+          ? world.queryNearbyObstacles(a.pos.x, a.pos.z, 2.5, this._nearbyObs)
+          : world.obstacles;
+        for (const obs of arrowObs) {
           if (obs.radius <= 0) continue;
           const dx = a.pos.x - obs.x;
           const dz = a.pos.z - obs.z;

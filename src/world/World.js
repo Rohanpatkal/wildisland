@@ -1471,6 +1471,7 @@ export class World {
     });
     const col = { x, z, radius: 0.72 * scale, decoStoneId: id };
     this.obstacles.push(col);
+    this.obstacleGrid.insert(col);
     const stone = { id, x, z, mesh, col, meshChildren };
     this.decoStones.push(stone);
     return stone;
@@ -1492,6 +1493,7 @@ export class World {
     if (bestIdx === -1) return false;
     const stone = this.decoStones[bestIdx];
     this.scene.remove(stone.mesh);
+    this.obstacleGrid.remove(stone.col);
     this.obstacles = this.obstacles.filter((o) => o.decoStoneId !== stone.id);
     const removedSet = new Set(stone.meshChildren);
     this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
@@ -1729,5 +1731,6 @@ export class World {
         }
       }
     }
+    this.rebuildObstacleGrid();
   }
 }

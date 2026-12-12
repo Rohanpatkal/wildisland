@@ -3,8 +3,8 @@ import * as THREE from 'three';
 
 import { WEAPONS, WeaponSystem } from '../../src/core/WeaponSystem.js';
 import { Inventory } from '../../src/entities/Inventory.js';
-import { Zombie, ZombieManager, ZOMBIE_SPECS } from '../../src/entities/Zombie.js';
-import { ZombieWaveManager } from '../../src/systems/combat/ZombieWaveManager.js';
+import { Zombie, ZOMBIE_SPECS } from '../../src/entities/Zombie.js';
+import { ZombieManager, ZombieWaveManager } from '../../src/systems/combat/ZombieWaveManager.js';
 
 // 1. WeaponSystem DataRegistry & Pooled Bullets / Sparks
 assert.equal(WEAPONS.rifle.damage, 30);

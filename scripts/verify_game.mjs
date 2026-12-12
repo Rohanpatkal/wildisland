@@ -20,7 +20,8 @@ import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../src/entities/Shop
 import { Tank } from '../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../src/entities/Tractor.js';
 import { Vehicle } from '../src/entities/Vehicle.js';
-import { Zombie, ZombieManager } from '../src/entities/Zombie.js';
+import { Zombie } from '../src/entities/Zombie.js';
+import { ZombieManager } from '../src/systems/combat/ZombieWaveManager.js';
 import { FarmSystem } from '../src/world/FarmSystem.js';
 import { PirateRaidManager } from '../src/world/PirateRaidManager.js';
 import { computeIslandDevelopmentScore, PIRATE_FACTIONS, RAID_STATES, selectFactionForProgression } from '../src/config/pirateFactions.js';

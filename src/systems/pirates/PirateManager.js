@@ -54,6 +54,7 @@ export class PirateManager {
     this._defaultBoatPos = new THREE.Vector3(32, 0, 0);
     this._defaultPlayerPos = new THREE.Vector3(0, 0, 0);
     this._knockVec = new THREE.Vector3();
+    this._nearbyObs = [];
 
     this.cannonBallGeo = new THREE.SphereGeometry(0.28, 10, 8);
     this.cannonBallMat = new THREE.MeshStandardMaterial({
@@ -282,10 +283,13 @@ export class PirateManager {
       for (let i = this.pirates.length - 1; i >= 0; i -= 1) {
         const p = this.pirates[i];
         const wasDead = p.dead;
+        const pObs = world?.queryNearbyObstacles
+          ? world.queryNearbyObstacles(p.mesh.position.x, p.mesh.position.z, 3.6, this._nearbyObs)
+          : (world?.obstacles || []);
         const pRes = p.update(dt, {
           raidPhase: this.state,
           playerPos: playerPos || this._defaultPlayerPos,
-          obstacles: world?.obstacles || [],
+          obstacles: pObs,
           peers: this.pirates,
           boatPos,
           getFloorY: world ? (x, z) => world.getFloorY(x, z) : null,
