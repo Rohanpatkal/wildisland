@@ -1,5 +1,5 @@
 {
-  "startCoins": 150,
+  "startCoins": 100,
   "startClockMinutes": 480,
   "autoSaveIntervalSec": 12,
   "marketShiftSeconds": 50,

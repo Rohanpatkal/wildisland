@@ -244,7 +244,7 @@ export class InputManager {
   }
 
   getCameraTurn() {
-    return this.isDown('KeyE') ? -1 : 0;
+    return 0;
   }
 
   isFreeLookActive() {
@@ -346,7 +346,7 @@ export class InputManager {
   }
 
   isInventoryPressed() {
-    return this.wasPressed('KeyI') || this.wasPressed('Tab');
+    return this.wasPressed('KeyE') || this.wasPressed('Tab');
   }
 
   isUseItemPressed() {

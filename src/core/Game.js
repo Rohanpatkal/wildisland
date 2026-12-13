@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getDifficultyShopPrice, getDifficultySpec, getDifficultyUpgradeCost, normalizeDifficulty } from '../config/difficulty.js';
 import { GAME_SETTINGS } from '../config/settings.js';
 import { AssetLoader } from './AssetLoader.js';
 import { CameraController } from './CameraController.js';
@@ -16,16 +17,19 @@ import { Inventory } from '../entities/Inventory.js';
 import { MarketSystem } from '../entities/MarketSystem.js';
 import { Player } from '../entities/Player.js';
 import { SandCollector } from '../entities/SandCollector.js';
-import { SELL_VALUES } from '../entities/ShopCatalog.js';
+import { getStoreLevelInfo, SELL_VALUES, STORE_LEVELS } from '../entities/ShopCatalog.js';
+import { getOwnedSellValue } from '../ui/panels/StoreAndFarmingUI.js';
 import { Tank } from '../entities/Tank.js';
 import { FarmEquipment, Tractor } from '../entities/Tractor.js';
+import { Harvester, transferHarvesterToTrailer } from '../entities/Harvester.js';
 import { Vehicle } from '../entities/Vehicle.js';
 import { ZombieManager } from '../systems/combat/ZombieWaveManager.js';
 import { FarmSystem } from '../world/FarmSystem.js';
 import { PirateRaidManager } from '../world/PirateRaidManager.js';
-import { FUEL_SPOT, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
+import { computePlacementTarget, validateSandCollectorPlacement } from '../world/BuildingPlanner.js';
+import { DOCK_SPOT, FUEL_SPOT, PARKING_BAYS, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
-import { SurvivalSystem } from '../systems/player/SurvivalSystem.js';
+import { applyRespawnPenalties, SurvivalSystem } from '../systems/player/SurvivalSystem.js';
 
 /**
  * Coordinates game loop, zombie horde waves, resource gathering, guns, defensive fences,
@@ -44,7 +48,7 @@ export class Game {
     this.saveOpen = false;
     this.storageOpen = false;
     this.mpOpen = false;
-    this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor'
+    this.drivingMode = null; // null | 'vehicle' | 'tank' | 'tractor' | 'harvester'
     this.input = new InputManager(canvas, {
       canLockPointer: () =>
         !this.paused && !this.inventoryOpen && !this.shopOpen && !this.adminOpen && !this.controlsOpen && !this.settingsOpen && !this.layoutEditOpen && !this.saveOpen && !this.storageOpen && !this.mpOpen && !this.player?.dead,
@@ -54,7 +58,15 @@ export class Game {
     this.settingsManager = new SettingsManager();
     this.friendlyFire = false;
     this.remotePlayers = new Map();
-    this.activeDrivers = { vehicle: null, tank: null, tractor: null };
+    this.activeDrivers = {
+      vehicle: null,
+      tank: null,
+      tractor: null,
+      tractor2: null,
+      tractor3: null,
+      harvester: null,
+      harvester2: null,
+    };
     this._netPlayerSyncTimer = 0;
     this._netWorldSyncTimer = 0;
     this._recentSwing = false;
@@ -89,12 +101,23 @@ export class Game {
     this.vehicle = null;
     this.tank = null;
     this.tractor = null;
+    this.tractor2 = null;
+    this.tractor3 = null;
+    this.tractors = [];
+    this.activeTractor = null;
+    this.harvester = null;
+    this.harvester2 = null;
+    this.harvesters = [];
+    this.activeHarvester = null;
     this.equipments = [];
     this.sandCollectors = [];
 
     this.tuning = { ...GAME_SETTINGS.tuning };
     this.reducedMotion = GAME_SETTINGS.accessibility.reducedMotion;
-    this.coins = 150;
+    this.difficulty = 'normal';
+    this.difficultySpec = getDifficultySpec('normal');
+    this.coins = Number(defaultConfigManager.get('game', 'startCoins', 100));
+    this.storeLevel = 1;
     this.worldClockMinutes = 8 * 60; // Starts 08:00 Day 1
     this.driveSeconds = 0;
     this.toolCooldown = 0;
@@ -102,6 +125,9 @@ export class Game {
     this.toolWarnTimer = 0;
     this.tractorDustTimer = 0;
     this.plowRestoreMode = false;
+    this.buildRotationSteps = 0;
+    this.buildSnapEnabled = true;
+    this.lastDeathCause = 'other';
     this.survival = new SurvivalSystem({ configManager: defaultConfigManager });
     this.cameraController = new CameraController({ configManager: defaultConfigManager });
     this.elapsed = 0;
@@ -161,7 +187,7 @@ export class Game {
         this.paused = true;
         this.hud.setPaused(true);
       },
-      onCreateWorld: (name) => this.createAndStartWorld(name),
+      onCreateWorld: (name, difficulty) => this.createAndStartWorld(name, difficulty),
       onPlayWorld: (worldId) => this.playWorld(worldId),
       onRenameWorld: (worldId, nextName) => this.renameWorld(worldId, nextName),
       onDeleteWorld: (worldId) => this.deleteWorld(worldId),
@@ -169,8 +195,11 @@ export class Game {
       onImportSaveFile: (text) => this.importSaveFile(text),
       onToggleStorage: () => this.toggleStorage(),
       onPurchaseItem: (item) => this.purchaseShopItem(item),
+      onSellOwnedItem: (item) => this.sellOwnedItem(item),
+      onUpgradeStore: () => this.upgradeStore(),
       onSellResource: (id) => this.sellResource(id),
       onSellAll: () => this.sellAllResources(),
+      onSellHarvesterGrain: (id) => this._sellHarvesterGrain(this._getHarvesterById(id)),
       onDepositStorage: (id) => this._depositToStorage(id),
       onWithdrawStorage: (id) => this._withdrawFromStorage(id),
       onPickupSilo: () => this.pickupNearestSilo(),
@@ -180,6 +209,7 @@ export class Game {
       },
       onRespawn: () => this.respawnPlayer(),
       onReset: () => this.reset(),
+      onQuitGame: () => this.quitToMenu(),
       onSelectHotbarSlot: (index) => {
         this.inventory.selectSlot(index);
         this.hud.renderInventory(this.inventory);
@@ -283,6 +313,10 @@ export class Game {
       pistol: this.assets.clone('pistol'),
       axe: this.assets.clone('axe'),
       pickaxe: this.assets.clone('pickaxe'),
+      hoe: this.assets.clone('hoe'),
+      wateringcan: this.assets.clone('wateringCan'),
+      sickle: this.assets.clone('sickle'),
+      hammer: this.assets.clone('hammer'),
     });
     this.engine.scene.add(this.player.mesh);
 
@@ -292,19 +326,44 @@ export class Game {
     this.tank = new Tank(this.assets.clone('tank'));
     this.engine.scene.add(this.tank.mesh);
 
-    this.tractor = new Tractor(this.assets.clone('tractor'));
-    this.tractor.mesh.position.y = this.world.getFloorY(
-      this.tractor.mesh.position.x,
-      this.tractor.mesh.position.z
-    );
-    this.tractor.setOwned(false); // Player must buy Tractor separately from Store
-    this.engine.scene.add(this.tractor.mesh);
+    const makeTractor = (variant, modelKey) => {
+      const tr = new Tractor(this.assets.clone(modelKey), { variant });
+      tr.mesh.position.y = this.world.getFloorY(tr.mesh.position.x, tr.mesh.position.z);
+      tr.setOwned(false);
+      this.engine.scene.add(tr.mesh);
+      return tr;
+    };
+    this.tractor = makeTractor('tractor', 'tractor');
+    this.tractor2 = makeTractor('tractor2', 'tractor2');
+    this.tractor3 = makeTractor('tractor3', 'tractor3');
+    this.tractors = [this.tractor, this.tractor2, this.tractor3];
+    this.activeTractor = this.tractor;
+
+    const makeHarvester = (variant, modelKey) => {
+      const hv = new Harvester(this.assets.clone(modelKey), { variant });
+      hv.mesh.position.y = this.world.getFloorY(hv.mesh.position.x, hv.mesh.position.z);
+      hv.setOwned(false);
+      this.engine.scene.add(hv.mesh);
+      return hv;
+    };
+    this.harvester = makeHarvester('harvester', 'harvester');
+    this.harvester2 = makeHarvester('harvester2', 'harvester2');
+    this.harvesters = [this.harvester, this.harvester2];
+    this.activeHarvester = this.harvester;
 
     this.equipments = [
       new FarmEquipment('plow', 'Tractor Plow', -3.5, 7.5, Math.PI * 0.5, this.assets.clone('tractorPlow')),
       new FarmEquipment('seeder', 'Seed Drill', -3.5, 10.2, Math.PI * 0.5, this.assets.clone('tractorSeeder')),
       new FarmEquipment('pump', 'Water Sprayer', -3.5, 12.9, Math.PI * 0.5, this.assets.clone('tractorPump')),
       new FarmEquipment('trailer', 'Crop Trolley', -3.5, 15.6, Math.PI * 0.5, this.assets.clone('tractorTrailer')),
+      new FarmEquipment('plow2', 'Heavy 5-Share Plow', -6.5, 7.5, Math.PI * 0.5, this.assets.clone('tractorPlowMedium')),
+      new FarmEquipment('seeder2', 'Twin-Hopper Seed Drill', -6.5, 10.2, Math.PI * 0.5, this.assets.clone('tractorSeederMedium')),
+      new FarmEquipment('pump2', 'Twin-Tank Boom Sprayer', -6.5, 12.9, Math.PI * 0.5, this.assets.clone('tractorPumpMedium')),
+      new FarmEquipment('trailer2', 'Heavy Tandem Grain Wagon', -6.5, 15.6, Math.PI * 0.5, this.assets.clone('tractorTrailerMedium')),
+      new FarmEquipment('plow3', 'Titan 7-Share Plow', -9.5, 7.5, Math.PI * 0.5, this.assets.clone('tractorPlowHigh')),
+      new FarmEquipment('seeder3', 'Titan Pneumatic Seed Drill', -9.5, 10.2, Math.PI * 0.5, this.assets.clone('tractorSeederHigh')),
+      new FarmEquipment('pump3', 'Titan Wide-Boom Sprayer', -9.5, 12.9, Math.PI * 0.5, this.assets.clone('tractorPumpHigh')),
+      new FarmEquipment('trailer3', 'Titan Tri-Axle Grain Hopper', -9.5, 15.6, Math.PI * 0.5, this.assets.clone('tractorTrailerHigh')),
     ];
     for (const eq of this.equipments) {
       eq.mesh.position.y = this.world.getFloorY(eq.x, eq.z);
@@ -354,7 +413,10 @@ export class Game {
     this.tuning = { ...this.tuning, ...next };
     this.farm?.setGrowthDuration(this.tuning.wheatGrowthSeconds);
     this.world?.setTreeGrowthDuration(this.tuning.treeGrowthSeconds);
-    this.tractor?.setMaxSpeed(this.tuning.tractorSpeed);
+    const trMult = (Number(this.tuning.tractorSpeed) || 4.6) / 4.6;
+    for (const tr of this.tractors || []) {
+      tr.setMaxSpeed((tr.baseMaxRoadSpeed || 4.6) * trMult);
+    }
     this.vehicle?.setMaxSpeed(this.tuning.buggySpeed);
     this.tank?.setMaxSpeed(this.tuning.tankSpeed);
     this.zombies?.setWaveSettings({
@@ -663,7 +725,15 @@ export class Game {
     const wasClient = this.net.mode === 'client';
     this.net.disconnect();
     this._disposeRemotePlayers();
-    this.activeDrivers = { vehicle: null, tank: null, tractor: null };
+    this.activeDrivers = {
+      vehicle: null,
+      tank: null,
+      tractor: null,
+      tractor2: null,
+      tractor3: null,
+      harvester: null,
+      harvester2: null,
+    };
     this.friendlyFire = false;
     if (this.mpOpen) {
       this.hud.setMultiplayerOpen(true, this.net.getSummary(), false, Boolean(this.activeWorldId));
@@ -743,12 +813,29 @@ export class Game {
     return ok;
   }
 
-  createAndStartWorld(name = 'My WildLand Farm') {
+  setDifficulty(level = 'normal') {
+    const clean = normalizeDifficulty(level);
+    const spec = getDifficultySpec(clean);
+    this.difficulty = clean;
+    this.difficultySpec = spec;
+    this.market?.setDifficultyMultiplier?.(spec.sellPriceMult);
+    this.zombies?.setDifficulty?.(spec);
+    this.pirates?.setDifficulty?.(spec);
+    if (this.hud && this.market) {
+      this.hud.setMarket(this.market);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+    }
+    return spec;
+  }
+
+  createAndStartWorld(name = 'My WildLand Farm', difficulty = 'normal') {
     const cleanName = String(name || '').trim() || 'My WildLand Farm';
     if (this.activeWorldId) {
       this.saveActiveWorld({ silent: true });
     }
     this.reset({ clearActiveWorld: true });
+    const diffSpec = this.setDifficulty(difficulty);
+    this.coins = Number(diffSpec.startCoins ?? defaultConfigManager.get('game', 'startCoins', 100));
     const worldId = this.saves.createWorldId(cleanName);
     this.activeWorldId = worldId;
     this.activeWorldName = cleanName;
@@ -759,10 +846,11 @@ export class Game {
     this.paused = false;
     this.hud.setSaveOpen(false, null, this.activeWorldId);
     this.hud.setPaused(false);
+    this.hud.setCoins(this.coins);
     this.hud.setActiveWorldName(cleanName, 1);
     this.sound.playShopBuy();
     this.hud.showBanner(
-      `🌍 Created "${cleanName}"! Progress auto-saves automatically like Minecraft.`,
+      `🌍 Created "${cleanName}" (${diffSpec.icon} ${diffSpec.label})! Progress auto-saves automatically.`,
       3800
     );
   }
@@ -866,10 +954,16 @@ export class Game {
     const res = this.saves.applyPayload(this, raw, {
       sharedWorldOnly,
       createSandCollector: (angle, savedSc) => {
-        const sc = new SandCollector(angle, this.assets.clone('sandCollector'));
-        sc.fuel = Math.max(0, Number(savedSc.fuel) || 0);
+        const { model, animations } = this.assets.createInstance('sandCollector');
+        const sc = new SandCollector(angle, model, animations);
+        sc.setLevel(Number(savedSc.level) || 1);
+        sc.fuel = Math.max(0, Math.min(sc.maxFuel, Number(savedSc.fuel) || 0));
         sc.sandProgress = Math.max(0, Math.min(100, Number(savedSc.sandProgress) || 0));
         sc.completed = Boolean(savedSc.completed);
+        sc.expansionsDone = Math.max(0, Number(savedSc.expansionsDone ?? (sc.completed ? 1 : 0)));
+        sc.appliedSteps = Math.max(0, Math.min(8, Number(savedSc.appliedSteps ?? (sc.completed ? 8 : 0))));
+        sc.activeExpansionKey = savedSc.activeExpansionKey || null;
+        sc._syncBeaconColor?.();
         sc.placeOnShore(this.world);
         this.engine.scene.add(sc.mesh);
         return sc;
@@ -897,45 +991,53 @@ export class Game {
   _syncTouchHUD(weaponId, toolId, placeableId, nearCollector, adsActive) {
     if (!this.hud.touchEnabled) return;
     if (this.drivingMode) {
-      const eq = this.tractor?.attachedEquipment || null;
-      const nearEq = !eq ? this._findNearEquipment() : null;
-      const nearStore = this.tractor ? this.world.isNearStore(this.tractor.mesh.position, 3.2) : false;
-      const nearSilo = this.tractor ? this.storage.isNear(this.tractor.mesh.position, 5.5) : false;
+      const activeVeh = this._getActiveVehicle();
+      const tr = this.drivingMode === 'tractor' ? this._getActiveTractor() : null;
+      const hv = this.drivingMode === 'harvester' ? this._getActiveHarvester() : null;
+      const eq = tr?.attachedEquipment || null;
+      const nearEq = tr && !eq ? this._findNearEquipment(tr) : null;
+      const nearStore = activeVeh ? this.world.isNearStore(activeVeh.mesh.position, 3.6) : false;
+      const nearSilo = activeVeh ? this.storage.isNear(activeVeh.mesh.position, 5.8) : false;
+      const eqBase = eq?.baseType || eq?.type;
+      const nearHarvesterGrain = eqBase === 'trailer' && tr ? this._findNearHarvesterWithGrain(tr.mesh.position, 6.2) : null;
+      const nearTrailerSpace = hv ? this._findNearTrailerWithSpace(hv.mesh.position, 6.2) : null;
       let refillLabel = '';
-      if (eq?.type === 'seeder') refillLabel = '🌰 Seeds';
-      else if (eq?.type === 'pump') refillLabel = '💧 Water';
-      else if (eq?.type === 'trailer' && nearSilo) refillLabel = '📥 Load';
+      if (eqBase === 'seeder') refillLabel = '🌰 Seeds';
+      else if (eqBase === 'pump') refillLabel = '💧 Water';
+      else if (eqBase === 'trailer' && (nearHarvesterGrain || nearSilo)) refillLabel = '📥 Load';
+      else if (hv && hv.hopper > 0) refillLabel = `🎒 Bag (${hv.hopper})`;
       else if (
-        this.tractor &&
-        this.tractor.fuel < this.tractor.maxFuel &&
-        Math.hypot(this.tractor.mesh.position.x - FUEL_SPOT.x, this.tractor.mesh.position.z - FUEL_SPOT.z) <=
+        activeVeh &&
+        activeVeh.fuel < activeVeh.maxFuel &&
+        Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
           FUEL_SPOT.interactRadius
       ) {
         refillLabel = '⛽ Fuel';
       } else if (
-        this.tractor &&
-        this.tractor.health < this.tractor.maxHealth &&
-        Math.hypot(this.tractor.mesh.position.x - REPAIR_SPOT.x, this.tractor.mesh.position.z - REPAIR_SPOT.z) <=
+        activeVeh &&
+        activeVeh.health < activeVeh.maxHealth &&
+        Math.hypot(activeVeh.mesh.position.x - REPAIR_SPOT.x, activeVeh.mesh.position.z - REPAIR_SPOT.z) <=
           REPAIR_SPOT.interactRadius
       ) {
         refillLabel = '🔧 Repair';
       }
 
+      let vehInteractLabel = '';
+      if (hv && hv.hopper > 0 && nearStore) vehInteractLabel = `💲 Sell (${hv.hopper})`;
+      else if (hv && hv.hopper > 0 && nearTrailerSpace) vehInteractLabel = '🛺 To Trolley';
+      else if (hv && hv.hopper > 0 && nearSilo) vehInteractLabel = '🏛️ To Silo';
+      else if (eqBase === 'trailer' && nearStore && eq.supply > 0) vehInteractLabel = '💲 Sell';
+      else if (eqBase === 'trailer' && nearHarvesterGrain && eq.supply < eq.maxSupply) vehInteractLabel = '🌾 From Harvester';
+      else if (eqBase === 'plow') vehInteractLabel = this.plowRestoreMode ? '🌾 Plow Mode' : '🌱 Grass Mode';
+
       this.hud.setTouchHUDState({
         drivingMode: this.drivingMode,
         hasAttached: Boolean(eq),
-        canHitch: Boolean(eq || nearEq),
-        toolActive: Boolean(this.tractor?.toolActive),
-        canUndoPlow: eq?.type === 'plow',
+        canHitch: Boolean(tr && (eq || nearEq)),
+        toolActive: Boolean(hv ? hv.headerActive : tr?.toolActive),
+        canUndoPlow: eqBase === 'plow',
         refillLabel,
-        vehInteractLabel:
-          eq?.type === 'trailer' && nearStore && eq.supply > 0
-            ? '💲 Sell'
-            : eq?.type === 'plow'
-              ? this.plowRestoreMode
-                ? '🌾 Plow Mode'
-                : '🌱 Grass Mode'
-              : '',
+        vehInteractLabel,
       });
       return;
     }
@@ -944,23 +1046,31 @@ export class Game {
     const sel = this.inventory.getSelectedItem();
     const isConsumable = Boolean(sel?.meta?.heal || sel?.meta?.energy);
     const hasGun = weaponId === 'rifle' || weaponId === 'pistol';
-    const hasPlace = Boolean(placeableId);
-    const hasPrimaryAction = hasGun || Boolean(toolId) || hasPlace;
+    const hasPlace = Boolean(placeableId) || sel?.id === 'wheatseed';
+    const hasPrimaryAction = true;
     const fireShortLabel = hasGun
       ? 'FIRE'
       : toolId === 'axe'
         ? 'CHOP'
         : toolId === 'pickaxe'
           ? 'MINE'
-          : placeableId === 'fence'
-            ? 'PLACE'
-            : placeableId === 'sapling'
-              ? 'PLANT'
-              : placeableId === 'decostone'
-                ? 'STONE'
-                : placeableId === 'sandcollector'
-                  ? 'DEPLOY'
-                  : 'FIRE';
+          : toolId === 'hoe'
+            ? 'TILL'
+            : toolId === 'wateringcan'
+              ? 'WATER'
+              : toolId === 'sickle'
+                ? 'CUT'
+                : toolId === 'hammer'
+                  ? 'HAMMER'
+                  : sel?.id === 'wheatseed' || placeableId === 'sapling'
+                ? 'PLANT'
+                : placeableId === 'fence' || placeableId === 'silo'
+                  ? 'PLACE'
+                  : placeableId === 'decostone'
+                    ? 'STONE'
+                    : placeableId === 'sandcollector'
+                      ? 'DEPLOY'
+                      : 'PUNCH';
 
     let interactLabel = '';
     if (nearCollector) {
@@ -972,19 +1082,27 @@ export class Game {
     }
 
     let driveLabel = '';
-    if (this.tractor?.isNear(pos)) driveLabel = '🚜 Tractor';
-    else if (this.tank?.isNear(pos)) driveLabel = '🛡️ Tank';
-    else if (this.vehicle?.isNear(pos)) driveLabel = '🚙 Buggy';
+    const nearestVeh = this._findNearestDrivableVehicle(pos);
+    if (nearestVeh) driveLabel = nearestVeh.touchLabel;
 
     this.hud.setTouchHUDState({
       drivingMode: null,
       hasPrimaryAction,
       fireShortLabel,
-      hasAimAction: hasGun || placeableId === 'fence' || placeableId === 'decostone',
+      hasAimAction:
+        hasGun ||
+        toolId === 'hoe' ||
+        placeableId === 'fence' ||
+        placeableId === 'decostone' ||
+        placeableId === 'silo',
       aimIcon: hasGun ? '🎯' : '♻️',
       aimActive: adsActive,
       hasGun,
-      canToggleMode: weaponId === 'rifle',
+      canRefillCan:
+        toolId === 'wateringcan' ||
+        (Boolean(nearCollector?.completed) && nearCollector.canStartNextCycle(this.world.expansions)) ||
+        (Boolean(placeableId) && ['fence', 'decostone', 'silo'].includes(placeableId)),
+      canToggleMode: weaponId === 'rifle' || (Boolean(placeableId) && placeableId !== 'sandcollector'),
       fireModeLabel: this.weapons?.weaponStates?.[weaponId]?.mode || 'AUTO',
       hasConsumable: isConsumable,
       interactLabel,
@@ -1016,7 +1134,7 @@ export class Game {
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
     }
-    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory);
+    this.hud.setShopOpen(this.shopOpen, this.coins, this._getOwnership(), this.inventory, 'store');
   }
 
   toggleFarmHub(preferredTab = 'farming') {
@@ -1042,9 +1160,35 @@ export class Game {
   }
 
   _handleInteractG() {
+    if (this.drivingMode === 'harvester') {
+      const hv = this._getActiveHarvester();
+      if (!hv) return;
+      if (this.world.isNearStore(hv.mesh.position, 3.6)) {
+        this._sellHarvesterGrain(hv);
+        return;
+      }
+      const nearTrailer = this._findNearTrailerWithSpace(hv.mesh.position, 6.2);
+      if (nearTrailer) {
+        if (hv.hopper <= 0) {
+          this.hud.showBanner(`${hv.displayName} Grain Hopper is empty! Harvest ripe Wheat (N) first.`, 1800);
+          return;
+        }
+        this._transferHarvesterToTrailer(hv, nearTrailer);
+        return;
+      }
+      if (this.storage.isNear(hv.mesh.position, 5.8)) {
+        this._storeHarvesterGrainInSilo(hv);
+        return;
+      }
+      this.hud.showBanner('Drive near West Store to sell Wheat (G), Crop Trolley (G), Silo (G), or press R for Bag!', 2400);
+      return;
+    }
+
     if (this.drivingMode === 'tractor') {
-      const eq = this.tractor?.attachedEquipment;
-      if (eq?.type === 'plow') {
+      const tr = this._getActiveTractor();
+      const eq = tr?.attachedEquipment;
+      const eqBase = eq?.baseType || eq?.type;
+      if (eqBase === 'plow') {
         this.plowRestoreMode = !this.plowRestoreMode;
         this.sound.playClick(this.plowRestoreMode ? 520 : 720, 0.06);
         this.hud.showBanner(
@@ -1055,16 +1199,25 @@ export class Game {
         );
         return;
       }
-      if (eq?.type === 'trailer') {
-        if (this.world.isNearStore(this.tractor.mesh.position, 3.2)) {
+      if (eqBase === 'trailer') {
+        if (this.world.isNearStore(tr.mesh.position, 3.2)) {
           this._sellTractorTrailerCargo();
           return;
         }
-        if (this.storage.isNear(this.tractor.mesh.position, 5.2)) {
+        const nearHv = this._findNearHarvesterWithGrain(tr.mesh.position, 6.2);
+        if (nearHv) {
+          if (eq.supply >= eq.maxSupply) {
+            this.hud.showBanner(`${eq.name} is full (${eq.supply}/${eq.maxSupply})! Sell at West Store (G).`, 2000);
+            return;
+          }
+          this._transferHarvesterToTrailer(nearHv, eq);
+          return;
+        }
+        if (this.storage.isNear(tr.mesh.position, 5.2)) {
           this._refillTractorTool();
           return;
         }
-        this.hud.showBanner('Drive Crop Trolley near the West Store to sell or near Silo (G/R) to load!', 2200);
+        this.hud.showBanner(`Drive ${eq.name} near the West Store to sell, or near Harvester/Silo (G/R) to load!`, 2300);
       }
       return;
     }
@@ -1135,7 +1288,8 @@ export class Game {
         return;
       }
 
-      const used = collector.addFuel(1);
+      const neededWood = Math.max(1, Math.ceil((collector.maxFuel - collector.fuel) / 50));
+      const used = collector.addFuel(Math.min(woodCount, neededWood));
       if (used > 0) {
         this.inventory.consumeItem('wood', used);
         this.sound.playChopWood();
@@ -1143,7 +1297,7 @@ export class Game {
         this.hud.setResources(this.inventory);
         this._emitWorldAction('fuel_collector', { angle: collector.angle, amount: used });
         this.hud.showBanner(
-          `🪵 Added Wood fuel! Fuel: ${Math.round(collector.fuel)}% · Sand: ${Math.round(collector.sandProgress)}%`,
+          `🪵 Added ${used} Wood fuel! Fuel: ${Math.round(collector.fuel)}% · Sand: ${Math.round(collector.sandProgress)}%`,
           1800
         );
       }
@@ -1152,33 +1306,273 @@ export class Game {
     this.toggleShop();
   }
 
+  _restartSandCollectorCycle(collector) {
+    if (!collector || !collector.completed) return false;
+    if (!collector.canStartNextCycle(this.world.expansions)) {
+      this.hud.showBanner('This shore sector reached max expansion (+3 tiles)! Press G to Pick Up & relocate.', 2600);
+      return false;
+    }
+    const woodCount = this.inventory.getItemCount('wood');
+    if (woodCount <= 0) {
+      this.hud.showBanner('Need 🪵 Wood fuel to start the next shore expansion cycle!', 2200);
+      return false;
+    }
+    collector.restartCycle();
+    const needed = Math.max(1, Math.ceil((collector.maxFuel - collector.fuel) / 50));
+    const used = collector.fuel >= 100 ? 0 : collector.addFuel(Math.min(woodCount, needed));
+    if (used > 0) {
+      this.inventory.consumeItem('wood', used);
+      this.hud.renderInventory(this.inventory);
+      this.hud.setResources(this.inventory);
+    }
+    this.sound.playChopWood();
+    this._emitWorldAction('restart_collector', { angle: collector.angle, amount: used });
+    this.hud.showBanner(
+      `🏗️ Lv.${collector.level} Dredger started Tile ${collector.expansionsDone + 1}/${collector.maxExpansions} (${collector.formatRemainingTime()})! Fuel: ${Math.round(collector.fuel)}/${collector.maxFuel}%`,
+      2600
+    );
+    return true;
+  }
+
+  _upgradeSandCollectorWithHammer(collector) {
+    if (!collector) return false;
+    const next = collector.getNextUpgradeSpec();
+    if (!next) {
+      this.hud.showBanner(`🔨 ${collector.getLevelSpec().name} is already MAX Level 3!`, 1800);
+      return false;
+    }
+    const missing = [];
+    for (const [resId, qty] of Object.entries(next.cost || {})) {
+      const have = this.inventory.getItemCount(resId);
+      if (have < qty) {
+        missing.push(`${qty - have} ${resId.toUpperCase()}`);
+      }
+    }
+    if (missing.length > 0) {
+      const costDesc = Object.entries(next.cost || {})
+        .map(([k, v]) => `${v} ${k.toUpperCase()}`)
+        .join(' + ');
+      this.sound.playClick(240, 0.06);
+      this.hud.showBanner(
+        `🔨 Upgrade to Lv.${next.nextLevel} needs ${costDesc} (Missing: ${missing.join(', ')})`,
+        2600
+      );
+      return false;
+    }
+    for (const [resId, qty] of Object.entries(next.cost || {})) {
+      this.inventory.consumeItem(resId, qty);
+    }
+    collector.upgrade();
+    this.sound.playMineStone(true);
+    this.weapons.spawnSparks(new THREE.Vector3(collector.x, 1.3, collector.z), 0xfacc15);
+    this.hud.renderInventory(this.inventory);
+    this.hud.setResources(this.inventory);
+    this._emitWorldAction('upgrade_collector', { angle: collector.angle, level: collector.level });
+    const mins = (next.nextCycleSeconds / 60).toFixed(1).replace(/\.0$/, '');
+    this.hud.showBanner(
+      `🔨 Upgraded Sand Collector to Lv.${collector.level} ${next.name}! Fuel Cap: ${next.nextMaxFuel}% (${next.nextMaxFuel / 50} Wood) · ${mins}m Cycle!`,
+      3600
+    );
+    return true;
+  }
+
+  _getTractorById(id = 'tractor') {
+    return (this.tractors || []).find((t) => t.id === id) || this.tractor;
+  }
+
+  _getHarvesterById(id = 'harvester') {
+    return (this.harvesters || []).find((h) => h.id === id) || this.harvester;
+  }
+
+  _getActiveTractor() {
+    return this.activeTractor || this.tractor;
+  }
+
+  _getActiveHarvester() {
+    return this.activeHarvester || this.harvester;
+  }
+
+  _getActiveVehicle() {
+    if (this.drivingMode === 'tractor') return this._getActiveTractor();
+    if (this.drivingMode === 'harvester') return this._getActiveHarvester();
+    if (this.drivingMode === 'tank') return this.tank;
+    if (this.drivingMode === 'vehicle') return this.vehicle;
+    return null;
+  }
+
+  _getDrivingSeatKey() {
+    if (this.drivingMode === 'tractor') return this._getActiveTractor()?.id || 'tractor';
+    if (this.drivingMode === 'harvester') return this._getActiveHarvester()?.id || 'harvester';
+    return this.drivingMode;
+  }
+
+  _findNearFromList(list, pos) {
+    for (const item of list || []) {
+      if (item?.isNear?.(pos)) return item;
+    }
+    return null;
+  }
+
+  _findNearestDrivableVehicle(pos) {
+    if (!pos) return null;
+    const candidates = [];
+    for (const tr of this.tractors || []) {
+      if (tr?.isNear?.(pos)) {
+        candidates.push({ kind: 'tractor', vehicle: tr, touchLabel: '🚜 Tractor', prompt: `🚜 Press F to Drive ${tr.displayName}` });
+      }
+    }
+    for (const hv of this.harvesters || []) {
+      if (hv?.isNear?.(pos)) {
+        candidates.push({ kind: 'harvester', vehicle: hv, touchLabel: '🌾 Harvester', prompt: `🌾 Press F to Drive ${hv.displayName}` });
+      }
+    }
+    if (this.tank?.isNear?.(pos)) {
+      candidates.push({ kind: 'tank', vehicle: this.tank, touchLabel: '🛡️ Tank', prompt: '🛡️ Press F to Command Armored Tank' });
+    }
+    if (this.vehicle?.isNear?.(pos)) {
+      candidates.push({ kind: 'vehicle', vehicle: this.vehicle, touchLabel: '🚙 Buggy', prompt: '🚙 Press F to Drive Off-Road Buggy' });
+    }
+    let best = null;
+    let bestDistSq = Infinity;
+    for (const entry of candidates) {
+      const p = entry.vehicle.mesh?.position;
+      if (!p) continue;
+      const dSq = (pos.x - p.x) * (pos.x - p.x) + (pos.z - p.z) * (pos.z - p.z);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = entry;
+      }
+    }
+    return best;
+  }
+
+  _getParkingOccupancy() {
+    const bays = Array.isArray(PARKING_BAYS) && PARKING_BAYS.length > 0
+      ? PARKING_BAYS
+      : [PARKING_SPOT, TANK_PARKING_SPOT];
+    const occupants = [];
+    for (const tr of this.tractors || []) {
+      if (tr?.owned && tr.mesh) {
+        occupants.push({ id: tr.id, x: tr.mesh.position.x, z: tr.mesh.position.z });
+      }
+    }
+    for (const hv of this.harvesters || []) {
+      if (hv?.owned && hv.mesh) {
+        occupants.push({ id: hv.id, x: hv.mesh.position.x, z: hv.mesh.position.z });
+      }
+    }
+    if (this.vehicle?.owned && this.vehicle.mesh) {
+      occupants.push({ id: 'vehicle', x: this.vehicle.mesh.position.x, z: this.vehicle.mesh.position.z });
+    }
+    if (this.tank?.owned && this.tank.mesh) {
+      occupants.push({ id: 'tank', x: this.tank.mesh.position.x, z: this.tank.mesh.position.z });
+    }
+    for (const eq of this.equipments || []) {
+      if (!eq.owned || eq.attached) continue;
+      occupants.push({ id: `equipment_${eq.type}`, x: eq.x, z: eq.z });
+    }
+
+    const radiusSq = 2.55 * 2.55;
+    const occupiedIndices = new Set();
+    for (const occ of occupants) {
+      let bestIdx = -1;
+      let bestDistSq = radiusSq;
+      for (let i = 0; i < bays.length; i += 1) {
+        if (occupiedIndices.has(i)) continue;
+        const dx = occ.x - bays[i].x;
+        const dz = occ.z - bays[i].z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq <= bestDistSq) {
+          bestDistSq = distSq;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx !== -1) occupiedIndices.add(bestIdx);
+    }
+
+    let freeBay = null;
+    for (let i = 0; i < bays.length; i += 1) {
+      if (!occupiedIndices.has(i)) {
+        freeBay = bays[i];
+        break;
+      }
+    }
+    return {
+      count: occupiedIndices.size,
+      capacity: bays.length,
+      isFull: occupiedIndices.size >= bays.length || !freeBay,
+      freeBay,
+    };
+  }
+
   _getOwnership() {
     const equipmentsOwned = {};
     for (const eq of this.equipments) {
       equipmentsOwned[eq.type] = Boolean(eq.owned);
     }
+    const tractorsOwned = {};
+    for (const tr of this.tractors || []) {
+      tractorsOwned[tr.id] = Boolean(tr.owned);
+    }
+    const harvestersOwned = {};
+    for (const hv of this.harvesters || []) {
+      harvestersOwned[hv.id] = Boolean(hv.owned);
+    }
     const fStats = this.farm?.getStats ? this.farm.getStats() : { total: 0, tilled: 0, growing: 0, ripe: 0 };
-    const eq = this.tractor?.attachedEquipment || null;
+    const activeTr = this._getActiveTractor();
+    const eq = activeTr?.attachedEquipment || null;
     const canBuyHere = Boolean(this.world && this.player && this.world.isNearStore(this.player.mesh.position));
+    const storeLevel = Math.max(1, Math.min(3, Math.floor(Number(this.storeLevel) || 1)));
+    const maxStoreLevel = STORE_LEVELS.length || 3;
+    const nextLevelInfo = storeLevel < maxStoreLevel ? getStoreLevelInfo(storeLevel + 1) : null;
+    const parkingStatus = this._getParkingOccupancy();
     return {
-      tractorOwned: Boolean(this.tractor?.owned),
+      tractorOwned: (this.tractors || []).some((t) => t.owned),
+      tractorsOwned,
+      harvestersOwned,
       vehicleOwned: Boolean(this.vehicle?.owned),
       tankOwned: Boolean(this.tank?.owned),
       equipmentsOwned,
       canBuyHere,
+      difficulty: this.difficulty || 'normal',
+      storeLevel,
+      maxStoreLevel,
+      storeLevelInfo: getStoreLevelInfo(storeLevel),
+      nextStoreUpgrade: nextLevelInfo
+        ? {
+            level: nextLevelInfo.level,
+            cost: getDifficultyUpgradeCost(nextLevelInfo.upgradeCost, this.difficulty),
+            name: nextLevelInfo.name,
+            summary: nextLevelInfo.summary,
+          }
+        : null,
+      parkingStatus: {
+        count: parkingStatus.count,
+        capacity: parkingStatus.capacity,
+        isFull: parkingStatus.isFull,
+      },
       farmStats: fStats,
+      harvestersNearStore: (this.harvesters || [])
+        .filter((h) => h.owned && h.hopper > 0 && this.world?.isNearStore(h.mesh.position, 6.0))
+        .map((h) => ({
+          id: h.id,
+          name: h.displayName,
+          hopper: h.hopper,
+          capacity: h.hopperCapacity,
+        })),
       siloCropCount: this.storage?.getCount ? this.storage.getCount('crop') : 0,
-      cropMarketPrice: this.market?.getPrice ? this.market.getPrice('crop') : 22,
+      cropMarketPrice: this.market?.getPrice ? this.market.getPrice('crop') : 6,
       tractorStatus: {
-        fuel: Math.round(this.tractor?.fuel ?? 0),
-        maxFuel: Math.round(this.tractor?.maxFuel ?? 100),
-        health: Math.round(this.tractor?.health ?? 100),
-        maxHealth: Math.round(this.tractor?.maxHealth ?? 100),
+        name: activeTr?.displayName || 'Vintage Tractor',
+        fuel: Math.round(activeTr?.fuel ?? 0),
+        maxFuel: Math.round(activeTr?.maxFuel ?? 100),
+        health: Math.round(activeTr?.health ?? 100),
+        maxHealth: Math.round(activeTr?.maxHealth ?? 100),
         attachedName: eq?.name || 'None',
         attachedType: eq?.type || null,
         supply: eq?.supply ?? 0,
         maxSupply: eq?.maxSupply ?? 0,
-        toolActive: Boolean(this.tractor?.toolActive),
+        toolActive: Boolean(activeTr?.toolActive),
       },
     };
   }
@@ -1188,57 +1582,104 @@ export class Game {
       this.hud.showBanner('Walk up to the Supply Store counter (West) to purchase items!', 2000);
       return;
     }
-    if (this.coins < item.price) {
-      const deficit = item.price - this.coins;
+    const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
+    const curLevel = Math.max(1, Math.floor(Number(this.storeLevel) || 1));
+    if (reqLevel > curLevel) {
+      this.sound.playClick(240, 0.06);
+      this.hud.showBanner(`🔒 ${item.name} requires Store Level ${reqLevel}! Upgrade Store first.`, 2400);
+      return;
+    }
+    const itemPrice = getDifficultyShopPrice(item, this.difficulty);
+    if (this.coins < itemPrice) {
+      const deficit = itemPrice - this.coins;
       this.hud.showBanner(`Need 🪙 ${deficit} more Coins to buy ${item.name}!`, 2000);
       return;
     }
 
+    const claimParkingBay = () => {
+      const bay = this._getParkingOccupancy().freeBay;
+      if (!bay) {
+        this.sound.playClick(220, 0.08);
+        this.hud.showBanner('🅿️ Parking is full (2/2)! Remove an item from Parking if you want to buy more.', 3000);
+        this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+        return null;
+      }
+      return bay;
+    };
+
     if (item.type === 'tractor') {
-      if (this.tractor.owned) return;
-      this.coins -= item.price;
-      this.tractor.spawnAt(-7.5, 8.5, Math.PI * 0.5);
-      this.tractor.mesh.position.y = this.world.getFloorY(-7.5, 8.5);
-      this.tractor.setOwned(true);
+      const tr = this._getTractorById(item.tractorId || item.id || 'tractor');
+      if (!tr || tr.owned) return;
+      const bay = claimParkingBay();
+      if (!bay) return;
+      this.coins -= itemPrice;
+      tr.spawnAt(bay.x, bay.z, bay.yaw);
+      tr.mesh.position.y = this.world.getFloorY(bay.x, bay.z);
+      tr.setOwned(true);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-      this._emitWorldAction('purchase_shared', { itemType: 'tractor' });
-      this.hud.showBanner('🚜 Vintage Tractor delivered to the Farm Bay! Press F near it to drive.', 3000);
+      this._emitWorldAction('purchase_shared', { itemType: 'tractor', tractorId: tr.id, x: bay.x, z: bay.z, yaw: bay.yaw });
+      this.hud.showBanner(`🚜 ${tr.displayName} delivered to Parking! Press F near it to drive.`, 3000);
+      return;
+    }
+
+    if (item.type === 'harvester') {
+      const hv = this._getHarvesterById(item.harvesterId || item.id || 'harvester');
+      if (!hv || hv.owned) return;
+      const bay = claimParkingBay();
+      if (!bay) return;
+      this.coins -= itemPrice;
+      hv.spawnAt(bay.x, bay.z, bay.yaw);
+      hv.mesh.position.y = this.world.getFloorY(bay.x, bay.z);
+      hv.setOwned(true);
+      this.sound.playShopBuy();
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('purchase_shared', { itemType: 'harvester', harvesterId: hv.id, x: bay.x, z: bay.z, yaw: bay.yaw });
+      this.hud.showBanner(`🌾 ${hv.displayName} delivered to Parking! Press F to drive & N to run Cutter.`, 3000);
       return;
     }
 
     if (item.type === 'equipment') {
       const eq = this.equipments.find((e) => e.type === item.equipmentType);
       if (!eq || eq.owned) return;
-      this.coins -= item.price;
-      eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+      const bay = claimParkingBay();
+      if (!bay) return;
+      this.coins -= itemPrice;
+      eq.spawnAt(this.engine.scene, bay.x, bay.z, bay.yaw, (x, z) => this.world.getFloorY(x, z));
+      if (eq.baseType === 'seeder') {
+        eq.supply = eq.tier === 'high' ? 24 : eq.tier === 'medium' ? 12 : 6;
+      }
       eq.setOwned(true);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-      this._emitWorldAction('purchase_shared', { itemType: 'equipment', equipmentType: eq.type });
-      this.hud.showBanner(`${item.icon} ${item.name} placed in Farm Bay! Hitch with T, toggle work with N.`, 3000);
+      this._emitWorldAction('purchase_shared', { itemType: 'equipment', equipmentType: eq.type, x: bay.x, z: bay.z, yaw: bay.yaw });
+      this.hud.showBanner(`${item.icon} ${item.name} placed in Parking! Hitch with T, toggle work with N.`, 3000);
       return;
     }
 
     if (item.type === 'vehicle') {
       if (this.vehicle.owned) return;
-      this.coins -= item.price;
-      this.vehicle.spawnInParking(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw);
+      const bay = claimParkingBay();
+      if (!bay) return;
+      this.coins -= itemPrice;
+      this.vehicle.spawnInParking(bay.x, bay.z, bay.yaw);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-      this._emitWorldAction('purchase_shared', { itemType: 'vehicle' });
-      this.hud.showBanner('Off-Road Buggy parked in the Buggy Bay! Press F near it to drive.', 3000);
+      this._emitWorldAction('purchase_shared', { itemType: 'vehicle', x: bay.x, z: bay.z, yaw: bay.yaw });
+      this.hud.showBanner('🚗 Off-Road Buggy parked in Parking! Press F near it to drive.', 3000);
       return;
     }
 
     if (item.type === 'tank') {
       if (this.tank.owned) return;
-      this.coins -= item.price;
-      this.tank.spawnInParking(TANK_PARKING_SPOT.x, TANK_PARKING_SPOT.z, TANK_PARKING_SPOT.yaw);
+      const bay = claimParkingBay();
+      if (!bay) return;
+      this.coins -= itemPrice;
+      this.tank.spawnInParking(bay.x, bay.z, bay.yaw);
       this.sound.playShopBuy();
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
-      this._emitWorldAction('purchase_shared', { itemType: 'tank' });
-      this.hud.showBanner('Armored Tank deployed to the Tank Bay! Press F near it to drive & fire!', 3000);
+      this._emitWorldAction('purchase_shared', { itemType: 'tank', x: bay.x, z: bay.z, yaw: bay.yaw });
+      this.hud.showBanner('🛡️ Armored Tank deployed to Parking! Press F near it to drive & fire!', 3000);
       return;
     }
 
@@ -1248,13 +1689,144 @@ export class Game {
       return;
     }
 
-    this.coins -= item.price;
+    this.coins -= itemPrice;
     this.sound.playShopBuy();
     this.hud.renderInventory(this.inventory);
     this.hud.setResources(this.inventory);
     this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
     this._syncEquippedItem();
     this.hud.showBanner(`Purchased ${item.name} x${item.amount - leftover}!`, 1800);
+  }
+
+  upgradeStore() {
+    if (this.world && this.player && !this.world.isNearStore(this.player.mesh.position)) {
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to upgrade the Store!', 2000);
+      return false;
+    }
+    const curLevel = Math.max(1, Math.floor(Number(this.storeLevel) || 1));
+    const maxLevel = STORE_LEVELS.length || 3;
+    if (curLevel >= maxLevel) {
+      this.hud.showBanner('🏪 Store is already at Max Level 3!', 1800);
+      return false;
+    }
+    const nextInfo = getStoreLevelInfo(curLevel + 1);
+    const cost = getDifficultyUpgradeCost(nextInfo?.upgradeCost, this.difficulty);
+    if (this.coins < cost) {
+      this.sound.playClick(240, 0.06);
+      this.hud.showBanner(`Need 🪙 ${cost - this.coins} more Coins to upgrade to Store Lv ${nextInfo.level}!`, 2200);
+      return false;
+    }
+    this.coins -= cost;
+    this.storeLevel = nextInfo.level;
+    this.world?.setStoreLevel?.(this.storeLevel);
+    this.sound.playShopBuy();
+    this.hud.setCoins(this.coins);
+    this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+    this._emitWorldAction('upgrade_store', { level: this.storeLevel });
+    this.saveActiveWorld?.({ silent: true });
+    this.hud.showBanner(
+      `🎉 Store Upgraded to Level ${this.storeLevel} (${nextInfo.name})! ${nextInfo.summary}`,
+      3600
+    );
+    return true;
+  }
+
+  sellOwnedItem(item) {
+    if (!item || item.category === 'seeds') return false;
+    if (this.world && this.player && !this.world.isNearStore(this.player.mesh.position)) {
+      this.hud.showBanner('Walk up to the Supply Store counter (West) to sell items from Garage!', 2000);
+      return false;
+    }
+    const sellPrice = getOwnedSellValue(item, this.difficulty);
+    if (sellPrice <= 0) return false;
+
+    if (item.type === 'tractor') {
+      const tr = this._getTractorById(item.tractorId || item.id || 'tractor');
+      if (!tr?.owned) return false;
+      if (this.drivingMode === 'tractor' && this._getActiveTractor() === tr) {
+        this._toggleVehicleDrive?.();
+      }
+      tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+      tr.setOwned(false);
+      this.coins += sellPrice;
+      this.sound.playShopBuy();
+      this.hud.setCoins(this.coins);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('sell_shared', { itemType: 'tractor', tractorId: tr.id });
+      this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 2000);
+      return true;
+    }
+
+    if (item.type === 'harvester') {
+      const hv = this._getHarvesterById(item.harvesterId || item.id || 'harvester');
+      if (!hv?.owned) return false;
+      if (this.drivingMode === 'harvester' && this._getActiveHarvester() === hv) {
+        this._toggleVehicleDrive?.();
+      }
+      hv.setOwned(false);
+      this.coins += sellPrice;
+      this.sound.playShopBuy();
+      this.hud.setCoins(this.coins);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('sell_shared', { itemType: 'harvester', harvesterId: hv.id });
+      this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 2000);
+      return true;
+    }
+
+    if (item.type === 'equipment') {
+      const eq = this.equipments.find((e) => e.type === item.equipmentType);
+      if (!eq || !eq.owned) return false;
+      for (const tr of this.tractors || []) {
+        if (tr?.attachedEquipment === eq) {
+          tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+        }
+      }
+      eq.setOwned(false);
+      this.coins += sellPrice;
+      this.sound.playShopBuy();
+      this.hud.setCoins(this.coins);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('sell_shared', { itemType: 'equipment', equipmentType: eq.type });
+      this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 2000);
+      return true;
+    }
+
+    if (item.type === 'vehicle') {
+      if (!this.vehicle?.owned) return false;
+      if (this.drivingMode === 'vehicle') this._toggleVehicleDrive?.();
+      this.vehicle.reset();
+      this.coins += sellPrice;
+      this.sound.playShopBuy();
+      this.hud.setCoins(this.coins);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('sell_shared', { itemType: 'vehicle' });
+      this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 2000);
+      return true;
+    }
+
+    if (item.type === 'tank') {
+      if (!this.tank?.owned) return false;
+      if (this.drivingMode === 'tank') this._toggleVehicleDrive?.();
+      this.tank.reset();
+      this.coins += sellPrice;
+      this.sound.playShopBuy();
+      this.hud.setCoins(this.coins);
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this._emitWorldAction('sell_shared', { itemType: 'tank' });
+      this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 2000);
+      return true;
+    }
+
+    if (this.inventory.getItemCount(item.id) <= 0) return false;
+    this.inventory.consumeItem(item.id, 1);
+    this.coins += sellPrice;
+    this.sound.playShopBuy();
+    this.hud.renderInventory(this.inventory);
+    this.hud.setResources(this.inventory);
+    this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+    this._syncEquippedItem();
+    this.hud.showBanner(`🏠 Sold ${item.name} from Garage (+🪙 ${sellPrice})!`, 1800);
+    return true;
   }
 
   sellResource(id) {
@@ -1292,10 +1864,10 @@ export class Game {
   }
 
   _sellTractorTrailerCargo() {
-    const eq = this.tractor?.attachedEquipment;
-    if (!eq || eq.type !== 'trailer') return;
+    const eq = this._getActiveTractor()?.attachedEquipment;
+    if (!eq || (eq.baseType || eq.type) !== 'trailer') return;
     if (eq.supply <= 0) {
-      this.hud.showBanner('Crop Trolley is empty! Load Wheat from Silo/Bag (R) or harvest (N).', 2000);
+      this.hud.showBanner(`${eq.name} is empty! Load Wheat from Silo/Bag (R) or harvest (N).`, 2000);
       return;
     }
     const qty = eq.unloadAllCargo();
@@ -1309,6 +1881,114 @@ export class Game {
       `🛺 Trolley Export Sold! ${qty} Wheat x 🪙 ${trolleyUnit} (+10% Bonus) = +🪙 ${earned}!`,
       3200
     );
+  }
+
+  _getHarvesterById(id) {
+    return (this.harvesters || []).find((h) => h.id === id) || null;
+  }
+
+  _getEquipmentWorldPos(eq) {
+    if (!eq) return null;
+    if (eq.mesh) {
+      const p = new THREE.Vector3();
+      eq.mesh.getWorldPosition(p);
+      return p;
+    }
+    return { x: eq.x || 0, y: 0, z: eq.z || 0 };
+  }
+
+  _findNearHarvesterWithGrain(pos, maxDist = 6.2) {
+    if (!pos) return null;
+    let best = null;
+    let bestDist = maxDist;
+    for (const hv of this.harvesters || []) {
+      if (!hv.owned || hv.hopper <= 0) continue;
+      const dist = Math.hypot(hv.mesh.position.x - pos.x, hv.mesh.position.z - pos.z);
+      if (dist <= bestDist) {
+        best = hv;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  _findNearTrailerWithSpace(pos, maxDist = 6.2) {
+    if (!pos) return null;
+    let best = null;
+    let bestDist = maxDist;
+    for (const eq of this.equipments || []) {
+      const base = eq.baseType || eq.type;
+      if (!eq.owned || base !== 'trailer' || eq.supply >= eq.maxSupply) continue;
+      const eqPos = this._getEquipmentWorldPos(eq);
+      if (!eqPos) continue;
+      const dist = Math.hypot(eqPos.x - pos.x, eqPos.z - pos.z);
+      if (dist <= bestDist) {
+        best = eq;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  _transferHarvesterToTrailer(hv, eq) {
+    if (!hv || !eq) return 0;
+    const moved = transferHarvesterToTrailer(hv, eq);
+    if (moved <= 0) return 0;
+    this.sound.playPickup(false);
+    this.hud.showBanner(
+      `🛺 Loaded ${moved} Wheat from ${hv.displayName} into ${eq.name} (${eq.supply}/${eq.maxSupply})!`,
+      2400
+    );
+    return moved;
+  }
+
+  _unloadHarvesterToBag(hv = this._getActiveHarvester()) {
+    if (!hv || hv.hopper <= 0) {
+      this.hud.showBanner(`${hv?.displayName || 'Harvester'} Grain Hopper is empty!`, 1600);
+      return;
+    }
+    const want = hv.hopper;
+    const leftover = this.inventory.addItem('crop', want);
+    const moved = want - leftover;
+    if (moved <= 0) {
+      this.hud.showBanner('Backpack is full! Clear space or press G near Store / Grain Silo.', 2000);
+      return;
+    }
+    hv.unloadGrain(moved);
+    this.sound.playPickup(false);
+    this.hud.renderInventory(this.inventory);
+    this.hud.setResources(this.inventory);
+    this.hud.showBanner(`🎒 Moved ${moved} Wheat to Bag (${hv.hopper}/${hv.hopperCapacity} left in Hopper)!`, 2200);
+  }
+
+  _sellHarvesterGrain(hv = this._getActiveHarvester()) {
+    if (!hv || hv.hopper <= 0) {
+      this.hud.showBanner(`${hv?.displayName || 'Harvester'} Grain Hopper is empty! Harvest ripe Wheat first (N).`, 2000);
+      return;
+    }
+    const qty = hv.unloadGrain();
+    const marketPrice = this.market.getPrice('crop');
+    const earned = qty * marketPrice;
+    this.coins += earned;
+    this.sound.playShopBuy();
+    this.hud.setCoins(this.coins);
+    this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+    this.hud.showBanner(`🌾 Sold ${qty} Wheat from ${hv.displayName} (+🪙 ${earned})!`, 2800);
+  }
+
+  _storeHarvesterGrainInSilo(hv = this._getActiveHarvester()) {
+    if (!hv || hv.hopper <= 0) {
+      this.hud.showBanner(`${hv?.displayName || 'Harvester'} Grain Hopper is empty!`, 1600);
+      return;
+    }
+    const moved = this.storage.depositDirect('crop', hv.hopper);
+    if (moved <= 0) {
+      this.hud.showBanner('Grain Silo is full! Sell at West Store (G) or transfer to Bag (R).', 2000);
+      return;
+    }
+    hv.unloadGrain(moved);
+    this.sound.playPickup(false);
+    this.hud.showBanner(`🏛️ Stored ${moved} Wheat in Grain Silo (${hv.hopper}/${hv.hopperCapacity} left)!`, 2200);
   }
 
   _claimVehicleSeat(vehKey) {
@@ -1362,44 +2042,84 @@ export class Game {
       return;
     }
     if (this.drivingMode === 'tractor') {
-      this._releaseVehicleSeat('tractor');
+      const tr = this._getActiveTractor();
+      this._releaseVehicleSeat(tr?.id || 'tractor');
       this.drivingMode = null;
-      this.tractor.toolActive = false;
-      const exitPos = this.tractor.getExitPosition(getMaxR);
-      exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
-      this.player.clearDrivingPose();
-      this.player.mesh.position.copy(exitPos);
+      if (tr) {
+        tr.toolActive = false;
+        const exitPos = tr.getExitPosition(getMaxR);
+        exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
+        this.player.clearDrivingPose();
+        this.player.mesh.position.copy(exitPos);
+        tr.speed = 0;
+      }
       this.player.mesh.visible = true;
-      this.tractor.speed = 0;
       this.sound.updateEngineSound(false);
       this.hud.setFarmHUD(null);
-      this.hud.showBanner('Exited Vintage Tractor', 1300);
+      this.hud.showBanner(`Exited ${tr?.displayName || 'Tractor'}`, 1300);
+      return;
+    }
+    if (this.drivingMode === 'harvester') {
+      const hv = this._getActiveHarvester();
+      this._releaseVehicleSeat(hv?.id || 'harvester');
+      this.drivingMode = null;
+      if (hv) {
+        hv.headerActive = false;
+        const exitPos = hv.getExitPosition(getMaxR);
+        exitPos.y = this.world.getFloorY(exitPos.x, exitPos.z);
+        this.player.clearDrivingPose();
+        this.player.mesh.position.copy(exitPos);
+        hv.speed = 0;
+      }
+      this.player.mesh.visible = true;
+      this.sound.updateEngineSound(false);
+      this.hud.setFarmHUD(null);
+      this.hud.showBanner(`Exited ${hv?.displayName || 'Harvester'}`, 1300);
       return;
     }
 
     const pos = this.player.mesh.position;
-    if (this.tractor?.isNear(pos)) {
-      if (!this._claimVehicleSeat('tractor')) return;
+    const nearest = this._findNearestDrivableVehicle(pos);
+    if (nearest?.kind === 'tractor') {
+      const nearTr = nearest.vehicle;
+      if (!this._claimVehicleSeat(nearTr.id || 'tractor')) return;
+      this.activeTractor = nearTr;
       this.drivingMode = 'tractor';
       this.player.mesh.visible = true;
       this.player.setEquippedWeapon(null);
       this.player.setSeatedDrivingPose(
-        this.tractor.getDriverSeatWorldPosition(),
-        this.tractor.yaw,
-        this.tractor.steerAngle
+        nearTr.getDriverSeatWorldPosition(),
+        nearTr.yaw,
+        nearTr.steerAngle
       );
-      this.moveYaw = this.tractor.yaw;
+      this.moveYaw = nearTr.yaw;
       this.cameraPitch = Math.max(0.24, Math.min(0.45, this.cameraPitch));
       this.tractorCamLookHoldTimer = 0;
       this.plowRestoreMode = false;
-      this.hud.showBanner('Driving Tractor — T Attach Tool · N Start/Stop · G/X Undo Plow · C Center Cam · Q Exit', 2800);
-    } else if (this.tank?.isNear(pos)) {
+      this.hud.showBanner(`Driving ${nearTr.displayName} — T Attach Tool · N Start/Stop · G/X Undo · C Center Cam · Q Exit`, 2800);
+    } else if (nearest?.kind === 'harvester') {
+      const nearHv = nearest.vehicle;
+      if (!this._claimVehicleSeat(nearHv.id || 'harvester')) return;
+      this.activeHarvester = nearHv;
+      this.drivingMode = 'harvester';
+      this.player.mesh.visible = true;
+      this.player.setEquippedWeapon(null);
+      this.player.setSeatedDrivingPose(
+        nearHv.getDriverSeatWorldPosition(),
+        nearHv.yaw,
+        nearHv.steerAngle
+      );
+      this.moveYaw = nearHv.yaw;
+      this.cameraPitch = Math.max(0.24, Math.min(0.45, this.cameraPitch));
+      this.tractorCamLookHoldTimer = 0;
+      this.hud.showBanner(`Driving ${nearHv.displayName} — N Toggle Header Cutter · R To Bag · G Sell/Silo · Q Exit`, 2800);
+    } else if (nearest?.kind === 'tank') {
       if (!this._claimVehicleSeat('tank')) return;
       this.drivingMode = 'tank';
       this.player.mesh.visible = false;
       this.moveYaw = this.tank.yaw;
       this.hud.showBanner('Commanding Armored Tank — W/S Drive · A/D Turn · LMB Fire 120mm · Q Exit', 2800);
-    } else if (this.vehicle?.isNear(pos)) {
+    } else if (nearest?.kind === 'vehicle') {
       if (!this._claimVehicleSeat('vehicle')) return;
       this.drivingMode = 'vehicle';
       this.player.mesh.visible = false;
@@ -1410,44 +2130,65 @@ export class Game {
 
   _toggleTractorAttachment() {
     if (this.drivingMode !== 'tractor') return;
+    const tr = this._getActiveTractor();
+    if (!tr) return;
 
-    if (this.tractor.attachedEquipment) {
+    if (tr.attachedEquipment) {
       this.plowRestoreMode = false;
-      const detached = this.tractor.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+      const detached = tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
       this.sound.playClick(480, 0.06);
-      this._emitWorldAction('tractor_detach', { type: detached.type, x: detached.x, z: detached.z, yaw: detached.yaw });
+      this._emitWorldAction('tractor_detach', { tractorId: tr.id, type: detached.type, x: detached.x, z: detached.z, yaw: detached.yaw });
       this.hud.showBanner(`Detached ${detached.name}`, 1400);
       return;
     }
 
-    const nearEq = this._findNearEquipment();
+    const nearEq = this._findNearEquipment(tr);
     if (nearEq) {
-      this.tractor.attach(nearEq);
+      tr.attach(nearEq);
       this.sound.playClick(740, 0.06);
-      this._emitWorldAction('tractor_attach', { type: nearEq.type });
+      this._emitWorldAction('tractor_attach', { tractorId: tr.id, type: nearEq.type });
       this.hud.showBanner(`Attached ${nearEq.name}! Press N when ready to START working.`, 2400);
     }
   }
 
   _toggleTractorTool() {
+    if (this.drivingMode === 'harvester') {
+      const hv = this._getActiveHarvester();
+      if (!hv) return;
+      const active = hv.toggleHeaderActive();
+      this.sound.playClick(active ? 840 : 420, 0.06);
+      this.hud.showBanner(
+        active
+          ? `🌾 ${hv.displayName} Cutter REEL ON! Drive through ripe Wheat to harvest.`
+          : `⏸️ ${hv.displayName} Cutter REEL OFF (Press N to resume).`,
+        1800
+      );
+      return;
+    }
     if (this.drivingMode !== 'tractor') return;
-    if (!this.tractor.attachedEquipment) {
+    const tr = this._getActiveTractor();
+    if (!tr?.attachedEquipment) {
       this.hud.showBanner('Attach a Tractor Plow, Seed Drill, or Water Sprayer first (T)!', 1800);
       return;
     }
-    const active = this.tractor.toggleToolActive();
+    const active = tr.toggleToolActive();
     this.sound.playClick(active ? 840 : 420, 0.06);
     this.hud.showBanner(
       active
-        ? `▶️ ${this.tractor.attachedEquipment.name} STARTED! Drive over land/plots.`
-        : `⏸️ ${this.tractor.attachedEquipment.name} STOPPED (Press N to resume).`,
+        ? `▶️ ${tr.attachedEquipment.name} STARTED! Drive over land/plots.`
+        : `⏸️ ${tr.attachedEquipment.name} STOPPED (Press N to resume).`,
       1600
     );
   }
 
   _refillTractorTool() {
-    if (this.drivingMode !== 'tractor' || !this.tractor.attachedEquipment) return;
-    const eq = this.tractor.attachedEquipment;
+    if (this.drivingMode === 'harvester') {
+      this._unloadHarvesterToBag();
+      return;
+    }
+    const tr = this._getActiveTractor();
+    if (this.drivingMode !== 'tractor' || !tr?.attachedEquipment) return;
+    const eq = tr.attachedEquipment;
     if (eq.maxSupply <= 0) {
       this.hud.showBanner(`${eq.name} does not need refilling.`, 1400);
       return;
@@ -1457,25 +2198,26 @@ export class Game {
       return;
     }
 
-    if (eq.type === 'seeder') {
-      if (this.inventory.getItemCount('wheatseed') > 0) {
-        this.inventory.consumeItem('wheatseed', 1);
-      } else if (this.inventory.getItemCount('crop') > 0) {
-        this.inventory.consumeItem('crop', 1);
-      } else {
-        this.hud.showBanner('Need 🌰 Wheat Seed Bag (buy at Store) or 🌾 Wheat to refill Seed Drill!', 2400);
+    const eqBase = eq.baseType || eq.type;
+    if (eqBase === 'seeder') {
+      const space = Math.max(0, eq.maxSupply - eq.supply);
+      const seedCount = this.inventory.getItemCount('wheatseed');
+      if (seedCount <= 0) {
+        this.hud.showBanner(`Need 🌰 Wheat Seed Bags (buy at Store) to load ${eq.name}!`, 2400);
         return;
       }
-      eq.refillSupply();
+      const toLoad = Math.min(space, seedCount);
+      this.inventory.consumeItem('wheatseed', toLoad);
+      eq.refillSupply(toLoad);
       this.sound.playPickup(false);
       this.hud.renderInventory(this.inventory);
       this.hud.setResources(this.inventory);
-      this.hud.showBanner(`🌰 Seed Drill refilled (${eq.supply}/${eq.maxSupply} Seeds)!`, 1800);
+      this.hud.showBanner(`🌰 Loaded ${toLoad} seeds into ${eq.name} (${eq.supply}/${eq.maxSupply})!`, 1800);
       return;
     }
 
-    if (eq.type === 'pump') {
-      const tPos = this.tractor.mesh.position;
+    if (eqBase === 'pump') {
+      const tPos = tr.mesh.position;
       const poolDist = Math.hypot(tPos.x - WATER_POOL_SPOT.x, tPos.z - WATER_POOL_SPOT.z);
       const coastR = this.world.getCoastRadiusAt(Math.atan2(tPos.z, tPos.x));
       const nearOcean = Math.hypot(tPos.x, tPos.z) >= coastR - 3.6;
@@ -1485,16 +2227,23 @@ export class Game {
       }
       eq.refillSupply();
       this.sound.playPickup(false);
-      this.hud.showBanner(`💧 Water Sprayer refilled (${eq.supply}/${eq.maxSupply} Water)!`, 1800);
+      this.hud.showBanner(`💧 ${eq.name} refilled (${eq.supply}/${eq.maxSupply} Water)!`, 1800);
       return;
     }
 
-    if (eq.type === 'trailer') {
+    if (eqBase === 'trailer') {
       const space = eq.maxSupply - eq.supply;
       if (space <= 0) return;
       let loaded = 0;
-      if (this.storage.isNear(this.tractor.mesh.position, 5.5) && this.storage.getCount('crop') > 0) {
-        const taken = this.storage.takeDirect('crop', space);
+      const eqPos = this._getEquipmentWorldPos(eq);
+      const nearHv =
+        this._findNearHarvesterWithGrain(tr.mesh.position, 6.2) ||
+        (eqPos ? this._findNearHarvesterWithGrain(eqPos, 6.2) : null);
+      if (nearHv) {
+        loaded += transferHarvesterToTrailer(nearHv, eq);
+      }
+      if (eq.supply < eq.maxSupply && this.storage.isNear(tr.mesh.position, 5.5) && this.storage.getCount('crop') > 0) {
+        const taken = this.storage.takeDirect('crop', eq.maxSupply - eq.supply);
         loaded += eq.loadCargo(taken);
       }
       if (eq.supply < eq.maxSupply && this.inventory.getItemCount('crop') > 0) {
@@ -1507,15 +2256,41 @@ export class Game {
       }
       if (loaded > 0) {
         this.sound.playPickup(false);
-        this.hud.showBanner(`🛺 Loaded ${loaded} Wheat into Crop Trolley (${eq.supply}/${eq.maxSupply})!`, 2000);
+        this.hud.showBanner(`🛺 Loaded ${loaded} Wheat into ${eq.name} (${eq.supply}/${eq.maxSupply})!`, 2200);
       } else {
-        this.hud.showBanner('No Wheat in Silo or Bag to load into Trolley!', 1800);
+        this.hud.showBanner(`No Wheat in Harvester, Silo, or Bag nearby to load into ${eq.name}!`, 1900);
       }
     }
   }
 
-  _findNearEquipment() {
-    const tPos = this.tractor.mesh.position;
+  _refillWateringCan() {
+    const sel = this.inventory.getSelectedItem();
+    if (!sel || sel.id !== 'wateringcan') return false;
+    const maxW = sel.meta?.maxWater || 6;
+    const curW = sel.water ?? maxW;
+    if (curW >= maxW) {
+      this.hud.showBanner(`💧 Watering Can is already full (${curW}/${maxW})!`, 1500);
+      return false;
+    }
+    const pos = this.player.mesh.position;
+    const poolDist = Math.hypot(pos.x - WATER_POOL_SPOT.x, pos.z - WATER_POOL_SPOT.z);
+    const coastR = this.world.getCoastRadiusAt(Math.atan2(pos.z, pos.x));
+    const nearOcean = Math.hypot(pos.x, pos.z) >= coastR - 3.6 || pos.y <= 0.15;
+    if (poolDist > 6.5 && !nearOcean) {
+      this.sound.playClick(240, 0.05);
+      this.hud.showBanner('Walk to the East Oasis Pool or Ocean beach & press R to refill Watering Can!', 2200);
+      return false;
+    }
+    const res = this.inventory.refillSelectedWater();
+    this.sound.playPickup(false);
+    this.hud.renderInventory(this.inventory);
+    this.hud.showBanner(`💧 Watering Can refilled (${res?.water ?? maxW}/${res?.maxWater ?? maxW})!`, 1800);
+    return true;
+  }
+
+  _findNearEquipment(tr = this._getActiveTractor()) {
+    if (!tr) return null;
+    const tPos = tr.mesh.position;
     for (const eq of this.equipments) {
       if (eq.isNear(tPos, 4.0)) return eq;
     }
@@ -1595,19 +2370,42 @@ export class Game {
     this.sound.updateEngineSound(false);
     this.player.reset();
     this.player.energy = 0;
+    const penalty = applyRespawnPenalties({
+      player: this.player,
+      inventory: this.inventory,
+      deathCause: this.lastDeathCause,
+    });
+    this.lastDeathCause = 'other';
     this.player.mesh.visible = true;
     this.cameraPivot.set(0, 0, 0);
     this.hud.setDead(false);
     this.hud.setUnderwater(false);
     this.hud.setFarmHUD(null);
+    this.hud.renderInventory(this.inventory);
+    this.hud.setResources(this.inventory);
     this._syncVitals();
     this._syncEquippedItem();
-    this.hud.showBanner('Respawned on the island!', 2000);
+    if (penalty.deathCause === 'pirate') {
+      this.hud.showBanner(
+        penalty.lostItems > 0
+          ? `🏴‍☠️ Respawned at ${penalty.health} HP — Pirates looted ${penalty.lostItems} item(s) (10%)!`
+          : `🏴‍☠️ Respawned at ${penalty.health} HP!`,
+        3200
+      );
+    } else if (penalty.deathCause === 'zombie') {
+      this.hud.showBanner(`🧟 Respawned at ${penalty.health} HP (-5% Zombie penalty)!`, 2800);
+    } else {
+      this.hud.showBanner(`Respawned at half health (${penalty.health} HP)!`, 2400);
+    }
   }
 
   reset({ clearActiveWorld = false } = {}) {
     if (!this.world || !this.player) return;
-    this.coins = 150;
+    this.coins = Number(defaultConfigManager.get('game', 'startCoins', 100));
+    this.storeLevel = 1;
+    this.buildRotationSteps = 0;
+    this.buildSnapEnabled = true;
+    this.lastDeathCause = 'other';
     this.drivingMode = null;
     this.toolCooldown = 0;
     this.placeCooldown = 0;
@@ -1624,9 +2422,17 @@ export class Game {
     this.player.mesh.visible = true;
     this.vehicle?.reset();
     this.tank?.reset();
-    this.tractor?.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
-    this.tractor?.spawnAt(-7.5, 8.5, Math.PI * 0.5);
-    this.tractor?.setOwned(false);
+    for (const tr of this.tractors || []) {
+      tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+      tr.spawnAt(-7.5, 8.5, Math.PI * 0.5);
+      tr.setOwned(false);
+    }
+    for (const hv of this.harvesters || []) {
+      hv.spawnAt(-19.5, 0.4, -Math.PI * 0.5);
+      hv.setOwned(false);
+    }
+    this.activeTractor = this.tractor;
+    this.activeHarvester = this.harvester;
     this.farm.reset();
     this.inventory.reset();
     this.market.reset();
@@ -1676,6 +2482,35 @@ export class Game {
     if (!clearActiveWorld && this.activeWorldId) {
       this.saveActiveWorld({ silent: true });
     }
+  }
+
+  /**
+   * Saves the active world (if solo/host), disconnects any active room,
+   * and returns cleanly to the Select World start screen.
+   */
+  quitToMenu() {
+    if (this.activeWorldId && this.net?.mode !== 'client') {
+      this.saveActiveWorld({ silent: true });
+    }
+    if (this.net && this.net.mode !== 'solo') {
+      this.net.disconnect({ silent: true });
+      this._disposeRemotePlayers();
+      this.activeDrivers = {
+      vehicle: null,
+      tank: null,
+      tractor: null,
+      tractor2: null,
+      tractor3: null,
+      harvester: null,
+      harvester2: null,
+    };
+      this.friendlyFire = false;
+      this.hud.syncMultiplayerState(this.net.getSummary(), false);
+    }
+    this.activeWorldId = null;
+    this.reset({ clearActiveWorld: true });
+    this.saveOpen = true;
+    this.hud.setSaveOpen(true, this.saves.listWorlds(), null);
   }
 
   _loop(now) {
@@ -1769,7 +2604,12 @@ export class Game {
       sens: { ...sens, activeMult: sensMult },
       reducedMotion: this.reducedMotion,
       drivingMode: this.drivingMode,
-      tractor: this.tractor,
+      tractor:
+        this.drivingMode === 'harvester'
+          ? this._getActiveHarvester()
+          : this.drivingMode === 'tractor'
+            ? this._getActiveTractor()
+            : this.tractor,
       celebratePressed: this.input.isCelebratePressed(),
     });
 
@@ -1777,11 +2617,12 @@ export class Game {
     this.hud.setCompass(compassYaw);
 
     if (this.input.isRestoreGrassPressed()) {
+      const tr = this._getActiveTractor();
       const targetPos =
-        this.drivingMode === 'tractor'
-          ? this.tractor.getWorkWorldPosition()
+        this.drivingMode === 'tractor' && tr
+          ? tr.getWorkWorldPosition()
           : { x: this.player.mesh.position.x, z: this.player.mesh.position.z };
-      if (this.farm.restoreGrassAt(targetPos.x, targetPos.z)) {
+      if (this.farm.restoreGrassAt(targetPos.x, targetPos.z, this.world)) {
         this.sound.playClick(520, 0.05);
         this._emitWorldAction('farm_apply', {
           eqType: 'restore',
@@ -1814,12 +2655,7 @@ export class Game {
       this.hud.toggleVehicleControls();
     }
     if (this.drivingMode && this.input.isReloadPressed()) {
-      const activeVeh =
-        this.drivingMode === 'tractor'
-          ? this.tractor
-          : this.drivingMode === 'tank'
-            ? this.tank
-            : this.vehicle;
+      const activeVeh = this._getActiveVehicle();
       const nearFuel =
         activeVeh &&
         Math.hypot(activeVeh.mesh.position.x - FUEL_SPOT.x, activeVeh.mesh.position.z - FUEL_SPOT.z) <=
@@ -1836,7 +2672,7 @@ export class Game {
         activeVeh.repair(activeVeh.maxHealth);
         this.sound.playPickup(false);
         this.hud.showBanner('🔧 Vehicle repaired to 100%!', 1800);
-      } else if (this.drivingMode === 'tractor') {
+      } else if (this.drivingMode === 'tractor' || this.drivingMode === 'harvester') {
         this._refillTractorTool();
       }
     }
@@ -1850,22 +2686,35 @@ export class Game {
     if (weaponId && weaponId !== 'tank' && this.input.isFireModePressed()) {
       const mode = this.weapons.toggleFireMode(weaponId);
       if (mode) this.hud.showBanner(`Fire mode: ${mode}`, 1200);
+    } else if (!this.drivingMode && placeableId && placeableId !== 'sandcollector' && this.input.isFireModePressed()) {
+      this.buildSnapEnabled = !this.buildSnapEnabled;
+      this.sound.playClick(560, 0.04);
+      this.hud.showBanner(
+        this.buildSnapEnabled ? '📐 Building Mode: GRID & RAFT SNAP ON' : '📐 Building Mode: FREE PLACEMENT',
+        1400
+      );
     }
 
     if (weaponId && weaponId !== 'tank' && this.input.isReloadPressed()) {
       this.weapons.startReload(weaponId, this.inventory);
+    } else if (!this.drivingMode && toolId === 'wateringcan' && this.input.isReloadPressed()) {
+      this._refillWateringCan();
+    } else if (!this.drivingMode && this.input.isReloadPressed()) {
+      const nearColForCycle = !placeableId ? this._findNearSandCollector(this.player.mesh.position) : null;
+      if (nearColForCycle?.completed) {
+        this._restartSandCollectorCycle(nearColForCycle);
+      } else if (placeableId && ['fence', 'decostone', 'silo'].includes(placeableId)) {
+        this.buildRotationSteps = (this.buildRotationSteps + 1) % 8;
+        this.sound.playClick(680, 0.04);
+        this.hud.showBanner(`🔄 Rotated build piece (${this.buildRotationSteps * 45}°)`, 1000);
+      }
     }
 
     const { forward, right } = this.input.getMoveAxes();
     const isMoving = forward !== 0 || right !== 0;
 
     if (this.drivingMode) {
-      const activeVeh =
-        this.drivingMode === 'tractor'
-          ? this.tractor
-          : this.drivingMode === 'tank'
-            ? this.tank
-            : this.vehicle;
+      const activeVeh = this._getActiveVehicle();
       if (
         activeVeh &&
         activeVeh.fuel < activeVeh.maxFuel &&
@@ -1910,7 +2759,8 @@ export class Game {
       this.sound.updateEngineSound(true, this.tank.speed / this.tank.maxForwardSpeed, 'tank');
       this._checkVehicleZombieImpact(this.tank, 100, 3.8, 2);
     } else if (this.drivingMode === 'tractor') {
-      this.tractor.update(
+      const tr = this._getActiveTractor();
+      tr.update(
         dt,
         this.input,
         this.world.obstacles,
@@ -1920,81 +2770,98 @@ export class Game {
       this.player.mesh.visible = true;
       this.player.setEquippedWeapon(null);
       this.player.setSeatedDrivingPose(
-        this.tractor.getDriverSeatWorldPosition(),
-        this.tractor.yaw,
-        this.tractor.steerAngle
+        tr.getDriverSeatWorldPosition(),
+        tr.yaw,
+        tr.steerAngle
       );
-      this.sound.updateEngineSound(true, this.tractor.speed / this.tractor.maxRoadSpeed, 'tractor');
-      this._pushEnemiesFromVehicle(this.tractor);
+      this.sound.updateEngineSound(true, tr.speed / tr.maxRoadSpeed, 'tractor');
+      this._pushEnemiesFromVehicle(tr);
 
       // Realistic diesel exhaust smoke & tire dust particles when driving Tractor
       this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
-      if (!this.reducedMotion && Math.abs(this.tractor.speed) > 0.35 && this.tractorDustTimer <= 0) {
+      if (!this.reducedMotion && Math.abs(tr.speed) > 0.35 && this.tractorDustTimer <= 0) {
         this.tractorDustTimer = 0.22;
-        const tires = this.tractor.getTireDustPositions();
+        const tires = tr.getTireDustPositions();
         this.farm.spawnTireDust(tires[0].x, tires[0].y, tires[0].z);
         this.farm.spawnTireDust(tires[1].x, tires[1].y, tires[1].z);
-        const ex = this.tractor.getExhaustWorldPosition();
+        const ex = tr.getExhaustWorldPosition();
         this.farm.spawnExhaustSmoke(ex.x, ex.y, ex.z);
       }
 
       // Only farm when tool is explicitly started with N key and has Seeds/Water!
       if (this.toolWarnTimer > 0) this.toolWarnTimer = Math.max(0, this.toolWarnTimer - dt);
-      const eq = this.tractor.attachedEquipment;
-      if (eq && this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25) {
-        const workPos = this.tractor.getWorkWorldPosition();
+      const eq = tr.attachedEquipment;
+      if (eq && tr.toolActive && Math.abs(tr.speed) > 0.25) {
+        const eqBase = eq.baseType || eq.type;
+        const workPos = tr.getWorkWorldPosition();
         if (!this.reducedMotion && Math.random() < 0.32) {
           this.farm.spawnWorkDust(
-            eq.type,
+            eqBase,
             workPos.x,
             this.world.getFloorY(workPos.x, workPos.z),
             workPos.z,
-            this.tractor.yaw
+            tr.yaw
           );
         }
 
-        if (eq.type === 'trailer') {
+        if (eqBase === 'trailer') {
           if (eq.supply < eq.maxSupply) {
-            const harvestedIntoTrailer = this.farm.harvestRipeAt(workPos.x, workPos.z, 1.55);
+            const harvestRad = eq.harvestRadius || 1.55;
+            const harvestedIntoTrailer = this.farm.harvestRipeAt(workPos.x, workPos.z, harvestRad);
             if (harvestedIntoTrailer > 0) {
               eq.loadCargo(harvestedIntoTrailer);
               this.sound.playHarvestCrop();
-              this._emitWorldAction('farm_harvest', { x: workPos.x, z: workPos.z, radius: 1.55 });
-              this.hud.showBanner(`🛺 Trolley harvested 🌾 +${harvestedIntoTrailer} Wheat (${eq.supply}/${eq.maxSupply})!`, 1800);
+              this._emitWorldAction('farm_harvest', { x: workPos.x, z: workPos.z, radius: harvestRad });
+              this.hud.showBanner(`🛺 ${eq.name} harvested 🌾 +${harvestedIntoTrailer} Wheat (${eq.supply}/${eq.maxSupply})!`, 1800);
             }
           }
         } else if (!eq.hasSupply()) {
           if (this.toolWarnTimer <= 0) {
             this.toolWarnTimer = 3.2;
             this.hud.showBanner(
-              eq.type === 'seeder'
-                ? '⚠️ Seed Drill EMPTY! Press R with Wheat Seeds to refill.'
-                : '⚠️ Water Sprayer EMPTY! Drive near Oasis Pool/Ocean & press R.',
+              eqBase === 'seeder'
+                ? `⚠️ ${eq.name} EMPTY! Press R with Wheat Seeds to refill.`
+                : `⚠️ ${eq.name} EMPTY! Drive near Oasis Pool/Ocean & press R.`,
               2400
             );
           }
         } else {
-          const opType = eq.type === 'plow' && this.plowRestoreMode ? 'restore' : eq.type;
-          const stageChanged = this.farm.applyEquipment(
-            opType,
-            workPos.x,
-            workPos.z,
-            this.world,
-            this.tractor.yaw
-          );
-          if (stageChanged) {
-            if (stageChanged !== 'restored') {
-              eq.consumeSupply(1);
+          const opType = eqBase === 'plow' && this.plowRestoreMode ? 'restore' : eqBase;
+          const areaTiles = eq.areaTiles || 1;
+          const offsets = areaTiles >= 5 ? [-2, -1, 0, 1, 2] : areaTiles >= 3 ? [-1, 0, 1] : [0];
+          const perpX = Math.cos(tr.yaw) * this.farm.plotSize;
+          const perpZ = -Math.sin(tr.yaw) * this.farm.plotSize;
+          let lastStageChanged = null;
+
+          for (const off of offsets) {
+            if (eqBase !== 'plow' && !eq.hasSupply()) break;
+            const px = workPos.x + perpX * off;
+            const pz = workPos.z + perpZ * off;
+            const stageChanged = this.farm.applyEquipment(
+              opType,
+              px,
+              pz,
+              this.world,
+              tr.yaw
+            );
+            if (stageChanged) {
+              lastStageChanged = stageChanged;
+              if (stageChanged !== 'restored') {
+                eq.consumeSupply(1);
+              }
+              this._emitWorldAction('farm_apply', {
+                eqType: opType,
+                x: px,
+                z: pz,
+                yaw: tr.yaw,
+              });
             }
-            this._emitWorldAction('farm_apply', {
-              eqType: opType,
-              x: workPos.x,
-              z: workPos.z,
-              yaw: this.tractor.yaw,
-            });
-            if (stageChanged === 'tilled') this.sound.playChopWood();
-            else if (stageChanged === 'seeded' || stageChanged === 'restored') this.sound.playClick(620, 0.04);
-            else if (stageChanged === 'watered') this.sound.playPickup(false);
+          }
+
+          if (lastStageChanged) {
+            if (lastStageChanged === 'tilled') this.sound.playChopWood();
+            else if (lastStageChanged === 'seeded' || lastStageChanged === 'restored') this.sound.playClick(620, 0.04);
+            else if (lastStageChanged === 'watered') this.sound.playPickup(false);
 
             if (eq.maxSupply > 0 && eq.supply === 0) {
               this.hud.showBanner(
@@ -2002,6 +2869,69 @@ export class Game {
                 2400
               );
             }
+          }
+        }
+      }
+    } else if (this.drivingMode === 'harvester') {
+      const hv = this._getActiveHarvester();
+      hv.update(
+        dt,
+        this.input,
+        this.world.obstacles,
+        (x, z, refY = null) => this.world.getFloorY(x, z, refY),
+        (x, z, m) => this.world.getVehicleBoundaryAt(x, z, m)
+      );
+      this.player.mesh.visible = true;
+      this.player.setEquippedWeapon(null);
+      this.player.setSeatedDrivingPose(
+        hv.getDriverSeatWorldPosition(),
+        hv.yaw,
+        hv.steerAngle
+      );
+      this.sound.updateEngineSound(true, hv.speed / hv.maxForwardSpeed, 'tractor');
+      this._pushEnemiesFromVehicle(hv, 2.5);
+
+      this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
+      if (!this.reducedMotion && Math.abs(hv.speed) > 0.3 && this.tractorDustTimer <= 0) {
+        this.tractorDustTimer = 0.22;
+        const tires = hv.getTireDustPositions();
+        this.farm.spawnTireDust(tires[0].x, tires[0].y, tires[0].z);
+        this.farm.spawnTireDust(tires[1].x, tires[1].y, tires[1].z);
+        const ex = hv.getExhaustWorldPosition();
+        this.farm.spawnExhaustSmoke(ex.x, ex.y, ex.z);
+      }
+
+      if (this.toolWarnTimer > 0) this.toolWarnTimer = Math.max(0, this.toolWarnTimer - dt);
+      if (hv.headerActive && Math.abs(hv.speed) > 0.15) {
+        const cutPos = hv.getHeaderWorldPosition();
+        const remaining = hv.hopperCapacity - hv.hopper;
+        if (remaining <= 0) {
+          if (this.toolWarnTimer <= 0) {
+            this.toolWarnTimer = 3.2;
+            this.hud.showBanner(
+              `🌾 ${hv.displayName} Hopper FULL (${hv.hopper}/${hv.hopperCapacity})! Press R to Bag or G at Store/Silo.`,
+              2600
+            );
+          }
+        } else {
+          const cutCount = this.farm.harvestRipeAt(cutPos.x, cutPos.z, hv.cutRadius, remaining);
+          if (cutCount > 0) {
+            hv.addGrain(cutCount);
+            this.sound.playHarvestCrop();
+            this._emitWorldAction('farm_harvest', { x: cutPos.x, z: cutPos.z, radius: hv.cutRadius });
+            let seedNote = '';
+            if (hv.bonusSeedChance > 0 && Math.random() < hv.bonusSeedChance) {
+              const leftover = this.inventory.addItem('wheatseed', 1);
+              if (leftover === 0) {
+                this.hud.renderInventory(this.inventory);
+                this.hud.setResources(this.inventory);
+                seedNote = ' · +1 🌰 Bonus Seed!';
+              }
+            }
+            this.hud.showBanner(
+              `🌾 Combined +${cutCount} Wheat (${hv.hopper}/${hv.hopperCapacity})${seedNote}`,
+              1700
+            );
           }
         }
       }
@@ -2022,28 +2952,30 @@ export class Game {
     }
 
     if (this.player.dead) {
+      this.lastDeathCause = 'oxygen';
       this.drivingMode = null;
       this.hud.setVehicleHUD(null);
       this.sound.updateEngineSound(false);
       this.input.exitPointerLock();
       this.hud.setCrosshair({ visible: false });
       this._syncVitals();
-      this.hud.setDead(true, 'You ran out of oxygen in deep water.');
+      this.hud.setDead(true, 'You ran out of oxygen in deep water. (Respawn at 50% HP)');
       return;
     }
 
-    // Tool harvesting (Axe on trees, Pickaxe on stone/gold, or melee vs Zombie)
+    // Tool harvesting & bare-hand melee punch vs Zombies/Pirates
+    const selectedId = this.inventory.getSelectedItem()?.id || null;
     if (this.toolCooldown > 0) this.toolCooldown = Math.max(0, this.toolCooldown - dt);
-    if (toolId && !freeLook && this.input.isFiring() && this.toolCooldown <= 0) {
-      this.toolCooldown = 0.42;
+    if (!this.drivingMode && !weaponId && !placeableId && selectedId !== 'wheatseed' && !freeLook && this.input.isFiring() && this.toolCooldown <= 0) {
+      this.toolCooldown = toolId ? 0.42 : 0.36;
       this.player.triggerToolSwing();
       this._recentSwing = true;
-      this._handleToolAction(toolId);
+      this._handleToolAction(toolId || null);
     }
 
-    // Building / Machine placement (Wooden Fence & Sand Collector)
+    // Building / Machine placement & hand farming plot previews
     if (this.placeCooldown > 0) this.placeCooldown = Math.max(0, this.placeCooldown - dt);
-    this._updatePlaceables(placeableId, freeLook);
+    this._updatePlaceables(placeableId, freeLook, toolId, selectedId);
 
     this._updateCamera(dt, adsActive, Boolean(weaponId));
 
@@ -2137,11 +3069,13 @@ export class Game {
     const zombieReach =
       this.drivingMode === 'tank'
         ? 2.65
-        : this.drivingMode === 'tractor'
-          ? 2.15
-          : this.drivingMode === 'vehicle'
-            ? 2.05
-            : 1.65;
+        : this.drivingMode === 'harvester'
+          ? 2.45
+          : this.drivingMode === 'tractor'
+            ? 2.15
+            : this.drivingMode === 'vehicle'
+              ? 2.05
+              : 1.65;
 
     let zResult;
     if (this.net.mode === 'client') {
@@ -2161,6 +3095,19 @@ export class Game {
           });
         }
       }
+      const pirateTargets = [];
+      if (this.pirates?.pirates) {
+        for (const p of this.pirates.pirates) {
+          if (!p.dead) {
+            pirateTargets.push({
+              pirate: p,
+              pos: p.mesh.position,
+              reach: null,
+              dead: p.dead,
+            });
+          }
+        }
+      }
       zResult = this.zombies.update(
         dt,
         this.player.mesh.position,
@@ -2168,7 +3115,8 @@ export class Game {
         this.world,
         this.reducedMotion,
         zombieReach,
-        remoteTargets
+        remoteTargets,
+        pirateTargets
       );
       if (zResult.remotePlayerHits?.length > 0) {
         for (const rHit of zResult.remotePlayerHits) {
@@ -2204,23 +3152,20 @@ export class Game {
 
     if (zResult.playerDamage > 0 && this.player.takeDamage(zResult.playerDamage)) {
       if (this.drivingMode) {
-        const activeVeh =
-          this.drivingMode === 'tractor'
-            ? this.tractor
-            : this.drivingMode === 'tank'
-              ? this.tank
-              : this.vehicle;
+        const activeVeh = this._getActiveVehicle();
         activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
       }
       this.sound.playPlayerHurt();
       if (this.player.dead) {
+        this.lastDeathCause = 'zombie';
         this.drivingMode = null;
-        this.tractor.toolActive = false;
+        for (const tr of this.tractors || []) tr.toolActive = false;
+        for (const hv of this.harvesters || []) hv.headerActive = false;
         this.sound.updateEngineSound(false);
         this.input.exitPointerLock();
         this.hud.setCrosshair({ visible: false });
         this._syncVitals();
-        this.hud.setDead(true, 'You were eliminated by Zombies.');
+        this.hud.setDead(true, 'You were eliminated by Zombies. (Respawn at 45% HP)');
         return;
       }
       const hitSrc = zResult.blastTriggered
@@ -2244,7 +3189,12 @@ export class Game {
         attackRangeOverride: this.drivingMode ? zombieReach : 0,
         cameraPos: this.engine.camera.position,
         reducedMotion: this.reducedMotion,
+        zombies: this.zombies?.zombies || [],
       });
+
+      if (pResult.killedZombies?.length > 0) {
+        this.sound.playZombieDeath();
+      }
 
       if (pResult.cannonExplosion) {
         this.sound.playExplosion();
@@ -2280,23 +3230,20 @@ export class Game {
 
       if (pResult.playerDamage > 0 && this.player.takeDamage(pResult.playerDamage)) {
         if (this.drivingMode) {
-          const activeVeh =
-            this.drivingMode === 'tractor'
-              ? this.tractor
-              : this.drivingMode === 'tank'
-                ? this.tank
-                : this.vehicle;
+          const activeVeh = this._getActiveVehicle();
           activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
         }
         this.sound.playPlayerHurt();
         if (this.player.dead) {
+          this.lastDeathCause = 'pirate';
           this.drivingMode = null;
-          this.tractor.toolActive = false;
+          for (const tr of this.tractors || []) tr.toolActive = false;
+          for (const hv of this.harvesters || []) hv.headerActive = false;
           this.sound.updateEngineSound(false);
           this.input.exitPointerLock();
           this.hud.setCrosshair({ visible: false });
           this._syncVitals();
-          this.hud.setDead(true, 'You fell defending the island against Pirates.');
+          this.hud.setDead(true, 'You fell defending the island against Pirates. (Respawn at 50% HP & -10% items)');
           return;
         }
         this.hud.showBanner(`-${pResult.playerDamage} HP (🏴‍☠️ Pirate Attack!)`, 1300);
@@ -2313,38 +3260,39 @@ export class Game {
       });
     }
 
-    // Farm crop growth & harvest
-    const farmResult = this.farm.update(
-      dt,
-      this.drivingMode ? null : this.player.mesh.position,
-      this.reducedMotion
-    );
+    // Farm crop growth (harvesting requires Crop Sickle on foot or Tractor Crop Trolley)
+    const farmResult = this.farm.update(dt, null, this.reducedMotion);
     if (farmResult.newlyRipe > 0) {
-      this.hud.showBanner('🌾 Farm crops are ripe! Walk over them to harvest.', 2200);
-    }
-    if (farmResult.harvested > 0) {
-      this.inventory.addItem('crop', farmResult.harvested);
-      this.sound.playHarvestCrop();
-      this.hud.renderInventory(this.inventory);
-      this.hud.setResources(this.inventory);
-      this.hud.showBanner(`Harvested 🌾 Wheat x${farmResult.harvested} (Sell at Store for 🪙 22 each!)`, 2000);
+      this.hud.showBanner('🌾 Crops are ripe! Equip your Crop Sickle (Store Lv 1) to cut & collect.', 2600);
     }
 
-    // Update all placed Sand Collectors; auto-expand 1 tile & alert player upon completion
+    // Update all placed Sand Collectors; gradually expand coastline in 8 visible continuous steps
     for (const sc of this.sandCollectors) {
       const scRes = sc.update(dt, this.reducedMotion);
+      if (scRes?.stepExpansion) {
+        this.world.applyProgressiveExpansion(scRes.stepExpansion);
+        for (const other of this.sandCollectors) {
+          other.placeOnShore(this.world);
+        }
+        this._emitWorldAction('expand_island_step', scRes.stepExpansion);
+        this.sound.playPickup(false);
+        this.hud.showBanner(
+          `🏖️ Sand Collector Lv.${sc.level}: Shore reclaimed +${scRes.stepExpansion.boost.toFixed(2)}m (${scRes.stepExpansion.step}/${scRes.stepExpansion.totalSteps}) · ${sc.formatRemainingTime()} left`,
+          2600
+        );
+      }
       if (scRes?.justFinished) {
         const expansion = sc.triggerExpand();
         if (expansion) {
-          this.world.expandIsland(expansion);
+          this.world.applyProgressiveExpansion(expansion);
           for (const other of this.sandCollectors) {
             other.placeOnShore(this.world);
           }
           this._emitWorldAction('expand_island', expansion);
           this.sound.playShopBuy();
           this.hud.showBanner(
-            '🔔 ALERT: Sand Collector completed 1-tile island expansion! Pick it up (G) & relocate to expand another shore!',
-            6000
+            `🔔 Lv.${sc.level} Collector finished +6.0m Shore Tile (${sc.expansionsDone}/${sc.maxExpansions})! [G] Pick Up & move or [R] Expand again.`,
+            5500
           );
         }
       }
@@ -2396,14 +3344,19 @@ export class Game {
       this.hud.setVehicleHUD(null);
       const pct = Math.round(nearCollector.sandProgress);
       const fuelPct = Math.round(nearCollector.fuel);
+      const etaStr = nearCollector.formatRemainingTime();
+      const nextUpg = nearCollector.getNextUpgradeSpec();
+      const reclaimedM = (nearCollector.appliedSteps * 0.75).toFixed(2);
       this.hud.setFarmHUD({
-        title: '🏗️ Sand Collector',
-        badge: nearCollector.completed ? '1-Tile Done ✅' : `Fuel: ${fuelPct}% 🔥`,
+        title: `🏗️ Lv.${nearCollector.level} Dredger (Tile ${Math.min(nearCollector.maxExpansions, nearCollector.expansionsDone + (nearCollector.completed ? 0 : 1))}/${nearCollector.maxExpansions})`,
+        badge: nearCollector.completed ? 'Tile Done ✅' : `Fuel ${fuelPct}/${nearCollector.maxFuel}% · ${etaStr}`,
         sub: nearCollector.completed
-          ? 'Completed! Press G to Pick Up & Reposition elsewhere.'
+          ? nearCollector.canStartNextCycle(this.world.expansions)
+            ? `G: Pick Up · R: Next +6m Tile${nextUpg ? ` · 🔨 Hammer: Lv.${nextUpg.nextLevel}` : ''}`
+            : `Sector Maxed (+3 Tiles)! Press G to Pick Up.${nextUpg ? ` 🔨 Hammer: Lv.${nextUpg.nextLevel}` : ''}`
           : fuelPct <= 0
-            ? `Needs Wood Fuel (${pct}% Sand) — Press G to feed 🪵 Wood!`
-            : `Dredging Ocean Sand: ${pct}% · Press G to add Wood`,
+            ? `Needs Wood Fuel (${pct}% · +${reclaimedM}m) — G: Fill Wood${nextUpg ? ` · 🔨 Lv.${nextUpg.nextLevel}` : ''}`
+            : `Dredging: ${pct}% (+${reclaimedM}/6m · Step ${nearCollector.appliedSteps}/8 · ${etaStr}) · G Top Up`,
       });
     } else {
       this.hud.setVehicleHUD(null);
@@ -2411,25 +3364,86 @@ export class Game {
     }
 
     // Foot Context prompts (hidden when driving since Vehicle HUD handles controls & status)
+    const selBuildId = this.inventory.getSelectedItem()?.id;
+    const snapTag = this.buildSnapEnabled ? 'SNAP' : 'FREE';
+    const nearWall =
+      !this.drivingMode && !placeableId && (selBuildId === 'stone' || selBuildId === 'wood')
+        ? this.world.findNearestFence(this.player.mesh.position, 4.2)
+        : null;
     if (this.drivingMode) {
       // Vehicle HUD shows controls, gauges, seeding info & alerts
+    } else if (toolId === 'hammer') {
+      if (nearCollector) {
+        const nextUpg = nearCollector.getNextUpgradeSpec();
+        if (nextUpg) {
+          const costStr = Object.entries(nextUpg.cost || {})
+            .map(([k, v]) => `${v} ${k.toUpperCase()}`)
+            .join(' + ');
+          this.hud.setInteractPrompt(
+            `🔨 LMB: Upgrade Lv.${nearCollector.level} → Lv.${nextUpg.nextLevel} (${nextUpg.nextMaxFuel}% Fuel · ${(nextUpg.nextCycleSeconds / 60).toFixed(1).replace(/\.0$/, '')}m) · Cost: ${costStr}`
+          );
+        } else {
+          this.hud.setInteractPrompt('🔨 Sand Collector is MAX Level 3 (300% Fuel · 2m Fast Dredge)');
+        }
+      } else {
+        const nfHammer = this.world.findNearestFence(this.player.mesh.position, 4.2);
+        if (nfHammer) {
+          if (nfHammer.health < nfHammer.maxHealth) {
+            this.hud.setInteractPrompt(`🔨 LMB: Repair Wall (+100 HP · 1 Wood) [${Math.round(nfHammer.health)}/${nfHammer.maxHealth}]`);
+          } else if (nfHammer.tier !== 'stone') {
+            this.hud.setInteractPrompt('🔨 LMB: Upgrade Fence to Stone Wall (360 HP · Cost: 1 Stone)');
+          } else {
+            this.hud.setInteractPrompt('🔨 Stone Wall (360/360 HP) — Reinforced');
+          }
+        } else {
+          this.hud.setInteractPrompt("🔨 Builder's Hammer · Walk to Sand Collector or Fence & Left Click to Upgrade/Repair");
+        }
+      }
+    } else if (toolId === 'sickle') {
+      const fx = this.player.mesh.position.x - Math.sin(this.moveYaw) * 1.6;
+      const fz = this.player.mesh.position.z - Math.cos(this.moveYaw) * 1.6;
+      const nearRipe = this.farm.getPlotAt(fx, fz)?.stage === 'ripe';
+      this.hud.setInteractPrompt(
+        nearRipe ? '🪝 Left Click / CUT to harvest ripe Wheat!' : '🪝 Crop Sickle · Walk to golden ripe Wheat & Left Click to cut'
+      );
+    } else if (
+      !placeableId &&
+      !toolId &&
+      !weaponId &&
+      this.farm.getPlotAt(this.player.mesh.position.x, this.player.mesh.position.z)?.stage === 'ripe'
+    ) {
+      this.hud.setInteractPrompt('🌾 Ripe Wheat! Buy & equip Crop Sickle (Store Lv 1) to cut & collect.');
     } else if (placeableId === 'fence') {
-      this.hud.setInteractPrompt('🪵 Wooden Fence · Left Click Place Barrier · Right Click Reclaim');
+      this.hud.setInteractPrompt(
+        `🪵 Fence [${snapTag}] · LMB Place · R Rotate 45° · B Toggle Snap · RMB Reclaim`
+      );
     } else if (placeableId === 'sapling') {
-      this.hud.setInteractPrompt('🌲 Pine Sapling · Left Click Plant on Grass to Regrow Tree');
+      this.hud.setInteractPrompt(`🌲 Pine Sapling [${snapTag}] · LMB Plant · B Toggle Snap`);
     } else if (placeableId === 'decostone') {
-      this.hud.setInteractPrompt('🪨 Decorative Stone · Left Click Place Boulder · Right Click Reclaim');
+      this.hud.setInteractPrompt(`🪨 Deco Stone [${snapTag}] · LMB Place · R Rotate · B Snap · RMB Reclaim`);
     } else if (placeableId === 'silo') {
-      this.hud.setInteractPrompt('🏛️ Grain Silo · Left Click Place on Land · Right Click Move');
+      this.hud.setInteractPrompt(`🏛️ Grain Silo [${snapTag}] · LMB Place · R Rotate · B Snap · RMB Move`);
+    } else if (nearWall) {
+      if (selBuildId === 'stone' && nearWall.tier !== 'stone') {
+        this.hud.setInteractPrompt('🪨 Stone Upgrade · LMB Reinforce Wooden Fence into Stone Wall (360 HP)');
+      } else if (selBuildId === 'wood' && nearWall.health < nearWall.maxHealth) {
+        this.hud.setInteractPrompt(`🪵 Repair Wall (${Math.round(nearWall.health)}/${nearWall.maxHealth} HP) · LMB Spend 1 Wood (+100 HP)`);
+      } else {
+        this.hud.setInteractPrompt(
+          `Wall Tier: ${nearWall.tier === 'stone' ? '🪨 Stone Wall' : '🪵 Wooden Fence'} (${Math.round(nearWall.health)}/${nearWall.maxHealth} HP)`
+        );
+      }
     } else if (placeableId === 'sandcollector') {
       this.hud.setInteractPrompt('🏗️ Sand Collector · Walk near Ocean Beach & Left Click to Deploy');
     } else if (nearCollector) {
       this.hud.setInteractPrompt(
         nearCollector.completed
-          ? '✅ Work Complete! Press G to Pick Up & Move Sand Collector to New Shore'
+          ? nearCollector.canStartNextCycle(this.world.expansions)
+            ? '✅ Shore Expanded! G: Pick Up & Move · R: Feed Wood & Expand +6m Again'
+            : '✅ Sector Maxed (+3 Tiles)! Press G to Pick Up & Move to New Shore'
           : nearCollector.fuel <= 0
             ? `🪵 Fuel Empty (${Math.round(nearCollector.sandProgress)}% Sand) — Press G to Feed Wood!`
-            : `🏗️ Sand ${Math.round(nearCollector.sandProgress)}% · Fuel ${Math.round(nearCollector.fuel)}% — Press G to Add Wood`
+            : `🏗️ Sand ${Math.round(nearCollector.sandProgress)}% · Fuel ${Math.round(nearCollector.fuel)}% — Press G to Top Up Wood`
       );
     } else if (this.storage.isNear(this.player.mesh.position)) {
       this.hud.setInteractPrompt(
@@ -2439,20 +3453,11 @@ export class Game {
       this.hud.setInteractPrompt('🔔 Press G to Ring Village Alarm Bell & Scout Ocean');
     } else if (this.world.isNearStore(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🏪 Press G to Open Supply Store');
-    } else if (this.tractor?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🚜 Press F to Drive Vintage Tractor');
-    } else if (this.tank?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🛡️ Press F to Command Armored Tank');
-    } else if (this.vehicle?.isNear(this.player.mesh.position)) {
-      this.hud.setInteractPrompt('🚙 Press F to Drive Off-Road Buggy');
+    } else if (this._findNearestDrivableVehicle(this.player.mesh.position)) {
+      this.hud.setInteractPrompt(this._findNearestDrivableVehicle(this.player.mesh.position).prompt);
     } else if (this.world.isInLava(this.player.mesh.position)) {
       this.hud.setInteractPrompt('🔥 MOLTEN LAVA HAZARD — Step back or burn!');
-      const activeVeh =
-        this.drivingMode === 'tractor'
-          ? this.tractor
-          : this.drivingMode === 'tank'
-            ? this.tank
-            : this.vehicle;
+      const activeVeh = this._getActiveVehicle();
       const hazard = this.survival.stepEnvironmentHazards(this.player, dt, {
         inLava: true,
         activeVehicle: activeVeh,
@@ -2461,13 +3466,15 @@ export class Game {
       if (hazard.damaged) {
         this.sound.playPlayerHurt();
         if (hazard.died) {
+          this.lastDeathCause = 'lava';
           this.drivingMode = null;
-          this.tractor.toolActive = false;
+          for (const tr of this.tractors || []) tr.toolActive = false;
+          for (const hv of this.harvesters || []) hv.headerActive = false;
           this.sound.updateEngineSound(false);
           this.input.exitPointerLock();
           this.hud.setCrosshair({ visible: false });
           this._syncVitals();
-          this.hud.setDead(true, 'You burned in molten volcanic lava.');
+          this.hud.setDead(true, 'You burned in molten volcanic lava. (Respawn at 50% HP)');
           return;
         }
         this.hud.showBanner('-16 HP (🔥 Molten Lava Burn!)', 1100);
@@ -2513,46 +3520,189 @@ export class Game {
     }
   }
 
-  _updatePlaceables(placeableId, freeLook) {
-    if (!placeableId || this.drivingMode) {
+  _updatePlaceables(placeableId, freeLook, toolId = null, selectedId = null) {
+    if (this.drivingMode) {
       this.placePreview.visible = false;
       return;
     }
 
     const pos = this.player.mesh.position;
+
+    if (toolId === 'hammer') {
+      if (this.player.mesh.position && this._findNearSandCollector(this.player.mesh.position)) {
+        const scTarget = this._findNearSandCollector(this.player.mesh.position);
+        this.placePreview.visible = true;
+        this.placePreview.scale.set(0.95, 1.35, 7.6);
+        this.placePreview.position.set(scTarget.x, Math.max(0.4, scTarget.mesh.position.y + 0.8), scTarget.z);
+        this.placePreview.rotation.set(0, scTarget.mesh.rotation.y, 0);
+        this.placePreview.material.color.setHex(scTarget.canUpgrade() ? 0xfacc15 : 0x38bdf8);
+      } else {
+        this.placePreview.visible = false;
+      }
+      return;
+    }
+
+    if (toolId === 'hoe' || toolId === 'wateringcan' || toolId === 'sickle' || selectedId === 'wheatseed') {
+      const reach = toolId === 'sickle' ? 1.6 : 2.2;
+      const fx = pos.x - Math.sin(this.moveYaw) * reach;
+      const fz = pos.z - Math.cos(this.moveYaw) * reach;
+      const gx = this.farm._snap(fx);
+      const gz = this.farm._snap(fz);
+      const canFarm = this.world.canFarmAt(gx, gz);
+      const plot = this.farm.getPlotAt(gx, gz);
+      const floorY = this.world.getFloorY(gx, gz);
+      this.placePreview.visible = true;
+      this.placePreview.scale.set(0.76, 0.14, 6.0);
+      this.placePreview.position.set(gx, floorY + 0.08, gz);
+      this.placePreview.rotation.set(0, 0, 0);
+
+      if (toolId === 'sickle') {
+        this.placePreview.material.color.setHex(plot?.stage === 'ripe' ? 0xfacc15 : 0xef4444);
+        return;
+      }
+
+      if (toolId === 'hoe') {
+        if (canFarm && !plot) this.placePreview.material.color.setHex(0x22c55e);
+        else if (plot && plot.stage !== 'ripe') this.placePreview.material.color.setHex(0xf59e0b);
+        else this.placePreview.material.color.setHex(0xef4444);
+
+        if (!freeLook && this.input.isAiming() && this.placeCooldown <= 0) {
+          this.placeCooldown = 0.28;
+          const restored = this.farm.applyEquipment('restore', gx, gz, this.world, this.moveYaw);
+          if (restored === 'restored') {
+            this.sound.playClick(620, 0.04);
+            this._emitWorldAction('farm_apply', { eqType: 'restore', x: gx, z: gz, yaw: this.moveYaw });
+            this.hud.showBanner('🌱 Restored tilled plot back to grass.', 1300);
+          }
+        }
+        return;
+      }
+
+      if (toolId === 'wateringcan') {
+        const canEntry = this.inventory.getSelectedItem();
+        const waterCur = canEntry?.water ?? (canEntry?.meta?.maxWater || 6);
+        this.placePreview.material.color.setHex(waterCur > 0 && plot?.stage === 'seeded' ? 0x38bdf8 : 0xef4444);
+        return;
+      }
+
+      // Selected item is wheatseed: plant directly into tilled soil by hand
+      const canSeed = Boolean(plot && plot.stage === 'tilled');
+      this.placePreview.material.color.setHex(canSeed ? 0x22c55e : 0xef4444);
+      if (!freeLook && this.input.isFiring() && this.placeCooldown <= 0) {
+        this.placeCooldown = 0.28;
+        if (canSeed && this.farm.applyEquipment('seeder', gx, gz, this.world, this.moveYaw) === 'seeded') {
+          this.inventory.consumeItem('wheatseed', 1);
+          this.sound.playClick(620, 0.04);
+          this.hud.renderInventory(this.inventory);
+          this.hud.setResources(this.inventory);
+          this._syncEquippedItem();
+          this._emitWorldAction('farm_apply', { eqType: 'seeder', x: gx, z: gz, yaw: this.moveYaw });
+          this.hud.showBanner('🌱 Seed planted! Use Watering Can (LMB) to water it.', 1600);
+        } else {
+          this.hud.showBanner('Till grass with the Farming Hoe first, then plant Wheat Seeds!', 1500);
+        }
+      }
+      return;
+    }
+
+    const selItemId = this.inventory.getSelectedItem()?.id;
+    if (!placeableId) {
+      if (selItemId === 'stone' || selItemId === 'wood') {
+        const targetFence = this.world.findNearestFence(pos, 4.2);
+        if (targetFence && ((selItemId === 'stone' && targetFence.tier !== 'stone') || (selItemId === 'wood' && targetFence.health < targetFence.maxHealth))) {
+          const fy = this.world.getFloorY(targetFence.x, targetFence.z);
+          this.placePreview.visible = true;
+          this.placePreview.scale.set(1.06, 1.08, 1.35);
+          this.placePreview.position.set(targetFence.x, fy + 0.68, targetFence.z);
+          this.placePreview.rotation.set(0, targetFence.yaw, 0);
+          this.placePreview.material.color.setHex(selItemId === 'stone' ? 0x38bdf8 : 0x22c55e);
+
+          if (!freeLook && this.input.isFiring() && this.placeCooldown <= 0) {
+            this.placeCooldown = 0.28;
+            if (selItemId === 'stone' && targetFence.tier !== 'stone') {
+              if (this.world.upgradeFenceToStone(targetFence.id)) {
+                this.inventory.consumeItem('stone', 1);
+                this.sound.playMineStone(false);
+                this.hud.renderInventory(this.inventory);
+                this.hud.setResources(this.inventory);
+                this._syncEquippedItem();
+                this._emitWorldAction('upgrade_fence', { x: targetFence.x, z: targetFence.z });
+                this.hud.showBanner('🪨 Upgraded Wooden Fence to Reinforced Stone Wall (360 HP)!', 2000);
+              }
+            } else if (selItemId === 'wood' && targetFence.health < targetFence.maxHealth) {
+              if (this.world.repairFence(targetFence.id, 100)) {
+                this.inventory.consumeItem('wood', 1);
+                this.sound.playChopWood();
+                this.hud.renderInventory(this.inventory);
+                this.hud.setResources(this.inventory);
+                this._syncEquippedItem();
+                this._emitWorldAction('repair_fence', { x: targetFence.x, z: targetFence.z, amount: 100 });
+                this.hud.showBanner(`🪵 Repaired Wall (${Math.round(targetFence.health)}/${targetFence.maxHealth} HP)!`, 1600);
+              }
+            }
+          }
+          return;
+        }
+      }
+      this.placePreview.visible = false;
+      return;
+    }
+
     const tx = pos.x - Math.sin(this.moveYaw) * 2.6;
     const tz = pos.z - Math.cos(this.moveYaw) * 2.6;
 
     if (placeableId === 'fence') {
-      const valid = this.world.canPlaceFenceAt(tx, tz);
-      const floorY = this.world.getFloorY(tx, tz);
+      const target = computePlacementTarget({
+        kind: 'fence',
+        rawX: tx,
+        rawZ: tz,
+        rawYaw: this.moveYaw,
+        rotationSteps: this.buildRotationSteps,
+        snapEnabled: this.buildSnapEnabled,
+        fences: this.world.fences,
+      });
+      const check = this.world.canPlaceBuilding('fence', target.x, target.z);
+      const floorY = this.world.getFloorY(target.x, target.z);
       this.placePreview.visible = true;
       this.placePreview.scale.set(1, 1, 1);
-      this.placePreview.position.set(tx, floorY + 0.65, tz);
-      this.placePreview.rotation.set(0, this.moveYaw, 0);
-      this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
+      this.placePreview.position.set(target.x, floorY + 0.65, target.z);
+      this.placePreview.rotation.set(0, target.yaw, 0);
+      this.placePreview.material.color.setHex(
+        !check.valid ? 0xef4444 : target.snapMode === 'socket' ? 0x38bdf8 : 0x22c55e
+      );
 
       if (!freeLook && this.placeCooldown <= 0) {
         if (this.input.isFiring()) {
-          this.placeCooldown = 0.28;
-          if (valid && this.world.placeFence(tx, tz, this.moveYaw)) {
+          this.placeCooldown = 0.25;
+          if (check.valid && this.world.placeFence(target.x, target.z, target.yaw)) {
             this.inventory.consumeItem('fence', 1);
             this.sound.playChopWood();
             this.hud.renderInventory(this.inventory);
             this._syncEquippedItem();
-            this._emitWorldAction('place_fence', { x: tx, z: tz, yaw: this.moveYaw });
-            this.hud.showBanner('🪵 Wooden Fence placed to block Zombies!', 1400);
+            this._emitWorldAction('place_fence', { x: target.x, z: target.z, yaw: target.yaw });
+            const snapNote = target.snapMode === 'socket' ? ' (Snapped to wall!)' : '';
+            this.hud.showBanner(`🪵 Wooden Fence placed${snapNote}`, 1400);
           } else {
-            this.hud.showBanner('Cannot place Fence here (stay on island land).', 1300);
+            this.hud.showBanner(check.reason || 'Cannot place Fence here.', 1500);
           }
         } else if (this.input.isAiming()) {
-          this.placeCooldown = 0.28;
-          if (this.world.removeNearestFence(pos, 4.5)) {
+          this.placeCooldown = 0.25;
+          const targetFence = this.world.findNearestFence(pos, 4.5);
+          if (targetFence && this.world.removeNearestFence(pos, 4.5)) {
             this.inventory.addItem('fence', 1);
+            if (targetFence.tier === 'stone') {
+              this.inventory.addItem('stone', 1);
+            }
             this.sound.playClick(520, 0.05);
             this.hud.renderInventory(this.inventory);
+            this.hud.setResources(this.inventory);
             this._emitWorldAction('remove_fence', { x: pos.x, z: pos.z });
-            this.hud.showBanner('Reclaimed 🪵 Wooden Fence into inventory.', 1400);
+            this.hud.showBanner(
+              targetFence.tier === 'stone'
+                ? 'Reclaimed 🪵 Fence + 🪨 Stone into inventory.'
+                : 'Reclaimed 🪵 Wooden Fence into inventory.',
+              1500
+            );
           }
         }
       }
@@ -2560,27 +3710,35 @@ export class Game {
     }
 
     if (placeableId === 'silo') {
-      const valid = this.world.canPlacePropAt(tx, tz);
-      const floorY = this.world.getFloorY(tx, tz);
+      const target = computePlacementTarget({
+        kind: 'silo',
+        rawX: tx,
+        rawZ: tz,
+        rawYaw: this.moveYaw,
+        rotationSteps: this.buildRotationSteps,
+        snapEnabled: this.buildSnapEnabled,
+      });
+      const check = this.world.canPlaceBuilding('silo', target.x, target.z);
+      const floorY = this.world.getFloorY(target.x, target.z);
       this.placePreview.visible = true;
       this.placePreview.scale.set(1.25, 1.35, 3.8);
-      this.placePreview.position.set(tx, floorY + 0.9, tz);
-      this.placePreview.rotation.set(0, this.moveYaw, 0);
-      this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
+      this.placePreview.position.set(target.x, floorY + 0.9, target.z);
+      this.placePreview.rotation.set(0, target.yaw, 0);
+      this.placePreview.material.color.setHex(check.valid ? 0x22c55e : 0xef4444);
 
       if (!freeLook && this.placeCooldown <= 0) {
         if (this.input.isFiring()) {
           this.placeCooldown = 0.32;
-          if (valid && this.world.placeSilo(tx, tz, this.moveYaw)) {
+          if (check.valid && this.world.placeSilo(target.x, target.z, target.yaw)) {
             this.storage.setLocations(this.world.silos);
             this.inventory.consumeItem('silo', 1);
             this.sound.playShopBuy();
             this.hud.renderInventory(this.inventory);
             this._syncEquippedItem();
-            this._emitWorldAction('place_silo', { x: tx, z: tz, yaw: this.moveYaw });
+            this._emitWorldAction('place_silo', { x: target.x, z: target.z, yaw: target.yaw });
             this.hud.showBanner('🏛️ Grain Silo placed! Press G near it to store items.', 2200);
           } else {
-            this.hud.showBanner('Cannot place Grain Silo here (stay on open island land).', 1400);
+            this.hud.showBanner(check.reason || 'Cannot place Grain Silo here (stay on open island land).', 1500);
           }
         } else if (this.input.isAiming()) {
           this.placeCooldown = 0.32;
@@ -2593,8 +3751,16 @@ export class Game {
     if (placeableId === 'sandcollector') {
       const angle = Math.atan2(tz, tx);
       const coastR = this.world.getCoastRadiusAt(angle);
-      const radDist = Math.hypot(tx, tz);
-      const valid = Math.abs(radDist - coastR) <= 4.8;
+      const check = validateSandCollectorPlacement({
+        angle,
+        tx,
+        tz,
+        coastR,
+        baseRadius: this.world.islandRadius,
+        expansions: this.world.expansions,
+        collectors: this.sandCollectors,
+        dockPos: DOCK_SPOT,
+      });
       const sx = Math.cos(angle) * (coastR + 0.35);
       const sz = Math.sin(angle) * (coastR + 0.35);
       const shoreY = Math.max(-0.15, this.world.getFloorY(sx, sz));
@@ -2603,15 +3769,16 @@ export class Game {
       this.placePreview.scale.set(0.85, 1.15, 7.2);
       this.placePreview.position.set(sx, shoreY + 0.75, sz);
       this.placePreview.rotation.set(0, Math.atan2(-Math.cos(angle), -Math.sin(angle)), 0);
-      this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
+      this.placePreview.material.color.setHex(check.valid ? 0x22c55e : 0xef4444);
 
       if (!freeLook && this.input.isFiring() && this.placeCooldown <= 0) {
         this.placeCooldown = 0.35;
-        if (!valid) {
-          this.hud.showBanner('Walk near the Ocean shore/beach to deploy the Sand Collector!', 1800);
+        if (!check.valid) {
+          this.hud.showBanner(check.reason || 'Walk near the Ocean shore/beach to deploy the Sand Collector!', 2100);
           return;
         }
-        const collector = new SandCollector(angle, this.assets.clone('sandCollector'));
+        const { model, animations } = this.assets.createInstance('sandCollector');
+        const collector = new SandCollector(angle, model, animations);
         collector.placeOnShore(this.world);
         this.engine.scene.add(collector.mesh);
         this.sandCollectors.push(collector);
@@ -2626,22 +3793,30 @@ export class Game {
     }
 
     if (placeableId === 'sapling') {
-      const valid = this.world.canPlacePropAt(tx, tz);
-      const floorY = this.world.getFloorY(tx, tz);
+      const target = computePlacementTarget({
+        kind: 'sapling',
+        rawX: tx,
+        rawZ: tz,
+        rawYaw: this.moveYaw,
+        rotationSteps: this.buildRotationSteps,
+        snapEnabled: this.buildSnapEnabled,
+      });
+      const valid = this.world.canPlacePropAt(target.x, target.z);
+      const floorY = this.world.getFloorY(target.x, target.z);
       this.placePreview.visible = true;
       this.placePreview.scale.set(0.45, 0.75, 2.8);
-      this.placePreview.position.set(tx, floorY + 0.5, tz);
+      this.placePreview.position.set(target.x, floorY + 0.5, target.z);
       this.placePreview.rotation.set(0, 0, 0);
       this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
 
       if (!freeLook && this.input.isFiring() && this.placeCooldown <= 0) {
         this.placeCooldown = 0.28;
-        if (valid && this.world.plantSapling(tx, tz)) {
+        if (valid && this.world.plantSapling(target.x, target.z)) {
           this.inventory.consumeItem('sapling', 1);
           this.sound.playPickup(false);
           this.hud.renderInventory(this.inventory);
           this._syncEquippedItem();
-          this._emitWorldAction('plant_sapling', { x: tx, z: tz });
+          this._emitWorldAction('plant_sapling', { x: target.x, z: target.z });
           this.hud.showBanner('🌲 Pine Sapling planted! It will grow into a full tree.', 1800);
         } else {
           this.hud.showBanner('Cannot plant Sapling here (stay on island grass).', 1400);
@@ -2651,26 +3826,34 @@ export class Game {
     }
 
     if (placeableId === 'decostone') {
-      const valid = this.world.canPlacePropAt(tx, tz);
-      const floorY = this.world.getFloorY(tx, tz);
+      const target = computePlacementTarget({
+        kind: 'decostone',
+        rawX: tx,
+        rawZ: tz,
+        rawYaw: this.moveYaw,
+        rotationSteps: this.buildRotationSteps,
+        snapEnabled: this.buildSnapEnabled,
+      });
+      const check = this.world.canPlaceBuilding('decostone', target.x, target.z);
+      const floorY = this.world.getFloorY(target.x, target.z);
       this.placePreview.visible = true;
       this.placePreview.scale.set(0.65, 0.85, 4.2);
-      this.placePreview.position.set(tx, floorY + 0.55, tz);
-      this.placePreview.rotation.set(0, this.moveYaw, 0);
-      this.placePreview.material.color.setHex(valid ? 0x22c55e : 0xef4444);
+      this.placePreview.position.set(target.x, floorY + 0.55, target.z);
+      this.placePreview.rotation.set(0, target.yaw, 0);
+      this.placePreview.material.color.setHex(check.valid ? 0x22c55e : 0xef4444);
 
       if (!freeLook && this.placeCooldown <= 0) {
         if (this.input.isFiring()) {
           this.placeCooldown = 0.28;
-          if (valid && this.world.placeDecoStone(tx, tz)) {
+          if (check.valid && this.world.placeDecoStone(target.x, target.z)) {
             this.inventory.consumeItem('decostone', 1);
             this.sound.playMineStone(false);
             this.hud.renderInventory(this.inventory);
             this._syncEquippedItem();
-            this._emitWorldAction('place_stone', { x: tx, z: tz });
+            this._emitWorldAction('place_stone', { x: target.x, z: target.z });
             this.hud.showBanner('🪨 Decorative Stone placed!', 1400);
           } else {
-            this.hud.showBanner('Cannot place Decorative Stone here.', 1300);
+            this.hud.showBanner(check.reason || 'Cannot place Decorative Stone here.', 1400);
           }
         } else if (this.input.isAiming()) {
           this.placeCooldown = 0.28;
@@ -2746,18 +3929,19 @@ export class Game {
     };
 
     if (this.drivingMode === 'tractor') {
-      const eq = this.tractor.attachedEquipment;
-      const nearEq = !eq ? this._findNearEquipment() : null;
-      const fuelPct = (this.tractor.fuel / Math.max(1, this.tractor.maxFuel)) * 100;
+      const tr = this._getActiveTractor();
+      const eq = tr.attachedEquipment;
+      const nearEq = !eq ? this._findNearEquipment(tr) : null;
+      const fuelPct = (tr.fuel / Math.max(1, tr.maxFuel)) * 100;
       let equipIcon = '🚜';
-      let equipName = 'Vintage Tractor';
+      let equipName = tr.displayName || 'Vintage Tractor';
       let equipState = 'No Implement Attached';
       let equipStateClass = 'is-warn';
       let equipBarPct = 100;
       let equipRows = [
         ['Hitch Status', 'Empty (Press T near tool)'],
         ['Field 1 Progress', `${fieldProgressPct}% (${fStats.ripe}/${fStats.total} ripe)`, fStats.ripe > 0],
-        ['Diesel Fuel', `${Math.round(this.tractor.fuel)} / ${this.tractor.maxFuel} L`, fuelPct > 25],
+        ['Diesel Fuel', `${Math.round(tr.fuel)} / ${tr.maxFuel} L`, fuelPct > 25],
       ];
 
       let alert2Title = 'No Tool';
@@ -2766,17 +3950,18 @@ export class Game {
       let alert3Sub = waveActive ? `${waveStatus.aliveCount} zombies active` : '';
 
       if (eq) {
-        const workingNow = this.tractor.toolActive && Math.abs(this.tractor.speed) > 0.25;
-        if (eq.type === 'seeder') {
+        const workingNow = tr.toolActive && Math.abs(tr.speed) > 0.25;
+        const eqBase = eq.baseType || eq.type;
+        if (eqBase === 'seeder') {
           const pct = Math.round((eq.supply / eq.maxSupply) * 100);
           equipIcon = '🌱';
-          equipName = 'Seed Drill';
+          equipName = eq.name;
           equipState =
             eq.supply <= 0
               ? 'Seeds Empty — Press R'
               : workingNow
                 ? 'Seeding'
-                : this.tractor.toolActive
+                : tr.toolActive
                   ? 'Active (Drive to Plant)'
                   : 'Standby (Press N)';
           equipStateClass = eq.supply <= 0 ? 'is-empty' : workingNow ? '' : 'is-warn';
@@ -2784,26 +3969,26 @@ export class Game {
           equipRows = [
             ['Seed Level', `${pct}%`, pct > 20],
             ['Remaining Seed', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
-            ['Working Width', '1.15 m'],
+            ['Working Width', `${eq.workWidthLabel}${eq.areaTiles > 1 ? ` (${eq.areaTiles} tiles)` : ''}`],
             ['Seed Rate', '180 kg/ha · 1/tile'],
             ['Field 1 Progress', `${fieldProgressPct}% (${fStats.tilled} tilled · ${fStats.growing} grow)`],
           ];
           alert2Title = eq.name;
-          alert2Sub = workingNow ? 'Seeding...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Paused (N)';
+          alert2Sub = workingNow ? 'Seeding...' : tr.toolActive ? 'Ready (Drive)' : 'Paused (N)';
           if (eq.supply <= 4) {
             alert3Title = eq.supply === 0 ? 'Seed Hopper Empty' : 'Seeds Low';
             alert3Sub = 'Press R with Wheat Seeds to refill';
           }
-        } else if (eq.type === 'pump') {
+        } else if (eqBase === 'pump') {
           const pct = Math.round((eq.supply / eq.maxSupply) * 100);
           equipIcon = '💧';
-          equipName = 'Water Sprayer';
+          equipName = eq.name;
           equipState =
             eq.supply <= 0
               ? 'Water Empty — Refill (R)'
               : workingNow
                 ? 'Irrigating'
-                : this.tractor.toolActive
+                : tr.toolActive
                   ? 'Active (Drive to Spray)'
                   : 'Standby (Press N)';
           equipStateClass = eq.supply <= 0 ? 'is-empty' : workingNow ? '' : 'is-warn';
@@ -2811,26 +3996,26 @@ export class Game {
           equipRows = [
             ['Water Level', `${pct}%`, pct > 20],
             ['Remaining Water', `${eq.supply} / ${eq.maxSupply} plots`, eq.supply > 3],
-            ['Working Width', '1.15 m'],
+            ['Working Width', `${eq.workWidthLabel}${eq.areaTiles > 1 ? ` (${eq.areaTiles} tiles)` : ''}`],
             ['Spray Rate', '1 unit / tile'],
             ['Farm Plots', `${fStats.growing} growing · ${fStats.ripe} ripe`],
           ];
           alert2Title = eq.name;
-          alert2Sub = workingNow ? 'Spraying...' : this.tractor.toolActive ? 'Ready (Drive)' : 'Paused (N)';
+          alert2Sub = workingNow ? 'Spraying...' : tr.toolActive ? 'Ready (Drive)' : 'Paused (N)';
           if (eq.supply <= 4) {
             alert3Title = eq.supply === 0 ? 'Water Tank Empty' : 'Water Low';
             alert3Sub = 'Refill at Oasis Pool / Ocean (R)';
           }
-        } else if (eq.type === 'trailer') {
+        } else if (eqBase === 'trailer') {
           const pct = Math.round((eq.supply / eq.maxSupply) * 100);
           const cropPrice = this.market.getPrice('crop');
           const trolleyUnit = Math.round(cropPrice * 1.1);
           const estValue = eq.supply * trolleyUnit;
-          const nearStore = this.world.isNearStore(this.tractor.mesh.position, 3.2);
-          const nearSilo = this.storage.isNear(this.tractor.mesh.position, 5.5);
+          const nearStore = this.world.isNearStore(tr.mesh.position, 3.2);
+          const nearSilo = this.storage.isNear(tr.mesh.position, 5.5);
 
           equipIcon = '🛺';
-          equipName = 'Crop Trolley';
+          equipName = eq.name;
           equipState = nearStore && eq.supply > 0
             ? 'At Store — Press G to Sell!'
             : workingNow
@@ -2838,27 +4023,32 @@ export class Game {
               : `Hauling (${eq.supply}/${eq.maxSupply})`;
           equipStateClass = eq.supply === 0 ? 'is-warn' : '';
           equipBarPct = pct;
+          const nearHv = this._findNearHarvesterWithGrain(tr.mesh.position, 6.2);
           equipRows = [
             ['Cargo Fill', `${pct}% (${eq.supply}/${eq.maxSupply})`, eq.supply > 0],
+            ['Harvest Swath', eq.workWidthLabel],
             ['Market Price', `🪙 ${trolleyUnit}/crop (+10%)`],
             ['Cargo Value', `🪙 ${estValue}`, estValue > 0],
-            ['Actions', 'R Load Silo/Bag · G Sell Store'],
+            ['Actions', 'G/R Harvester · G Sell Store'],
           ];
           if (nearStore && eq.supply > 0) {
             alert3Title = `Sell ${eq.supply} Wheat (+🪙 ${estValue})`;
             alert3Sub = 'Press G to unload & sell at Store!';
+          } else if (nearHv && eq.supply < eq.maxSupply) {
+            alert3Title = `Harvester Has ${nearHv.hopper} Wheat`;
+            alert3Sub = `Press G or R to load ${eq.name}!`;
           } else if (nearSilo && this.storage.getCount('crop') > 0 && eq.supply < eq.maxSupply) {
             alert3Title = `Silo Has ${this.storage.getCount('crop')} Wheat`;
             alert3Sub = 'Press R or G to load Trolley!';
           }
         } else {
           equipIcon = this.plowRestoreMode ? '🌱' : '🌾';
-          equipName = 'Tractor Plow';
+          equipName = eq.name;
           equipState = workingNow
             ? this.plowRestoreMode
               ? 'Restoring Grass'
               : 'Plowing Furrows'
-            : this.tractor.toolActive
+            : tr.toolActive
               ? this.plowRestoreMode
                 ? 'Grass Undo (Drive over plow)'
                 : 'Lowered (Drive to Till)'
@@ -2868,7 +4058,7 @@ export class Game {
           equipRows = [
             ['Plow Mode (G)', this.plowRestoreMode ? '🌱 Restore Grass' : '🌾 Plow Soil', this.plowRestoreMode],
             ['Undo Tile', 'Press X anywhere'],
-            ['Working Width', '1.15 m (3 Shares)'],
+            ['Working Width', `${eq.workWidthLabel}${eq.areaTiles > 1 ? ` (${eq.areaTiles} tiles)` : ' (3 Shares)'}`],
             ['Tilled Plots', `${fStats.tilled} plots`],
             ['Total Farm Area', `${fStats.total} plots`, true],
           ];
@@ -2877,7 +4067,7 @@ export class Game {
             ? this.plowRestoreMode
               ? 'Restoring grass...'
               : 'Tilling soil...'
-            : this.tractor.toolActive
+            : tr.toolActive
               ? 'Ready (Drive)'
               : 'Raised (N)';
         }
@@ -2886,22 +4076,22 @@ export class Game {
       if (!alert3Title && fuelPct <= 20) {
         alert3Title = 'Fuel Low';
         alert3Sub = 'Drive to Red Fuel Pump near Parking';
-      } else if (!alert3Title && this.tractor.health <= 25) {
+      } else if (!alert3Title && tr.health <= Math.max(25, tr.maxHealth * 0.25)) {
         alert3Title = 'Tractor Damaged';
         alert3Sub = 'Drive to Blue Repair Box near Parking';
       }
 
-      const healthPct = (this.tractor.health / Math.max(1, this.tractor.maxHealth)) * 100;
+      const healthPct = (tr.health / Math.max(1, tr.maxHealth)) * 100;
       return {
         ...base,
         attachedType: eq?.type || null,
-        speedMs: this.tractor.speed,
-        maxSpeedMs: this.tractor.maxRoadSpeed,
+        speedMs: tr.speed,
+        maxSpeedMs: tr.maxRoadSpeed,
         fuelPct,
         healthPct,
-        gearLabel: this.tractor.getGearLabel(this.input),
-        pos: this.tractor.mesh.position,
-        yaw: this.tractor.yaw,
+        gearLabel: tr.getGearLabel(this.input),
+        pos: tr.mesh.position,
+        yaw: tr.yaw,
         equipIcon,
         equipName,
         equipState,
@@ -2910,6 +4100,76 @@ export class Game {
         equipRows: [...equipRows, ['Vehicle Health', `${Math.round(healthPct)}%`, healthPct > 30]],
         alert1Title: nearEq ? `Press T to Attach ${nearEq.name}` : '',
         alert1Sub: nearEq ? 'Hitch tool to tractor' : '',
+        alert3Title,
+        alert3Sub,
+      };
+    }
+
+    if (this.drivingMode === 'harvester') {
+      const hv = this._getActiveHarvester();
+      const fuelPct = (hv.fuel / Math.max(1, hv.maxFuel)) * 100;
+      const healthPct = (hv.health / Math.max(1, hv.maxHealth)) * 100;
+      const hopperPct = Math.round((hv.hopper / Math.max(1, hv.hopperCapacity)) * 100);
+      const nearStore = this.world.isNearStore(hv.mesh.position, 3.6);
+      const nearSilo = this.storage.isNear(hv.mesh.position, 5.8);
+      const nearTrailer = this._findNearTrailerWithSpace(hv.mesh.position, 6.2);
+      const workingNow = hv.headerActive && Math.abs(hv.speed) > 0.15;
+
+      let alert1Title = '';
+      let alert1Sub = '';
+      if (hv.hopper > 0 && nearStore) {
+        alert1Title = `Press G to Sell ${hv.hopper} Wheat`;
+        alert1Sub = `Earn +🪙 ${hv.hopper * this.market.getPrice('crop')}`;
+      } else if (hv.hopper > 0 && nearTrailer) {
+        alert1Title = `Press G to Load ${nearTrailer.name}`;
+        alert1Sub = `Transfer up to ${Math.min(hv.hopper, nearTrailer.maxSupply - nearTrailer.supply)} Wheat (+10% trolley sale)`;
+      } else if (hv.hopper > 0 && nearSilo) {
+        alert1Title = `Press G to Store ${hv.hopper} Wheat`;
+        alert1Sub = 'Unload into Grain Silo or press R for Bag';
+      }
+
+      let alert3Title = '';
+      let alert3Sub = '';
+      if (hv.hopper >= hv.hopperCapacity) {
+        alert3Title = 'Grain Hopper Full';
+        alert3Sub = 'Press R for Bag or G at Store/Silo';
+      } else if (fuelPct <= 20) {
+        alert3Title = 'Fuel Low';
+        alert3Sub = 'Drive to Red Fuel Pump near Parking';
+      } else if (healthPct <= 25) {
+        alert3Title = 'Harvester Damaged';
+        alert3Sub = 'Drive to Blue Repair Box near Parking';
+      } else if (waveActive) {
+        alert3Title = `Wave ${waveStatus.waveNumber} Active`;
+        alert3Sub = `${waveStatus.aliveCount} zombies nearby`;
+      }
+
+      return {
+        ...base,
+        speedMs: hv.speed,
+        maxSpeedMs: hv.maxForwardSpeed,
+        fuelPct,
+        healthPct,
+        gearLabel: hv.headerActive ? 'Header Cutting' : 'Road Combine',
+        pos: hv.mesh.position,
+        yaw: hv.yaw,
+        equipIcon: '🌾',
+        equipName: hv.displayName,
+        equipState: workingNow
+          ? 'Harvesting Ripe Wheat'
+          : hv.headerActive
+            ? 'Header Reel Spinning'
+            : 'Cutter Idle (Press N)',
+        equipStateClass: hv.hopper >= hv.hopperCapacity ? 'is-empty' : workingNow ? '' : 'is-warn',
+        equipBarPct: hopperPct,
+        equipRows: [
+          ['Grain Hopper', `${hv.hopper}/${hv.hopperCapacity} Wheat (${hopperPct}%)`, hv.hopper > 0],
+          ['Cut Swath', `${hv.cutWidth.toFixed(1)} m Header`],
+          ['Diesel Fuel', `${Math.round(hv.fuel)} / ${hv.maxFuel} L`, fuelPct > 25],
+          ['Vehicle Health', `${Math.round(healthPct)}%`, healthPct > 30],
+        ],
+        alert1Title,
+        alert1Sub,
         alert3Title,
         alert3Sub,
       };
@@ -3065,49 +4325,163 @@ export class Game {
 
   _handleToolAction(toolId) {
     const pos = this.player.mesh.position;
-    const node = this.world.findHarvestableNear(pos, toolId, 3.3);
-    if (node) {
-      if (node.type === 'tree') {
-        this.sound.playChopWood();
-        this.weapons.spawnSparks(new THREE.Vector3(node.x, node.y + 1.0, node.z), 0x8b5a2b);
-      } else {
-        this.sound.playMineStone(node.type === 'gold');
-        this.weapons.spawnSparks(
-          new THREE.Vector3(node.x, node.y + 0.6, node.z),
-          node.type === 'gold' ? 0xfacc15 : 0x94a3b8
+    if (toolId === 'sickle') {
+      const tx = pos.x - Math.sin(this.moveYaw) * 1.6;
+      const tz = pos.z - Math.cos(this.moveYaw) * 1.6;
+      const cut = this.farm.harvestRipeAt(tx, tz, 1.65);
+      if (cut > 0) {
+        this.inventory.addItem('crop', cut);
+        this.sound.playHarvestCrop();
+        this.hud.renderInventory(this.inventory);
+        this.hud.setResources(this.inventory);
+        this._emitWorldAction('farm_harvest', { x: tx, z: tz, radius: 1.65 });
+        this.hud.showBanner(
+          `🪝 Cut & harvested 🌾 Wheat x${cut} (Market: 🪙 ${this.market.getPrice('crop')} each)!`,
+          1900
         );
+        return;
       }
+      this.hud.showBanner('Aim at golden ripe wheat and Left Click with Crop Sickle to cut!', 1500);
+      return;
+    }
 
-      const res = node.hit(25);
-      this._emitWorldAction('hit_node', { x: node.x, z: node.z, damage: 25 });
-      if (res?.destroyed) {
-        const d1 = this.world.spawnDrop(res.dropId, res.dropCount, res.x, res.z);
-        this._emitWorldAction('spawn_drop', { uid: d1.uid, itemId: res.dropId, count: res.dropCount, x: res.x, z: res.z });
-        if (res.saplingCount > 0) {
-          const d2 = this.world.spawnDrop('sapling', res.saplingCount, res.x + 0.45, res.z - 0.35);
-          this._emitWorldAction('spawn_drop', { uid: d2.uid, itemId: 'sapling', count: res.saplingCount, x: res.x + 0.45, z: res.z - 0.35 });
-          this.hud.showBanner(`Harvested ${res.dropId} + ${res.saplingCount} Sapling(s)!`, 1800);
-        } else {
-          this.hud.showBanner(`Harvested ${res.dropId}! Pick up the drop.`, 1400);
+    if (toolId === 'hoe' || toolId === 'wateringcan') {
+      const tx = pos.x - Math.sin(this.moveYaw) * 2.2;
+      const tz = pos.z - Math.cos(this.moveYaw) * 2.2;
+      if (toolId === 'hoe') {
+        const res = this.farm.applyEquipment('plow', tx, tz, this.world, this.moveYaw);
+        if (res === 'tilled') {
+          this.sound.playChopWood();
+          this._emitWorldAction('farm_apply', { eqType: 'plow', x: tx, z: tz, yaw: this.moveYaw });
+          return;
         }
+        if (this.farm.getPlotAt(tx, tz)) {
+          this.hud.showBanner('Already tilled! Hold Wheat Seeds to plant, or Right Click to undo.', 1500);
+          return;
+        }
+        if (!this.world.canFarmAt(this.farm._snap(tx), this.farm._snap(tz))) {
+          this.hud.showBanner('Step onto open grass meadow to till soil.', 1400);
+          return;
+        }
+      } else {
+        const canEntry = this.inventory.getSelectedItem();
+        const maxW = canEntry?.meta?.maxWater || 6;
+        const curW = canEntry?.water ?? maxW;
+        if (curW <= 0) {
+          this.sound.playClick(240, 0.06);
+          this.hud.showBanner(`💧 Watering Can is EMPTY (0/${maxW})! Walk to Oasis Pool or Ocean & press R to refill.`, 2200);
+          return;
+        }
+        const res = this.farm.applyEquipment('pump', tx, tz, this.world, this.moveYaw);
+        if (res === 'watered') {
+          const wRes = this.inventory.consumeSelectedWater(1);
+          const leftW = wRes?.water ?? Math.max(0, curW - 1);
+          this.sound.playPickup(false);
+          this.hud.renderInventory(this.inventory);
+          this._emitWorldAction('farm_apply', { eqType: 'pump', x: tx, z: tz, yaw: this.moveYaw });
+          if (leftW <= 0) {
+            this.hud.showBanner(`💧 Crop watered! Watering Can is now EMPTY (0/${maxW}) — refill at Pool/Ocean (R).`, 2400);
+          } else {
+            this.hud.showBanner(`💧 Crop watered! Watering Can: ${leftW}/${maxW} tiles left.`, 1600);
+          }
+          return;
+        }
+        this.hud.showBanner('Plant Wheat Seeds on tilled soil first, then water it!', 1500);
+        return;
       }
+    }
+
+    if (toolId === 'hammer') {
+      const nearCol = this._findNearSandCollector(pos);
+      if (nearCol) {
+        this._upgradeSandCollectorWithHammer(nearCol);
+        return;
+      }
+      const nearFence = this.world.findNearestFence(pos, 4.2);
+      if (nearFence) {
+        if (nearFence.health < nearFence.maxHealth) {
+          if (this.inventory.getItemCount('wood') > 0 && this.world.repairFence(nearFence.id, 100)) {
+            this.inventory.consumeItem('wood', 1);
+            this.sound.playChopWood();
+            this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.7, nearFence.z), 0x22c55e);
+            this.hud.renderInventory(this.inventory);
+            this.hud.setResources(this.inventory);
+            this._emitWorldAction('repair_fence', { x: nearFence.x, z: nearFence.z, amount: 100 });
+            this.hud.showBanner(`🔨 Repaired Wall (${Math.round(nearFence.health)}/${nearFence.maxHealth} HP)!`, 1600);
+          } else {
+            this.hud.showBanner('Need 1 🪵 Wood to repair damaged wall!', 1600);
+          }
+          return;
+        }
+        if (nearFence.tier !== 'stone') {
+          if (this.inventory.getItemCount('stone') > 0 && this.world.upgradeFenceToStone(nearFence.id)) {
+            this.inventory.consumeItem('stone', 1);
+            this.sound.playMineStone(false);
+            this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.8, nearFence.z), 0x38bdf8);
+            this.hud.renderInventory(this.inventory);
+            this.hud.setResources(this.inventory);
+            this._emitWorldAction('upgrade_fence', { x: nearFence.x, z: nearFence.z });
+            this.hud.showBanner('🔨 Upgraded Wooden Fence to Stone Wall (360 HP)!', 2000);
+          } else {
+            this.hud.showBanner('Need 1 🪨 Stone to upgrade Fence into Stone Wall!', 1600);
+          }
+          return;
+        }
+        this.hud.showBanner('🪨 Stone Wall is already at full health (360/360 HP).', 1400);
+        return;
+      }
+      this.hud.showBanner('🔨 Walk near a Sand Collector or Wall & swing Hammer to upgrade or repair!', 1800);
       return;
     }
 
-    const nearFence = this.world.findNearestFence(pos, 3.2);
-    if (nearFence) {
-      const dmg = toolId === 'axe' ? 50 : 30;
-      this.sound.playChopWood();
-      this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.7, nearFence.z), 0x8b5a2b);
-      const fRes = this.world.damageFence(nearFence.id, dmg);
-      this._emitWorldAction('damage_fence', { x: nearFence.x, z: nearFence.z, damage: dmg });
-      if (fRes?.destroyed) {
-        const df = this.world.spawnDrop('wood', 1, nearFence.x, nearFence.z);
-        this._emitWorldAction('spawn_drop', { uid: df.uid, itemId: 'wood', count: 1, x: nearFence.x, z: nearFence.z });
-        this.hud.showBanner('🪵 Broke Wooden Fence!', 1400);
+    if (toolId) {
+      const node = this.world.findHarvestableNear(pos, toolId, 3.3);
+      if (node) {
+        if (node.type === 'tree') {
+          this.sound.playChopWood();
+          this.weapons.spawnSparks(new THREE.Vector3(node.x, node.y + 1.0, node.z), 0x8b5a2b);
+        } else {
+          this.sound.playMineStone(node.type === 'gold');
+          this.weapons.spawnSparks(
+            new THREE.Vector3(node.x, node.y + 0.6, node.z),
+            node.type === 'gold' ? 0xfacc15 : 0x94a3b8
+          );
+        }
+
+        const res = node.hit(25);
+        this._emitWorldAction('hit_node', { x: node.x, z: node.z, damage: 25 });
+        if (res?.destroyed) {
+          const d1 = this.world.spawnDrop(res.dropId, res.dropCount, res.x, res.z);
+          this._emitWorldAction('spawn_drop', { uid: d1.uid, itemId: res.dropId, count: res.dropCount, x: res.x, z: res.z });
+          if (res.saplingCount > 0) {
+            const d2 = this.world.spawnDrop('sapling', res.saplingCount, res.x + 0.45, res.z - 0.35);
+            this._emitWorldAction('spawn_drop', { uid: d2.uid, itemId: 'sapling', count: res.saplingCount, x: res.x + 0.45, z: res.z - 0.35 });
+            this.hud.showBanner(`Harvested ${res.dropId} + ${res.saplingCount} Sapling(s)!`, 1800);
+          } else {
+            this.hud.showBanner(`Harvested ${res.dropId}! Pick up the drop.`, 1400);
+          }
+        }
+        return;
       }
-      return;
+
+      const nearFence = this.world.findNearestFence(pos, 3.2);
+      if (nearFence) {
+        const dmg = toolId === 'axe' ? 50 : 30;
+        this.sound.playChopWood();
+        this.weapons.spawnSparks(new THREE.Vector3(nearFence.x, 0.7, nearFence.z), 0x8b5a2b);
+        const fRes = this.world.damageFence(nearFence.id, dmg);
+        this._emitWorldAction('damage_fence', { x: nearFence.x, z: nearFence.z, damage: dmg });
+        if (fRes?.destroyed) {
+          const df = this.world.spawnDrop('wood', 1, nearFence.x, nearFence.z);
+          this._emitWorldAction('spawn_drop', { uid: df.uid, itemId: 'wood', count: 1, x: nearFence.x, z: nearFence.z });
+          this.hud.showBanner('🪵 Broke Wooden Fence!', 1400);
+        }
+        return;
+      }
     }
+
+    const meleeDamage = toolId ? 30 : 20;
+    const meleeReach = toolId ? 2.5 : 2.6;
 
     if (this.friendlyFire && this.net.mode !== 'solo') {
       for (const rp of this.remotePlayers.values()) {
@@ -3119,9 +4493,9 @@ export class Game {
           rp.flashDamage();
           this.net.sendToPeer(rp.peerId, {
             kind: 'player_hit',
-            damage: 22,
+            damage: toolId ? 22 : 14,
             attackerName: this.net.localName,
-            source: toolId === 'axe' ? 'Axe Melee' : 'Pickaxe Melee',
+            source: toolId === 'axe' ? 'Axe Melee' : toolId ? 'Tool Melee' : 'Punch',
           });
           return;
         }
@@ -3132,18 +4506,18 @@ export class Game {
       if (z.dead) continue;
       const dx = z.mesh.position.x - pos.x;
       const dz = z.mesh.position.z - pos.z;
-      if (dx * dx + dz * dz <= 2.5 * 2.5) {
+      if (dx * dx + dz * dz <= meleeReach * meleeReach) {
         if (this.net.mode === 'client' && z.netId) {
           this.hud.flashHitMarker(false);
           this._emitWorldAction('hit_zombie', {
             zombieNetId: z.netId,
-            damage: 30,
+            damage: meleeDamage,
             isHead: false,
             fromX: pos.x,
             fromZ: pos.z,
           });
         } else {
-          const res = z.takeDamage(30, false, pos);
+          const res = z.takeDamage(meleeDamage, false, pos);
           if (res) {
             this.hud.flashHitMarker(false);
             if (res.killed) {
@@ -3154,14 +4528,14 @@ export class Game {
             }
           }
         }
-        break;
+        return;
       }
     }
 
     if (this.pirates) {
-      const nearPirate = this.pirates.findNearestPirate(pos, 2.5);
+      const nearPirate = this.pirates.findNearestPirate(pos, meleeReach);
       if (nearPirate) {
-        const res = nearPirate.takeDamage(30, false, pos);
+        const res = nearPirate.takeDamage(meleeDamage, false, pos);
         if (res) {
           this.hud.flashHitMarker(false);
           if (res.killed) {
@@ -3188,7 +4562,7 @@ export class Game {
 
   _onPirateKilled(x, z, isHead) {
     this.hud.setKills((this.zombies?.kills || 0) + (this.pirates?.pirateKills || 0));
-    const cCount = isHead ? 35 : 25;
+    const cCount = isHead ? 16 : 10;
     const dCoin = this.world.spawnDrop('coin', cCount, x, z);
     this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
   }
@@ -3196,10 +4570,10 @@ export class Game {
   _onZombieKilled(x, z, isHead) {
     this.zombies.kills += 1;
     this.hud.setKills(this.zombies.kills);
-    const cCount = isHead ? 30 : 20;
+    const cCount = isHead ? 10 : 6;
     const dCoin = this.world.spawnDrop('coin', cCount, x, z);
     this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
-    if (Math.random() < 0.35) {
+    if (Math.random() < 0.2) {
       const dGold = this.world.spawnDrop('gold', 1, x + 0.5, z + 0.5);
       this._emitWorldAction('spawn_drop', { uid: dGold.uid, itemId: 'gold', count: 1, x: x + 0.5, z: z + 0.5 });
     }
@@ -3253,14 +4627,8 @@ export class Game {
   }
 
   _updateCamera(dt, adsActive = false, hasWeapon = false) {
-    const followTarget =
-      this.drivingMode === 'tank'
-        ? this.tank.mesh.position
-        : this.drivingMode === 'tractor'
-          ? this.tractor.mesh.position
-          : this.drivingMode === 'vehicle'
-            ? this.vehicle.mesh.position
-            : this.player.mesh.position;
+    const activeVeh = this._getActiveVehicle();
+    const followTarget = activeVeh ? activeVeh.mesh.position : this.player.mesh.position;
 
     const { camUnderwater } = this.cameraController.updateView(dt, {
       camera: this.engine.camera,
@@ -3326,6 +4694,9 @@ export class Game {
         pistol: this.assets.clone('pistol'),
         axe: this.assets.clone('axe'),
         pickaxe: this.assets.clone('pickaxe'),
+        hoe: this.assets.clone('hoe'),
+        wateringcan: this.assets.clone('wateringCan'),
+        sickle: this.assets.clone('sickle'),
       }
     );
     rp.setFriendlyFire(this.friendlyFire);
@@ -3527,7 +4898,13 @@ export class Game {
     if (msg.kind === 'vehicle_drive') {
       if (this.drivingMode === msg.vehicle) return;
       const veh =
-        msg.vehicle === 'tractor' ? this.tractor : msg.vehicle === 'tank' ? this.tank : this.vehicle;
+        msg.vehicle === 'tractor'
+          ? this._getTractorById(msg.tractorId || 'tractor')
+          : msg.vehicle === 'harvester'
+            ? this._getHarvesterById(msg.harvesterId || 'harvester')
+            : msg.vehicle === 'tank'
+              ? this.tank
+              : this.vehicle;
       if (!veh) return;
       veh.mesh.position.set(msg.x, msg.y, msg.z);
       veh.yaw = msg.yaw;
@@ -3542,6 +4919,9 @@ export class Game {
         veh.toolActive = Boolean(msg.toolActive);
         if (typeof veh._syncEquipmentTransform === 'function') veh._syncEquipmentTransform();
       }
+      if (msg.vehicle === 'harvester') {
+        veh.headerActive = Boolean(msg.headerActive);
+      }
       return;
     }
 
@@ -3549,9 +4929,12 @@ export class Game {
       if (this.player && !this.player.dead && this.player.takeDamage(Number(msg.damage) || 0)) {
         this.sound.playPlayerHurt();
         if (this.player.dead) {
-          this._releaseVehicleSeat(this.drivingMode);
+          const srcLower = String(msg.source || '').toLowerCase();
+          this.lastDeathCause = srcLower.includes('pirate') ? 'pirate' : srcLower.includes('zombie') ? 'zombie' : 'other';
+          this._releaseVehicleSeat(this._getDrivingSeatKey());
           this.drivingMode = null;
-          if (this.tractor) this.tractor.toolActive = false;
+          for (const tr of this.tractors || []) tr.toolActive = false;
+          for (const hv of this.harvesters || []) hv.headerActive = false;
           this.sound.updateEngineSound(false);
           this.input.exitPointerLock();
           this.hud.setCrosshair({ visible: false });
@@ -3577,6 +4960,11 @@ export class Game {
 
     if (msg.kind === 'world_state' && this.net.mode === 'client') {
       if (msg.clock !== undefined) this.worldClockMinutes = msg.clock;
+      if (msg.storeLevel !== undefined && msg.storeLevel !== this.storeLevel) {
+        this.storeLevel = Math.max(1, Math.min(3, Math.floor(Number(msg.storeLevel) || 1)));
+        this.world?.setStoreLevel?.(this.storeLevel);
+        if (this.shopOpen) this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      }
       if (msg.friendlyFire !== undefined && msg.friendlyFire !== this.friendlyFire) {
         this.friendlyFire = Boolean(msg.friendlyFire);
         for (const rp of this.remotePlayers.values()) rp.setFriendlyFire(this.friendlyFire);
@@ -3660,6 +5048,16 @@ export class Game {
         if (nf) this.world.damageFence(nf.id, data.damage || 25);
         break;
       }
+      case 'upgrade_fence': {
+        const nf = this.world.findNearestFence(new THREE.Vector3(data.x, 0, data.z), 2.5);
+        if (nf) this.world.upgradeFenceToStone(nf.id);
+        break;
+      }
+      case 'repair_fence': {
+        const nf = this.world.findNearestFence(new THREE.Vector3(data.x, 0, data.z), 2.5);
+        if (nf) this.world.repairFence(nf.id, data.amount || 100);
+        break;
+      }
       case 'plant_sapling': {
         this.world.plantSapling(data.x, data.z);
         break;
@@ -3691,7 +5089,8 @@ export class Game {
         break;
       }
       case 'place_collector': {
-        const sc = new SandCollector(data.angle, this.assets.clone('sandCollector'));
+        const { model, animations } = this.assets.createInstance('sandCollector');
+        const sc = new SandCollector(data.angle, model, animations);
         sc.placeOnShore(this.world);
         this.engine.scene.add(sc.mesh);
         this.sandCollectors.push(sc);
@@ -3702,6 +5101,14 @@ export class Game {
         sc?.addFuel(data.amount || 1);
         break;
       }
+      case 'restart_collector': {
+        const sc = this.sandCollectors.find((c) => Math.abs(c.angle - data.angle) < 0.15);
+        if (sc) {
+          sc.restartCycle();
+          sc.addFuel(data.amount || 0);
+        }
+        break;
+      }
       case 'pickup_collector': {
         const sc = this.sandCollectors.find((c) => Math.abs(c.angle - data.angle) < 0.15);
         if (sc) {
@@ -3710,27 +5117,89 @@ export class Game {
         }
         break;
       }
+      case 'expand_island_step':
       case 'expand_island': {
-        this.world.expandIsland(data);
+        this.world.applyProgressiveExpansion(data);
         for (const other of this.sandCollectors) other.placeOnShore(this.world);
         break;
       }
+      case 'upgrade_collector': {
+        const sc = this.sandCollectors.find((c) => Math.abs(c.angle - data.angle) < 0.15);
+        sc?.setLevel(Number(data.level) || 1);
+        break;
+      }
       case 'purchase_shared': {
-        if (data.itemType === 'tractor' && !this.tractor.owned) {
-          this.tractor.spawnAt(-7.5, 8.5, Math.PI * 0.5);
-          this.tractor.mesh.position.y = this.world.getFloorY(-7.5, 8.5);
-          this.tractor.setOwned(true);
+        const px = Number.isFinite(data.x) ? data.x : PARKING_SPOT.x;
+        const pz = Number.isFinite(data.z) ? data.z : PARKING_SPOT.z;
+        const pyaw = Number.isFinite(data.yaw) ? data.yaw : PARKING_SPOT.yaw;
+        if (data.itemType === 'tractor') {
+          const tr = this._getTractorById(data.tractorId || 'tractor');
+          if (tr && !tr.owned) {
+            tr.spawnAt(px, pz, pyaw);
+            tr.mesh.position.y = this.world.getFloorY(px, pz);
+            tr.setOwned(true);
+          }
+        } else if (data.itemType === 'harvester') {
+          const hv = this._getHarvesterById(data.harvesterId || 'harvester');
+          if (hv && !hv.owned) {
+            hv.spawnAt(px, pz, pyaw);
+            hv.mesh.position.y = this.world.getFloorY(px, pz);
+            hv.setOwned(true);
+          }
         } else if (data.itemType === 'equipment') {
           const eq = this.equipments.find((e) => e.type === data.equipmentType);
           if (eq && !eq.owned) {
-            eq.reset(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+            eq.spawnAt(this.engine.scene, px, pz, pyaw, (x, z) => this.world.getFloorY(x, z));
             eq.setOwned(true);
           }
         } else if (data.itemType === 'vehicle' && !this.vehicle.owned) {
-          this.vehicle.spawnInParking(PARKING_SPOT.x, PARKING_SPOT.z, PARKING_SPOT.yaw);
+          this.vehicle.spawnInParking(px, pz, pyaw);
         } else if (data.itemType === 'tank' && !this.tank.owned) {
-          this.tank.spawnInParking(TANK_PARKING_SPOT.x, TANK_PARKING_SPOT.z, TANK_PARKING_SPOT.yaw);
+          const tx = Number.isFinite(data.x) ? data.x : TANK_PARKING_SPOT.x;
+          const tz = Number.isFinite(data.z) ? data.z : TANK_PARKING_SPOT.z;
+          const tyaw = Number.isFinite(data.yaw) ? data.yaw : TANK_PARKING_SPOT.yaw;
+          this.tank.spawnInParking(tx, tz, tyaw);
         }
+        break;
+      }
+      case 'sell_shared': {
+        if (data.itemType === 'tractor') {
+          const tr = this._getTractorById(data.tractorId || 'tractor');
+          if (tr?.owned) {
+            if (this.drivingMode === 'tractor' && this._getActiveTractor() === tr) this._toggleVehicleDrive?.();
+            tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+            tr.setOwned(false);
+          }
+        } else if (data.itemType === 'harvester') {
+          const hv = this._getHarvesterById(data.harvesterId || 'harvester');
+          if (hv?.owned) {
+            if (this.drivingMode === 'harvester' && this._getActiveHarvester() === hv) this._toggleVehicleDrive?.();
+            hv.setOwned(false);
+          }
+        } else if (data.itemType === 'equipment') {
+          const eq = this.equipments.find((e) => e.type === data.equipmentType);
+          if (eq?.owned) {
+            for (const tr of this.tractors || []) {
+              if (tr?.attachedEquipment === eq) {
+                tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+              }
+            }
+            eq.setOwned(false);
+          }
+        } else if (data.itemType === 'vehicle' && this.vehicle?.owned) {
+          if (this.drivingMode === 'vehicle') this._toggleVehicleDrive?.();
+          this.vehicle.reset();
+        } else if (data.itemType === 'tank' && this.tank?.owned) {
+          if (this.drivingMode === 'tank') this._toggleVehicleDrive?.();
+          this.tank.reset();
+        }
+        if (this.shopOpen) this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+        break;
+      }
+      case 'upgrade_store': {
+        this.storeLevel = Math.max(this.storeLevel || 1, Math.min(3, Math.floor(Number(data.level) || 1)));
+        this.world?.setStoreLevel?.(this.storeLevel);
+        if (this.shopOpen) this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
         break;
       }
       case 'storage_sync': {
@@ -3744,12 +5213,14 @@ export class Game {
       }
       case 'tractor_attach': {
         const eq = this.equipments.find((e) => e.type === data.type);
-        if (eq) this.tractor.attach(eq);
+        const tr = this._getTractorById(data.tractorId || 'tractor');
+        if (eq && tr) tr.attach(eq);
         break;
       }
       case 'tractor_detach': {
-        if (this.tractor.attachedEquipment) {
-          this.tractor.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
+        const tr = this._getTractorById(data.tractorId || 'tractor');
+        if (tr?.attachedEquipment) {
+          tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
         }
         break;
       }
@@ -3822,16 +5293,13 @@ export class Game {
       this._recentSwing = false;
 
       if (this.drivingMode) {
-        const veh =
-          this.drivingMode === 'tractor'
-            ? this.tractor
-            : this.drivingMode === 'tank'
-              ? this.tank
-              : this.vehicle;
+        const veh = this._getActiveVehicle();
         if (veh) {
           this.net.broadcast({
             kind: 'vehicle_drive',
             vehicle: this.drivingMode,
+            tractorId: this.drivingMode === 'tractor' ? veh.id : undefined,
+            harvesterId: this.drivingMode === 'harvester' ? veh.id : undefined,
             x: Number(veh.mesh.position.x.toFixed(3)),
             y: Number(veh.mesh.position.y.toFixed(3)),
             z: Number(veh.mesh.position.z.toFixed(3)),
@@ -3839,7 +5307,8 @@ export class Game {
             speed: Number((veh.speed || 0).toFixed(2)),
             fuel: Number((veh.fuel || 0).toFixed(1)),
             turretWorldYaw: this.tank?.turretWorldYaw,
-            toolActive: Boolean(this.tractor?.toolActive),
+            toolActive: Boolean(this._getActiveTractor()?.toolActive),
+            headerActive: Boolean(this._getActiveHarvester()?.headerActive),
           });
         }
       }
@@ -3852,6 +5321,7 @@ export class Game {
         this.net.broadcast({
           kind: 'world_state',
           clock: Number(this.worldClockMinutes.toFixed(2)),
+          storeLevel: this.storeLevel || 1,
           friendlyFire: this.friendlyFire,
           activeDrivers: this.activeDrivers,
           vehicles: {

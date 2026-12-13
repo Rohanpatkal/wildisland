@@ -87,7 +87,7 @@ export class CharacterWeaponPose {
       this.weaponMount.position.set(0, 0.06, 0.01);
     } else if (equippedId === 'pistol') {
       this.weaponMount.position.set(0, 0.055, 0.0);
-    } else if (equippedId === 'axe' || equippedId === 'pickaxe') {
+    } else if (equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle' || equippedId === 'hammer') {
       this.weaponMount.position.set(0, 0.02, -0.02);
     } else {
       this.weaponMount.position.set(0, 0, 0);
@@ -155,8 +155,9 @@ export class CharacterWeaponPose {
     celebrating = false,
   } = {}) {
     const isGun = equippedId === 'rifle' || equippedId === 'pistol';
-    const isTool = equippedId === 'axe' || equippedId === 'pickaxe';
-    const active = !celebrating && (isGun || isTool);
+    const isTool = equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle' || equippedId === 'hammer';
+    const isPunch = !isGun && !isTool && swingTimer > 0;
+    const active = !celebrating && (isGun || isTool || isPunch);
 
     if (dt > 0) {
       const target = active ? 1 : 0;
@@ -215,54 +216,130 @@ export class CharacterWeaponPose {
         if (equippedId === 'pickaxe') {
           this._blendBone(
             'Torso',
-            sampleSwingPhase(u, torsoReady, [0.18, 0.24, 0], [-0.36, -0.20, 0]),
+            sampleSwingPhase(u, torsoReady, [0.16, 0.22, 0], [-0.34, -0.18, 0]),
             blend * 0.9
           );
           this._blendBone(
             'Arm_R',
-            sampleSwingPhase(u, armRReady, [2.25, 0, -0.14], [0.28, 0, 0.04]),
+            sampleSwingPhase(u, armRReady, [2.05, 0, 0.14], [0.28, 0, 0.04]),
             blend
           );
           this._blendBone(
             'Forearm_R',
-            sampleSwingPhase(u, foreRReady, [0.72, 0, 0], [0.18, 0, 0]),
+            sampleSwingPhase(u, foreRReady, [0.65, 0, 0], [0.16, 0, 0]),
             blend
           );
           this._blendBone(
             'Arm_L',
-            sampleSwingPhase(u, armLReady, [1.25, 0, -0.36], [0.45, 0, -0.25]),
-            blend * 0.95
-          );
-          this._blendBone(
-            'Forearm_L',
-            sampleSwingPhase(u, foreLReady, [0.85, 0, -0.22], [0.52, 0, -0.15]),
-            blend * 0.95
-          );
-        } else {
-          // Axe diagonal cleave
-          this._blendBone(
-            'Torso',
-            sampleSwingPhase(u, torsoReady, [0.12, 0.36, 0], [-0.26, -0.40, 0]),
-            blend * 0.9
-          );
-          this._blendBone(
-            'Arm_R',
-            sampleSwingPhase(u, armRReady, [1.85, 0, -0.52], [0.42, 0, 0.42]),
-            blend
-          );
-          this._blendBone(
-            'Forearm_R',
-            sampleSwingPhase(u, foreRReady, [0.66, 0, 0], [0.22, 0, 0]),
-            blend
-          );
-          this._blendBone(
-            'Arm_L',
-            sampleSwingPhase(u, armLReady, [0.85, 0, -0.22], [-0.15, 0, 0.15]),
+            sampleSwingPhase(u, armLReady, [0.42, 0, 0.22], [0.15, 0, 0.12]),
             blend * 0.85
           );
           this._blendBone(
             'Forearm_L',
-            sampleSwingPhase(u, foreLReady, [0.65, 0, 0], [0.45, 0, 0]),
+            sampleSwingPhase(u, foreLReady, [0.55, 0, 0.10], [0.40, 0, 0.06]),
+            blend * 0.85
+          );
+        } else if (equippedId === 'hoe') {
+          // Natural overhead-to-ground tilling chop (no crossed arms)
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [0.10, 0.14, 0], [-0.28, -0.10, 0]),
+            blend * 0.88
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [1.68, 0, 0.16], [0.24, 0, 0.04]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.48, 0, 0], [0.15, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [0.36, 0, 0.18], [0.12, 0, 0.10]),
+            blend * 0.85
+          );
+          this._blendBone(
+            'Forearm_L',
+            sampleSwingPhase(u, foreLReady, [0.52, 0, 0.08], [0.36, 0, 0.06]),
+            blend * 0.85
+          );
+        } else if (equippedId === 'sickle') {
+          // Horizontal reaping sweep
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [0.05, 0.34, 0], [-0.14, -0.36, 0]),
+            blend * 0.85
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [0.85, -0.45, 0.42], [0.70, 0.50, -0.05]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.42, 0, 0], [0.28, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [0.30, 0, 0.22], [0.14, 0, 0.14]),
+            blend * 0.8
+          );
+          this._blendBone(
+            'Forearm_L',
+            sampleSwingPhase(u, foreLReady, [0.48, 0, 0.08], [0.38, 0, 0.06]),
+            blend * 0.8
+          );
+        } else if (equippedId === 'wateringcan') {
+          // Gentle forward pour tilt
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [-0.08, 0.06, 0], [-0.18, 0.04, 0]),
+            blend * 0.75
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [0.68, 0, 0.10], [1.02, 0, 0.06]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.46, 0, 0], [0.22, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [0.24, 0, 0.14], [0.20, 0, 0.14]),
+            blend * 0.8
+          );
+        } else {
+          // Axe diagonal cleave (right shoulder outward -> down-left, left arm balanced)
+          this._blendBone(
+            'Torso',
+            sampleSwingPhase(u, torsoReady, [0.12, 0.34, 0], [-0.26, -0.36, 0]),
+            blend * 0.9
+          );
+          this._blendBone(
+            'Arm_R',
+            sampleSwingPhase(u, armRReady, [1.62, 0, 0.34], [0.38, 0, -0.06]),
+            blend
+          );
+          this._blendBone(
+            'Forearm_R',
+            sampleSwingPhase(u, foreRReady, [0.58, 0, 0], [0.20, 0, 0]),
+            blend
+          );
+          this._blendBone(
+            'Arm_L',
+            sampleSwingPhase(u, armLReady, [0.38, 0, 0.24], [0.16, 0, 0.16]),
+            blend * 0.85
+          );
+          this._blendBone(
+            'Forearm_L',
+            sampleSwingPhase(u, foreLReady, [0.52, 0, 0.08], [0.38, 0, 0.06]),
             blend * 0.85
           );
         }
@@ -271,6 +348,32 @@ export class CharacterWeaponPose {
         this._blendBone('Arm_R', armRReady, blend * 0.96);
         this._blendBone('Forearm_R', foreRReady, blend * 0.96);
       }
+      return;
+    }
+
+    if (isPunch && swingDuration > 0) {
+      const u = Math.max(0, Math.min(1, 1 - swingTimer / swingDuration));
+      this._blendBone(
+        'Torso',
+        sampleSwingPhase(u, [0, 0, 0], [0.06, 0.26, 0], [-0.14, -0.35, 0]),
+        blend
+      );
+      this._blendBone(
+        'Arm_R',
+        sampleSwingPhase(u, [0.35, 0, 0], [-0.32, 0, -0.18], [1.65 + aimPitch * 0.6, 0.12, -0.08]),
+        blend
+      );
+      this._blendBone(
+        'Forearm_R',
+        sampleSwingPhase(u, [0.45, 0, 0], [1.35, 0, 0], [0.12, 0, 0]),
+        blend
+      );
+      this._blendBone(
+        'Arm_L',
+        sampleSwingPhase(u, [0.25, 0, 0], [0.65, -0.1, 0.2], [0.85, -0.15, 0.25]),
+        blend * 0.9
+      );
+      this._blendBone('Forearm_L', [0.85, 0, 0.18], blend * 0.9);
     }
   }
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 import { SlotButton } from '../common/SlotButton.jsx';
+import { ItemIcon } from '../common/ItemIcon.jsx';
 
 const BOOST_SEGMENTS = [
   { id: 'boost-seg-1', min: 0, max: 20, cls: 'seg-1' },
@@ -15,7 +16,10 @@ const BOOST_SEGMENTS = [
 export function BottomVitalsAndHotbar() {
   const vitals = useUISlice('vitals');
   const inv = useUISlice('inventory');
+  const save = useUISlice('save');
   const actions = defaultUIStore.actions;
+
+  if (!save.hasActiveWorld) return null;
 
   const hp = Math.round(vitals.health);
   const en = Math.round(vitals.energy);
@@ -115,7 +119,13 @@ export function BottomVitalsAndHotbar() {
       </div>
 
       <div id="selected-item-label" className="selected-item-caption" hidden={!inv.selectedLabel}>
-        {inv.selectedLabel}
+        {inv.slots[inv.selectedSlot]?.id === 'hoe' ? (
+          <>
+            <ItemIcon itemId="hoe" size="1.1em" /> {inv.slots[inv.selectedSlot]?.meta?.name || 'Farming Hoe'}
+          </>
+        ) : (
+          inv.selectedLabel
+        )}
       </div>
       <div className="hotbar" id="hotbar" role="toolbar" aria-label="Hotbar">
         {Array.from({ length: inv.hotbarSize }, (_, i) => (

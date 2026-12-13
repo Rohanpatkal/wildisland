@@ -188,3 +188,104 @@ export class BaseVehicle {
     return collided;
   }
 }
+
+/**
+ * Computes the local seat offset relative to a vehicle's SeatBase node (when present).
+ * @param {THREE.Object3D} mesh
+ * @param {THREE.Vector3} defaultPos
+ * @returns {{ seatNode: THREE.Object3D | null, seatLocalPos: THREE.Vector3 }}
+ */
+export function computeSeatLocalOffset(mesh, defaultPos) {
+  const seatNode = mesh?.getObjectByName?.('SeatBase') || null;
+  const seatLocalPos = defaultPos.clone();
+  if (seatNode?.geometry) {
+    seatNode.geometry.computeBoundingBox();
+    const bb = seatNode.geometry.boundingBox;
+    if (bb) {
+      seatLocalPos.set(
+        (bb.min.x + bb.max.x) * 0.5,
+        bb.max.y,
+        (bb.min.z + bb.max.z) * 0.5
+      );
+    }
+  }
+  return { seatNode, seatLocalPos };
+}
+
+/**
+ * Wraps matching tire/rim pairs into steerable knuckles and spin pivots, plus rigs SteeringWheel.
+ * @param {THREE.Object3D} mesh
+ */
+export function rigVehicleControls(mesh) {
+  const frontKnuckles = [];
+  const frontWheelSpins = [];
+  const rearKnuckles = [];
+  const rearWheelSpins = [];
+  let steeringWheelPivot = null;
+
+  const wrapWheelPair = (tireName, rimName) => {
+    const tire = mesh?.getObjectByName?.(tireName);
+    const rim = mesh?.getObjectByName?.(rimName);
+    if (!tire || !tire.parent) return null;
+
+    const parent = tire.parent;
+    const hubPos = tire.position.clone();
+    const knuckle = new THREE.Group();
+    knuckle.position.copy(hubPos);
+
+    const spin = new THREE.Group();
+    knuckle.add(spin);
+    parent.add(knuckle);
+
+    tire.position.set(0, 0, 0);
+    spin.add(tire);
+    if (rim) {
+      rim.position.sub(hubPos);
+      spin.add(rim);
+    }
+    return { knuckle, spin };
+  };
+
+  for (const side of ['-1', '1']) {
+    const front = wrapWheelPair(`FrontTire_${side}`, `FrontRim_${side}`);
+    if (front) {
+      frontKnuckles.push(front.knuckle);
+      frontWheelSpins.push(front.spin);
+    }
+    const rear = wrapWheelPair(`RearTire_${side}`, `RearRim_${side}`);
+    if (rear) {
+      rearKnuckles.push(rear.knuckle);
+      rearWheelSpins.push(rear.spin);
+    }
+  }
+
+  const sw = mesh?.getObjectByName?.('SteeringWheel');
+  if (sw && sw.parent) {
+    const parent = sw.parent;
+    const pivot = new THREE.Group();
+    pivot.position.copy(sw.position);
+    pivot.quaternion.copy(sw.quaternion);
+    parent.add(pivot);
+
+    const roller = new THREE.Group();
+    pivot.add(roller);
+
+    const pivotInv = pivot.quaternion.clone().invert();
+    for (const partName of ['SteeringWheel', 'SteeringSpoke_0', 'SteeringSpoke_1']) {
+      const part = mesh.getObjectByName(partName);
+      if (!part) continue;
+      part.position.sub(pivot.position);
+      part.quaternion.premultiply(pivotInv);
+      roller.add(part);
+    }
+    steeringWheelPivot = roller;
+  }
+
+  return {
+    frontKnuckles,
+    frontWheelSpins,
+    rearKnuckles,
+    rearWheelSpins,
+    steeringWheelPivot,
+  };
+}

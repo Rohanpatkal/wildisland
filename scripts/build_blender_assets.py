@@ -2281,6 +2281,318 @@ def build_pickaxe():
     export_asset("pickaxe")
 
 
+def build_hoe():
+    """Low-poly steel farming hoe for tilling grass into crop plots."""
+    clear_scene()
+    root = create_collection_root("HoeRoot")
+
+    wood_mat = make_material("HoeWoodAsh", srgb_color(0.58, 0.36, 0.18), roughness=0.72)
+    wrap_mat = make_material("HoeLeatherWrap", srgb_color(0.27, 0.16, 0.09), roughness=0.66)
+    iron_mat = make_material("HoeIronNeck", srgb_color(0.24, 0.27, 0.31), roughness=0.45, metallic=0.82)
+    blade_mat = make_material("HoeSteelBlade", srgb_color(0.74, 0.78, 0.85), roughness=0.22, metallic=0.90)
+
+    shaft_dir = Vector((0.0, 0.76, 0.65)).normalized()
+    shaft_up = Vector((0.0, -0.65, 0.76)).normalized()
+
+    def shaft_pt(s):
+        return shaft_dir * s
+
+    _add_loft_along_axis(
+        "HoeAshShaft",
+        [
+            (shaft_pt(-0.14), 0.022, 0.028, shaft_dir, shaft_up),
+            (shaft_pt(-0.08), 0.018, 0.022, shaft_dir, shaft_up),
+            (shaft_pt(0.24), 0.017, 0.021, shaft_dir, shaft_up),
+            (shaft_pt(0.54), 0.019, 0.024, shaft_dir, shaft_up),
+            (shaft_pt(0.68), 0.021, 0.026, shaft_dir, shaft_up),
+        ],
+        wood_mat,
+        parent_obj=root,
+    )
+
+    _add_loft_along_axis(
+        "HoeLeatherGrip",
+        [
+            (shaft_pt(-0.05), 0.021, 0.025, shaft_dir, shaft_up),
+            (shaft_pt(0.10), 0.020, 0.024, shaft_dir, shaft_up),
+        ],
+        wrap_mat,
+        parent_obj=root,
+    )
+
+    # Forged gooseneck tang projecting downward/forward into wide flat tilling blade
+    neck_fwd = Vector((0.0, 0.62, -0.78)).normalized()
+    head_pos = shaft_pt(0.65)
+    _add_loft_along_axis(
+        "HoeFerruleCollar",
+        [
+            (shaft_pt(0.62), 0.023, 0.028, shaft_dir, shaft_up),
+            (shaft_pt(0.69), 0.020, 0.025, shaft_dir, shaft_up),
+        ],
+        iron_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HoeGooseNeck",
+        [
+            (head_pos, 0.018, 0.016, neck_fwd, shaft_dir),
+            (head_pos + neck_fwd * 0.085, 0.022, 0.012, neck_fwd, shaft_dir),
+        ],
+        iron_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HoeWideBlade",
+        [
+            (head_pos + neck_fwd * 0.078, 0.072, 0.011, neck_fwd, shaft_dir),
+            (head_pos + neck_fwd * 0.165, 0.092, 0.004, neck_fwd, shaft_dir),
+        ],
+        blade_mat,
+        parent_obj=root,
+    )
+
+    export_asset("hoe")
+
+
+def build_watering_can():
+    """Low-poly garden watering can held by top handle with angled pouring spout."""
+    clear_scene()
+    root = create_collection_root("WateringCanRoot")
+
+    can_mat = make_material("WaterCanPaint", srgb_color(0.16, 0.56, 0.44), roughness=0.42, metallic=0.35)
+    trim_mat = make_material("WaterCanSteelTrim", srgb_color(0.68, 0.72, 0.76), roughness=0.30, metallic=0.80)
+    brass_mat = make_material("WaterCanBrassRose", srgb_color(0.84, 0.66, 0.24), roughness=0.28, metallic=0.86)
+    water_mat = make_material("WaterCanWater", srgb_color(0.18, 0.64, 0.90), roughness=0.14)
+
+    # Top carrying handle centered near hand socket (0, 0, 0)
+    h_fwd = Vector((0.0, 1.0, 0.0))
+    h_up = Vector((0.0, 0.0, 1.0))
+    _add_loft_along_axis(
+        "CanTopHandle",
+        [
+            (Vector((0.0, -0.05, -0.10)), 0.014, 0.014, h_up, h_fwd),
+            (Vector((0.0, -0.04, 0.01)), 0.014, 0.014, h_fwd, h_up),
+            (Vector((0.0, 0.11, 0.01)), 0.014, 0.014, h_fwd, h_up),
+            (Vector((0.0, 0.14, -0.08)), 0.014, 0.014, -h_up, h_fwd),
+        ],
+        trim_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "CanRearHandle",
+        [
+            (Vector((0.0, -0.05, -0.10)), 0.013, 0.013, h_fwd, h_up),
+            (Vector((0.0, -0.06, -0.22)), 0.013, 0.013, -h_up, h_fwd),
+            (Vector((0.0, 0.03, -0.27)), 0.013, 0.013, h_fwd, h_up),
+        ],
+        trim_mat,
+        parent_obj=root,
+    )
+
+    # Main tank slung below and forward of grip
+    tank = _build_loft_part(
+        "CanTankBody",
+        [
+            (-0.34, 0.13, 0.0, 0.135, 0.135, 10, None),
+            (-0.14, 0.13, 0.0, 0.128, 0.128, 10, None),
+            (-0.08, 0.13, 0.0, 0.105, 0.105, 10, None),
+        ],
+        can_mat,
+        cap_bottom=True,
+    )
+    parent_to(tank, root)
+
+    water_surface = _build_loft_part(
+        "CanWaterFill",
+        [
+            (-0.13, 0.13, 0.0, 0.095, 0.095, 10, None),
+            (-0.11, 0.13, 0.0, 0.095, 0.095, 10, None),
+        ],
+        water_mat,
+        cap_bottom=False,
+    )
+    parent_to(water_surface, root)
+
+    # Angled spout + brass sprinkler rose pointing forward (+Y glTF -> -Z)
+    spout_dir = Vector((0.0, 0.78, 0.62)).normalized()
+    spout_up = Vector((0.0, -0.62, 0.78)).normalized()
+    _add_loft_along_axis(
+        "CanSpout",
+        [
+            (Vector((0.0, 0.22, -0.30)), 0.032, 0.036, spout_dir, spout_up),
+            (Vector((0.0, 0.42, -0.14)), 0.020, 0.022, spout_dir, spout_up),
+        ],
+        can_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "CanSprinklerRose",
+        [
+            (Vector((0.0, 0.42, -0.14)), 0.024, 0.024, spout_dir, spout_up),
+            (Vector((0.0, 0.49, -0.08)), 0.056, 0.056, spout_dir, spout_up),
+        ],
+        brass_mat,
+        parent_obj=root,
+    )
+
+    export_asset("watering_can")
+
+
+def build_sickle():
+    """Low-poly crop harvesting sickle matching the reference image (octagonal wood grip + iron collars + curved crescent silver/slate blade)."""
+    clear_scene()
+    root = create_collection_root("SickleRoot")
+
+    wood_mat = make_material("SickleWoodOrange", srgb_color(0.72, 0.34, 0.08), roughness=0.68)
+    collar_mat = make_material("SickleIronCollar", srgb_color(0.24, 0.27, 0.34), roughness=0.44, metallic=0.84)
+    spine_mat = make_material("SickleBladeSpine", srgb_color(0.30, 0.34, 0.42), roughness=0.38, metallic=0.86)
+    edge_mat = make_material("SickleSilverEdge", srgb_color(0.86, 0.89, 0.94), roughness=0.18, metallic=0.94)
+
+    # Grip centered at origin extending slightly back/forward (+Y -> -Z in glTF)
+    shaft_dir = Vector((0.0, 0.78, 0.62)).normalized()
+    shaft_up = Vector((0.0, -0.62, 0.78)).normalized()
+
+    def g_pt(s):
+        return shaft_dir * s
+
+    _add_loft_along_axis(
+        "SickleWoodHandle",
+        [
+            (g_pt(-0.12), 0.025, 0.028, shaft_dir, shaft_up),
+            (g_pt(-0.08), 0.027, 0.030, shaft_dir, shaft_up),
+            (g_pt(0.02), 0.024, 0.027, shaft_dir, shaft_up),
+            (g_pt(0.14), 0.028, 0.031, shaft_dir, shaft_up),
+        ],
+        wood_mat,
+        parent_obj=root,
+    )
+    # Dark slate pommel band near butt
+    _add_loft_along_axis(
+        "SicklePommelBand",
+        [
+            (g_pt(-0.102), 0.030, 0.033, shaft_dir, shaft_up),
+            (g_pt(-0.072), 0.030, 0.033, shaft_dir, shaft_up),
+        ],
+        collar_mat,
+        parent_obj=root,
+    )
+    # Stepped iron ferrule collar at blade mount
+    _add_loft_along_axis(
+        "SickleFerruleCollar",
+        [
+            (g_pt(0.135), 0.033, 0.037, shaft_dir, shaft_up),
+            (g_pt(0.195), 0.035, 0.039, shaft_dir, shaft_up),
+        ],
+        collar_mat,
+        parent_obj=root,
+    )
+
+    # Crescent blade sweeping forward & hooking inward in the Y/Z plane
+    arc_origin = g_pt(0.195) + Vector((0.0, 0.145, -0.115))
+    arc_radius = 0.195
+    side_vec = Vector((1.0, 0.0, 0.0))
+
+    spine_rings = []
+    edge_rings = []
+    # Sweep from base junction (~138 deg) around top of arc (90 deg) down into inward hook (-28 deg)
+    arc_samples = [
+        (math.radians(138), 0.032, 0.028, 0.008),
+        (math.radians(114), 0.034, 0.034, 0.009),
+        (math.radians(88), 0.032, 0.038, 0.009),
+        (math.radians(58), 0.028, 0.036, 0.008),
+        (math.radians(28), 0.024, 0.032, 0.007),
+        (math.radians(-2), 0.018, 0.026, 0.006),
+        (math.radians(-28), 0.011, 0.017, 0.004),
+        (math.radians(-46), 0.002, 0.004, 0.002),
+    ]
+    for theta, r_spine, r_edge, thick in arc_samples:
+        radial = Vector((0.0, -math.cos(theta), math.sin(theta))).normalized()
+        tangent = Vector((0.0, math.sin(theta), math.cos(theta))).normalized()
+        outer_pt = arc_origin + radial * (arc_radius + r_spine * 0.45)
+        inner_pt = arc_origin + radial * (arc_radius - r_edge * 0.72)
+        spine_rings.append((outer_pt, thick, r_spine * 0.55, tangent, side_vec))
+        edge_rings.append((inner_pt, max(0.0018, thick * 0.42), r_edge * 0.55, tangent, side_vec))
+
+    _add_loft_along_axis("SickleBladeSpine", spine_rings, spine_mat, parent_obj=root)
+    _add_loft_along_axis("SickleBladeEdge", edge_rings, edge_mat, parent_obj=root)
+
+    export_asset("sickle")
+
+
+def build_hammer():
+    """Low-poly Builder & Upgrade Hammer (oak grip, brass collar, forged mallet head)."""
+    clear_scene()
+    root = create_collection_root("HammerRoot")
+
+    wood_mat = make_material("HammerWood", srgb_color(0.55, 0.34, 0.16), roughness=0.72)
+    wrap_mat = make_material("HammerGripWrap", srgb_color(0.24, 0.14, 0.08), roughness=0.68)
+    brass_mat = make_material("HammerBrassCollar", srgb_color(0.84, 0.62, 0.22), roughness=0.32, metallic=0.86)
+    iron_mat = make_material("HammerIronHead", srgb_color(0.24, 0.27, 0.31), roughness=0.38, metallic=0.86)
+    face_mat = make_material("HammerSteelFace", srgb_color(0.68, 0.72, 0.78), roughness=0.22, metallic=0.92)
+
+    shaft_dir = Vector((0.0, 0.76, 0.65)).normalized()
+    shaft_up = Vector((0.0, -0.65, 0.76)).normalized()
+
+    def shaft_pt(s):
+        return shaft_dir * s
+
+    _add_loft_along_axis(
+        "HammerOakHandle",
+        [
+            (shaft_pt(-0.12), 0.023, 0.029, shaft_dir, shaft_up),
+            (shaft_pt(-0.06), 0.019, 0.024, shaft_dir, shaft_up),
+            (shaft_pt(0.20), 0.018, 0.022, shaft_dir, shaft_up),
+            (shaft_pt(0.42), 0.022, 0.027, shaft_dir, shaft_up),
+        ],
+        wood_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HammerLeatherGrip",
+        [
+            (shaft_pt(-0.04), 0.022, 0.027, shaft_dir, shaft_up),
+            (shaft_pt(0.11), 0.021, 0.026, shaft_dir, shaft_up),
+        ],
+        wrap_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HammerBrassCollar",
+        [
+            (shaft_pt(0.36), 0.025, 0.030, shaft_dir, shaft_up),
+            (shaft_pt(0.41), 0.024, 0.029, shaft_dir, shaft_up),
+        ],
+        brass_mat,
+        parent_obj=root,
+    )
+
+    head_center = shaft_pt(0.43)
+    head_fwd = Vector((0.0, 0.65, -0.76)).normalized()
+    head_rot = (0.72, 0.0, 0.0)
+    core = _add_box_part("HammerHeadCore", head_center, (0.095, 0.105, 0.21), iron_mat, rot=head_rot, bevel=0.014)
+    parent_to(core, root)
+    front_face = _add_box_part(
+        "HammerFaceFront",
+        head_center + head_fwd * 0.115,
+        (0.105, 0.115, 0.045),
+        face_mat,
+        rot=head_rot,
+        bevel=0.008,
+    )
+    parent_to(front_face, root)
+    back_peen = _add_box_part(
+        "HammerBackPeen",
+        head_center - head_fwd * 0.115,
+        (0.088, 0.095, 0.055),
+        brass_mat,
+        rot=head_rot,
+        bevel=0.008,
+    )
+    parent_to(back_peen, root)
+
+    export_asset("hammer")
+
+
 def build_gold_rock():
     """Dark basalt cliff boulder embedded with faceted crystalline gold ore seams."""
     clear_scene()
@@ -2495,6 +2807,322 @@ def build_tractor():
     export_asset("tractor")
 
 
+def _build_tractor_base_parts(root, *, paint_main, paint_accent, trim_mat, chassis_dark, tire_black, seat_mat, light_mat, scale_body=1.0, rear_r=0.60, front_r=0.36):
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("Chassis", (0.0, -0.02, 0.56), (0.82 * scale_body, 2.42 * scale_body, 0.34), chassis_dark, bevel=0.02)
+    add_box("FrontAxle", (0.0, 0.98 * scale_body, 0.38), (1.28 * scale_body, 0.16, 0.14), chassis_dark, bevel=0.015)
+    add_box("FrontWeight", (0.0, 1.32 * scale_body, 0.60), (0.68 * scale_body, 0.24, 0.30), trim_mat, bevel=0.02)
+
+    hood = _build_loft_part(
+        "EngineHood",
+        [
+            (0.76, 0.0, 0.42, 0.38 * scale_body, 0.74, 12, 0.95),
+            (1.16, 0.0, 0.46, 0.38 * scale_body, 0.74, 12, 0.95),
+            (1.34, 0.0, 0.46, 0.30 * scale_body, 0.68, 12, 0.94),
+        ],
+        paint_main,
+    )
+    parent_to(hood, root)
+    add_box("HoodSpineStrip", (0.0, 0.46, 1.33), (0.12, 1.36, 0.035), paint_accent, bevel=0.008)
+    add_box("RadiatorGrille", (0.0, 1.22, 0.98), (0.64 * scale_body, 0.09, 0.48), chassis_dark, bevel=0.015)
+    for g_idx in range(4):
+        add_box(f"GrilleLouver_{g_idx}", (0.0, 1.26, 0.82 + g_idx * 0.10), (0.52 * scale_body, 0.03, 0.04), paint_accent)
+
+    add_box("Footrest", (0.0, -0.48, 0.66), (1.22 * scale_body, 0.66, 0.09), chassis_dark, bevel=0.01)
+    add_box("DashConsole", (0.0, -0.22, 1.08), (0.60, 0.24, 0.36), trim_mat, rot=(-0.22, 0.0, 0.0), bevel=0.02)
+    add_box("SeatPedestal", (0.0, -0.80, 0.88), (0.28, 0.28, 0.30), chassis_dark)
+    add_box("SeatBase", (0.0, -0.80, 1.08), (0.56, 0.48, 0.14), seat_mat, bevel=0.03)
+    add_box("SeatBack", (0.0, -1.02, 1.30), (0.52, 0.12, 0.38), seat_mat, bevel=0.03)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.042, depth=0.64, location=(0.0, -0.34, 1.18), rotation=(-0.45, 0.0, 0.0))
+    col = bpy.context.active_object
+    col.name = "SteeringColumn"
+    assign_material(col, chassis_dark)
+    parent_to(col, root)
+
+    bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=8, major_radius=0.22, minor_radius=0.03, location=(0.0, -0.47, 1.42), rotation=(-0.45, 0.0, 0.0))
+    wheel = bpy.context.active_object
+    wheel.name = "SteeringWheel"
+    assign_material(wheel, tire_black)
+    set_flat_shading(wheel)
+    parent_to(wheel, root)
+
+    for s_idx, s_rot in enumerate(((-0.45, 0.0, 0.0), (-0.45, 0.0, math.pi / 2))):
+        spoke = _add_box_part(f"SteeringSpoke_{s_idx}", (0.0, -0.47, 1.42), (0.40, 0.035, 0.025), chassis_dark, rot=s_rot)
+        parent_to(spoke, root)
+
+    for side in (-1, 1):
+        add_box(f"FenderTop_{side}", (side * 0.76 * scale_body, -0.70, 1.28), (0.44, 0.78, 0.10), paint_main, bevel=0.015)
+        add_box(f"FenderFrontSlope_{side}", (side * 0.76 * scale_body, -0.22, 1.12), (0.44, 0.38, 0.09), paint_main, rot=(0.68, 0.0, 0.0))
+        add_box(f"FenderBackSlope_{side}", (side * 0.76 * scale_body, -1.16, 1.10), (0.44, 0.40, 0.09), paint_main, rot=(-0.68, 0.0, 0.0))
+        add_box(f"Headlight_{side}", (side * 0.44, 1.16, 1.04), (0.16, 0.12, 0.15), light_mat, bevel=0.02)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=rear_r, depth=0.40, location=(side * 0.78 * scale_body, -0.72, rear_r), rotation=(0.0, math.pi / 2, 0.0))
+        rt = bpy.context.active_object
+        rt.name = f"RearTire_{side}"
+        assign_material(rt, tire_black)
+        set_flat_shading(rt)
+        parent_to(rt, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=rear_r * 0.58, depth=0.42, location=(side * 0.78 * scale_body, -0.72, rear_r), rotation=(0.0, math.pi / 2, 0.0))
+        rr = bpy.context.active_object
+        rr.name = f"RearRim_{side}"
+        assign_material(rr, paint_accent)
+        set_flat_shading(rr)
+        parent_to(rr, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=front_r, depth=0.25, location=(side * 0.66 * scale_body, 0.98 * scale_body, front_r), rotation=(0.0, math.pi / 2, 0.0))
+        ft = bpy.context.active_object
+        ft.name = f"FrontTire_{side}"
+        assign_material(ft, tire_black)
+        set_flat_shading(ft)
+        parent_to(ft, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=front_r * 0.56, depth=0.27, location=(side * 0.66 * scale_body, 0.98 * scale_body, front_r), rotation=(0.0, math.pi / 2, 0.0))
+        fr = bpy.context.active_object
+        fr.name = f"FrontRim_{side}"
+        assign_material(fr, paint_accent)
+        set_flat_shading(fr)
+        parent_to(fr, root)
+
+    add_box("TowBar", (0.0, -1.34, 0.42), (0.34, 0.48, 0.09), chassis_dark, bevel=0.015)
+    hitch = bpy.data.objects.new("TractorHitch", None)
+    hitch.location = (0.0, -1.58, 0.42)
+    bpy.context.scene.collection.objects.link(hitch)
+    hitch.parent = root
+    return add_box
+
+
+def build_tractor_pro():
+    """Second tier Pro Utility Tractor (green/yellow livery, ROPS canopy, wide tires, work lights)."""
+    clear_scene()
+    root = create_collection_root("TractorProRoot")
+
+    paint_green = make_material("ProGreen", srgb_color(0.11, 0.48, 0.21), roughness=0.38, metallic=0.22)
+    paint_yellow = make_material("ProYellow", srgb_color(0.95, 0.76, 0.12), roughness=0.36, metallic=0.14)
+    chassis_dark = make_material("ProIron", srgb_color(0.14, 0.16, 0.19), roughness=0.50, metallic=0.70)
+    tire_black = make_material("ProTire", srgb_color(0.08, 0.08, 0.09), roughness=0.90)
+    seat_charcoal = make_material("ProSeat", srgb_color(0.18, 0.20, 0.23), roughness=0.72)
+    light_mat = make_material("ProLight", srgb_color(1.0, 0.96, 0.78), roughness=0.12, emission=srgb_color(1.0, 0.92, 0.65), emission_strength=1.2)
+    amber_mat = make_material("ProBeacon", srgb_color(1.0, 0.56, 0.08), roughness=0.15, emission=srgb_color(1.0, 0.52, 0.05), emission_strength=1.4)
+
+    add_box = _build_tractor_base_parts(
+        root,
+        paint_main=paint_green,
+        paint_accent=paint_yellow,
+        trim_mat=chassis_dark,
+        chassis_dark=chassis_dark,
+        tire_black=tire_black,
+        seat_mat=seat_charcoal,
+        light_mat=light_mat,
+        scale_body=1.04,
+        rear_r=0.61,
+        front_r=0.36,
+    )
+
+    # ROPS Roll-Bar & Sun Canopy Roof + Beacon
+    for side in (-1, 1):
+        add_box(f"ROPSPost_{side}", (side * 0.56, -1.04, 1.66), (0.08, 0.08, 0.92), chassis_dark)
+    add_box("CanopyRoof", (0.0, -0.78, 2.14), (1.32, 1.06, 0.10), paint_green, bevel=0.02)
+    add_box("CanopyStripe", (0.0, -0.78, 2.19), (1.26, 0.22, 0.03), paint_yellow)
+    add_box("RoofBeacon", (0.0, -1.16, 2.25), (0.14, 0.14, 0.14), amber_mat, bevel=0.02)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.048, depth=0.92, location=(0.30, 0.74, 1.62))
+    st = bpy.context.active_object
+    st.name = "ExhaustPipe"
+    assign_material(st, chassis_dark)
+    parent_to(st, root)
+
+    export_asset("tractor_pro")
+
+
+def build_tractor_turbo():
+    """Third tier Heavy Turbo Titan Tractor (sapphire blue, enclosed glass cab, dual stacks, heavy bumper)."""
+    clear_scene()
+    root = create_collection_root("TractorTurboRoot")
+
+    paint_blue = make_material("TurboBlue", srgb_color(0.09, 0.32, 0.72), roughness=0.32, metallic=0.36)
+    paint_silver = make_material("TurboSilver", srgb_color(0.76, 0.80, 0.86), roughness=0.28, metallic=0.62)
+    chassis_dark = make_material("TurboSteel", srgb_color(0.12, 0.14, 0.18), roughness=0.45, metallic=0.76)
+    tire_black = make_material("TurboTire", srgb_color(0.07, 0.07, 0.08), roughness=0.90)
+    seat_mat = make_material("TurboSeat", srgb_color(0.22, 0.24, 0.28), roughness=0.70)
+    glass_mat = make_material("TurboGlass", srgb_color(0.45, 0.74, 0.92), roughness=0.14, metallic=0.25)
+    light_mat = make_material("TurboLED", srgb_color(0.92, 0.98, 1.0), roughness=0.10, emission=srgb_color(0.85, 0.96, 1.0), emission_strength=1.5)
+    amber_mat = make_material("TurboBeacon", srgb_color(1.0, 0.62, 0.10), roughness=0.12, emission=srgb_color(1.0, 0.58, 0.06), emission_strength=1.6)
+
+    add_box = _build_tractor_base_parts(
+        root,
+        paint_main=paint_blue,
+        paint_accent=paint_silver,
+        trim_mat=paint_silver,
+        chassis_dark=chassis_dark,
+        tire_black=tire_black,
+        seat_mat=seat_mat,
+        light_mat=light_mat,
+        scale_body=1.09,
+        rear_r=0.64,
+        front_r=0.39,
+    )
+
+    # Heavy Front Bull-Bar Bumper & Enclosed Cab Frame with Tinted Glass
+    add_box("TurboBullBar", (0.0, 1.48, 0.68), (0.98, 0.14, 0.34), paint_silver, bevel=0.02)
+    for sx in (-1, 1):
+        for sy in (-1.08, -0.32):
+            add_box(f"CabPillar_{sx}_{sy}", (sx * 0.58, sy, 1.66), (0.08, 0.08, 0.96), chassis_dark)
+        add_box(f"ExhaustStack_{sx}", (sx * 0.38, 0.58, 1.68), (0.09, 0.09, 0.96), paint_silver, bevel=0.01)
+    add_box("CabWindshield", (0.0, -0.32, 1.70), (1.06, 0.04, 0.76), glass_mat)
+    add_box("CabRearGlass", (0.0, -1.08, 1.72), (1.06, 0.04, 0.72), glass_mat)
+    add_box("CabRoof", (0.0, -0.70, 2.18), (1.34, 0.98, 0.14), paint_blue, bevel=0.025)
+    add_box("CabRoofLightBar", (0.0, -0.22, 2.20), (0.86, 0.08, 0.08), light_mat)
+    add_box("CabRoofBeacon", (0.0, -0.96, 2.28), (0.34, 0.12, 0.10), amber_mat, bevel=0.015)
+
+    export_asset("tractor_turbo")
+
+
+def _build_combine_harvester(asset_name, *, body_color, accent_color, wide_mode=False):
+    """Low-poly drivable Combine Harvester (+Y forward -> -Z in glTF) with front HeaderReel."""
+    clear_scene()
+    root = create_collection_root("HarvesterRoot")
+
+    paint_main = make_material("HarvMain", body_color, roughness=0.38, metallic=0.22)
+    paint_accent = make_material("HarvAccent", accent_color, roughness=0.40, metallic=0.28)
+    chassis_dark = make_material("HarvChassis", srgb_color(0.14, 0.16, 0.19), roughness=0.52, metallic=0.68)
+    tire_black = make_material("HarvTire", srgb_color(0.08, 0.08, 0.09), roughness=0.90)
+    seat_mat = make_material("HarvSeat", srgb_color(0.22, 0.24, 0.28), roughness=0.72)
+    glass_mat = make_material("HarvGlass", srgb_color(0.42, 0.72, 0.90), roughness=0.14, metallic=0.24)
+    steel_mat = make_material("HarvSteel", srgb_color(0.68, 0.72, 0.78), roughness=0.32, metallic=0.72)
+    light_mat = make_material("HarvLight", srgb_color(1.0, 0.95, 0.72), roughness=0.12, emission=srgb_color(1.0, 0.90, 0.60), emission_strength=1.3)
+    amber_mat = make_material("HarvBeacon", srgb_color(1.0, 0.56, 0.08), roughness=0.14, emission=srgb_color(1.0, 0.52, 0.05), emission_strength=1.5)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    bw = 1.64 if wide_mode else 1.42
+    hw = 3.20 if wide_mode else 2.28
+    # Main combine body & grain hopper
+    add_box("Chassis", (0.0, -0.18, 0.62), (bw * 0.85, 2.55, 0.42), chassis_dark, bevel=0.02)
+    add_box("EngineHood", (0.0, -0.45, 1.38), (bw, 1.85, 1.12), paint_main, bevel=0.03)
+    add_box("HopperTop", (0.0, -0.35, 2.08), (bw * 1.06, 1.42, 0.40 if wide_mode else 0.28), paint_accent, bevel=0.025)
+    add_box("RearRadiator", (0.0, -1.40, 1.36), (bw * 0.92, 0.14, 0.98), chassis_dark, bevel=0.02)
+    add_box("SideStripe", (0.0, -0.45, 1.46), (bw + 0.04, 1.72, 0.16), paint_accent)
+
+    # Elevated Front Glass Operator Cab + SeatBase + SteeringWheel
+    add_box("CabFloor", (0.0, 0.72, 1.26), (1.12, 0.92, 0.10), chassis_dark, bevel=0.015)
+    add_box("SeatBase", (0.0, 0.66, 1.40), (0.48, 0.44, 0.12), seat_mat, bevel=0.02)
+    add_box("SeatBack", (0.0, 0.44, 1.62), (0.46, 0.12, 0.36), seat_mat, bevel=0.02)
+    for sx in (-1, 1):
+        add_box(f"CabFrontPillar_{sx}", (sx * 0.52, 1.14, 1.76), (0.07, 0.07, 0.96), chassis_dark)
+        add_box(f"CabRearPillar_{sx}", (sx * 0.52, 0.32, 1.76), (0.07, 0.07, 0.96), chassis_dark)
+        add_box(f"Headlight_{sx}", (sx * 0.48, 1.16, 1.42), (0.14, 0.08, 0.12), light_mat)
+    add_box("CabGlassFront", (0.0, 1.14, 1.76), (0.96, 0.04, 0.76), glass_mat, rot=(-0.10, 0.0, 0.0))
+    add_box("CabRoof", (0.0, 0.72, 2.26), (1.22, 0.98, 0.12), paint_main, bevel=0.02)
+    add_box("BeaconLight", (0.0, 0.56, 2.36), (0.18, 0.18, 0.14), amber_mat, bevel=0.02)
+
+    bpy.ops.mesh.primitive_torus_add(major_segments=14, minor_segments=8, major_radius=0.18, minor_radius=0.025, location=(0.0, 0.88, 1.66), rotation=(-0.42, 0.0, 0.0))
+    sw = bpy.context.active_object
+    sw.name = "SteeringWheel"
+    assign_material(sw, tire_black)
+    set_flat_shading(sw)
+    parent_to(sw, root)
+    for s_idx, s_rot in enumerate(((-0.42, 0.0, 0.0), (-0.42, 0.0, math.pi / 2))):
+        parent_to(_add_box_part(f"SteeringSpoke_{s_idx}", (0.0, 0.88, 1.66), (0.34, 0.03, 0.02), chassis_dark, rot=s_rot), root)
+
+    # Unloading Auger Pipe (folded along left side)
+    add_box("AugerPipe", (-bw * 0.56, -0.58, 1.98), (0.20, 2.25 if wide_mode else 1.85, 0.20), steel_mat, rot=(0.08, 0.0, 0.18), bevel=0.02)
+
+    # Exhaust Stack(s)
+    stacks = (-0.36, 0.36) if wide_mode else (0.34,)
+    for idx, sx in enumerate(stacks):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.055, depth=0.72, location=(sx, -1.02, 2.18))
+        st = bpy.context.active_object
+        st.name = f"ExhaustPipe_{idx}"
+        assign_material(st, chassis_dark)
+        parent_to(st, root)
+
+    # Front Cutter Header Deck & Spinning Reel (HeaderReel)
+    add_box("FeederHouse", (0.0, 1.28, 0.64), (0.86, 0.72, 0.42), chassis_dark, rot=(0.35, 0.0, 0.0), bevel=0.02)
+    add_box("HeaderDeck", (0.0, 1.84, 0.34), (hw, 0.62, 0.34), paint_main, bevel=0.02)
+    for sx in (-1, 1):
+        add_box(f"HeaderDivider_{sx}", (sx * (hw * 0.50), 2.16, 0.32), (0.12, 0.56, 0.22), paint_accent, bevel=0.01)
+
+    reel_root = bpy.data.objects.new("HeaderReel", None)
+    reel_root.location = (0.0, 2.02, 0.58)
+    bpy.context.scene.collection.objects.link(reel_root)
+    reel_root.parent = root
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.065, depth=hw * 0.94, location=(0.0, 0.0, 0.0), rotation=(0.0, math.pi / 2, 0.0))
+    axle = bpy.context.active_object
+    axle.name = "HeaderReelAxle"
+    assign_material(axle, steel_mat)
+    parent_to(axle, reel_root)
+
+    bar_count = 6
+    reel_r = 0.25 if wide_mode else 0.21
+    for b_idx in range(bar_count):
+        ang = (b_idx / bar_count) * math.pi * 2
+        by = math.cos(ang) * reel_r
+        bz = math.sin(ang) * reel_r
+        bar = _add_box_part(f"HeaderReelBar_{b_idx}", (0.0, by, bz), (hw * 0.92, 0.04, 0.04), paint_accent, rot=(ang, 0.0, 0.0))
+        parent_to(bar, reel_root)
+
+    # Heavy Front Drive Tires + Smaller Rear Steering Tires
+    front_x = bw * 0.58
+    rear_x = bw * 0.48
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.56, depth=0.44 if wide_mode else 0.36, location=(side * front_x, 0.62, 0.56), rotation=(0.0, math.pi / 2, 0.0))
+        ft = bpy.context.active_object
+        ft.name = f"FrontTire_{side}"
+        assign_material(ft, tire_black)
+        set_flat_shading(ft)
+        parent_to(ft, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.31, depth=0.46 if wide_mode else 0.38, location=(side * front_x, 0.62, 0.56), rotation=(0.0, math.pi / 2, 0.0))
+        fr = bpy.context.active_object
+        fr.name = f"FrontRim_{side}"
+        assign_material(fr, paint_accent)
+        set_flat_shading(fr)
+        parent_to(fr, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.36, depth=0.24, location=(side * rear_x, -1.06, 0.36), rotation=(0.0, math.pi / 2, 0.0))
+        rt = bpy.context.active_object
+        rt.name = f"RearTire_{side}"
+        assign_material(rt, tire_black)
+        set_flat_shading(rt)
+        parent_to(rt, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.20, depth=0.26, location=(side * rear_x, -1.06, 0.36), rotation=(0.0, math.pi / 2, 0.0))
+        rr = bpy.context.active_object
+        rr.name = f"RearRim_{side}"
+        assign_material(rr, paint_accent)
+        set_flat_shading(rr)
+        parent_to(rr, root)
+
+    export_asset(asset_name)
+
+
+def build_harvester_compact():
+    _build_combine_harvester(
+        "harvester_compact",
+        body_color=srgb_color(0.92, 0.64, 0.10),
+        accent_color=srgb_color(0.18, 0.22, 0.26),
+        wide_mode=False,
+    )
+
+
+def build_harvester_mega():
+    _build_combine_harvester(
+        "harvester_mega",
+        body_color=srgb_color(0.76, 0.14, 0.16),
+        accent_color=srgb_color(0.95, 0.78, 0.18),
+        wide_mode=True,
+    )
+
+
 def build_tractor_plow():
     """Detailed low-poly 3-share farming moldboard plow preserving PlowWheel_*."""
     clear_scene()
@@ -2645,17 +3273,523 @@ def build_tractor_pump():
     export_asset("tractor_pump")
 
 
+def build_tractor_plow_medium():
+    """Detailed low-poly Heavy 5-Share Wide Disc Plow preserving PlowWheel_*."""
+    clear_scene()
+    root = create_collection_root("PlowMediumRoot")
+
+    frame_red = make_material("PlowMedRed", srgb_color(0.76, 0.18, 0.14), roughness=0.46)
+    iron_dark = make_material("PlowMedIron", srgb_color(0.16, 0.18, 0.22), roughness=0.48, metallic=0.72)
+    blade_steel = make_material("PlowMedSteel", srgb_color(0.76, 0.80, 0.86), roughness=0.22, metallic=0.90)
+    brass_mat = make_material("PlowMedBrass", srgb_color(0.84, 0.65, 0.20), roughness=0.30, metallic=0.84)
+    amber_mat = make_material("PlowMedBeacon", srgb_color(0.96, 0.62, 0.12), roughness=0.28, emission=srgb_color(0.8, 0.45, 0.05), emission_strength=0.35)
+    wheel_mat = make_material("PlowMedTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("PlowMedRim", srgb_color(0.86, 0.72, 0.24), roughness=0.34, metallic=0.65)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    # Heavy reinforced A-frame hitch & hydraulic lift cylinder
+    add_box("HitchTongue", (0.0, -0.36, 0.42), (0.16, 0.74, 0.10), iron_dark, bevel=0.01)
+    add_box("HitchClevis", (0.0, -0.04, 0.42), (0.22, 0.12, 0.16), iron_dark, bevel=0.01)
+    add_box("HitchBraceL", (-0.18, -0.44, 0.42), (0.08, 0.62, 0.07), frame_red, rot=(0.0, 0.0, -0.38))
+    add_box("HitchBraceR", (0.18, -0.44, 0.42), (0.08, 0.62, 0.07), frame_red, rot=(0.0, 0.0, 0.38))
+    add_box("HydraulicCylinder", (0.0, -0.46, 0.54), (0.08, 0.46, 0.08), brass_mat, rot=(0.24, 0.0, 0.0))
+
+    # Wide twin-beam tool bar (1.86 m) + A-tower + beacon
+    add_box("FrontBeam", (0.0, -0.72, 0.44), (1.86, 0.14, 0.12), frame_red, bevel=0.015)
+    add_box("RearBeam", (0.0, -1.06, 0.42), (1.86, 0.12, 0.10), iron_dark, bevel=0.01)
+    for sx in (-0.72, 0.0, 0.72):
+        add_box(f"BeamTie_{sx:.2f}", (sx, -0.89, 0.43), (0.10, 0.42, 0.10), frame_red, bevel=0.01)
+    add_box("ATowerL", (-0.22, -0.72, 0.68), (0.07, 0.09, 0.48), frame_red, rot=(0.0, 0.36, 0.0))
+    add_box("ATowerR", (0.22, -0.72, 0.68), (0.07, 0.09, 0.48), frame_red, rot=(0.0, -0.36, 0.0))
+    add_box("ATowerCap", (0.0, -0.72, 0.89), (0.22, 0.12, 0.07), iron_dark, bevel=0.01)
+    add_box("WarningLamp", (0.0, -0.72, 0.96), (0.10, 0.10, 0.09), amber_mat, bevel=0.01)
+
+    # 5 staggered heavy moldboard shares + coulter discs
+    for idx, bx in enumerate((-0.74, -0.37, 0.0, 0.37, 0.74)):
+        y_off = -0.80 - (idx % 2) * 0.14
+        add_box(f"PlowShank_{idx}", (bx, y_off, 0.25), (0.07, 0.17, 0.36), iron_dark, bevel=0.01)
+        add_box(
+            f"PlowShare_{idx}",
+            (bx, y_off - 0.11, 0.11),
+            (0.24, 0.34, 0.13),
+            blade_steel,
+            rot=(0.24, 0.0, 0.36),
+            bevel=0.015,
+        )
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.13, depth=0.03, location=(bx, y_off + 0.24, 0.17), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        coulter = bpy.context.active_object
+        coulter.name = f"CoulterDisc_{idx}"
+        assign_material(coulter, blade_steel)
+        set_flat_shading(coulter)
+        parent_to(coulter, root)
+
+    # Rear crumbler roller bar
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=10, radius=0.09, depth=1.66, location=(0.0, -1.26, 0.12), rotation=(0.0, math.pi / 2, 0.0)
+    )
+    roller = bpy.context.active_object
+    roller.name = "CrumblerRoller"
+    assign_material(roller, iron_dark)
+    set_flat_shading(roller)
+    parent_to(roller, root)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.17, depth=0.13, location=(side * 0.98, -0.82, 0.17), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"PlowWheel_{side}"
+        assign_material(w, wheel_mat)
+        set_flat_shading(w)
+        parent_to(w, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=10, radius=0.095, depth=0.145, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+        )
+        hub = bpy.context.active_object
+        hub.name = f"PlowHub_{side}"
+        assign_material(hub, rim_mat)
+        set_flat_shading(hub)
+        parent_to(hub, w)
+
+    export_asset("tractor_plow_medium")
+
+
+def build_tractor_seeder_medium():
+    """Detailed low-poly Twin-Hopper Wide 5-Row Seed Drill preserving SeederWheel_*."""
+    clear_scene()
+    root = create_collection_root("SeederMediumRoot")
+
+    green_mat = make_material("SeederMedGreen", srgb_color(0.14, 0.52, 0.22), roughness=0.46)
+    dark_green = make_material("SeederMedDark", srgb_color(0.10, 0.36, 0.16), roughness=0.52)
+    iron_mat = make_material("SeederMedIron", srgb_color(0.18, 0.20, 0.24), roughness=0.50, metallic=0.70)
+    wood_mat = make_material("SeederMedBox", srgb_color(0.60, 0.42, 0.22), roughness=0.74)
+    steel_mat = make_material("SeederMedSteel", srgb_color(0.72, 0.76, 0.82), roughness=0.26, metallic=0.88)
+    brass_mat = make_material("SeederMedBrass", srgb_color(0.86, 0.68, 0.22), roughness=0.30, metallic=0.84)
+    wheel_mat = make_material("SeederMedTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("SeederMedRim", srgb_color(0.88, 0.74, 0.24), roughness=0.34, metallic=0.62)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.36, 0.42), (0.14, 0.72, 0.10), iron_mat, bevel=0.01)
+    add_box("HitchBraceL", (-0.18, -0.45, 0.42), (0.07, 0.56, 0.07), iron_mat, rot=(0.0, 0.0, -0.36))
+    add_box("HitchBraceR", (0.18, -0.45, 0.42), (0.07, 0.56, 0.07), iron_mat, rot=(0.0, 0.0, 0.36))
+    add_box("HopperFrame", (0.0, -0.92, 0.39), (1.88, 0.70, 0.09), iron_mat, bevel=0.015)
+
+    # Twin high-capacity hoppers (front & rear bays)
+    add_box("HopperMain", (0.0, -0.82, 0.70), (1.84, 0.48, 0.54), green_mat, bevel=0.025)
+    add_box("HopperAux", (0.0, -1.12, 0.64), (1.76, 0.26, 0.42), dark_green, bevel=0.02)
+    add_box("HopperLid", (0.0, -0.82, 1.00), (1.90, 0.54, 0.08), wood_mat, bevel=0.015)
+    add_box("HopperAuxLid", (0.0, -1.12, 0.88), (1.82, 0.30, 0.06), steel_mat, bevel=0.01)
+    for lx in (-0.52, 0.52):
+        add_box(f"LidLatch_{lx:.2f}", (lx, -0.56, 0.96), (0.08, 0.06, 0.10), brass_mat, bevel=0.005)
+    add_box("LidHandle", (0.0, -0.82, 1.06), (0.44, 0.08, 0.05), steel_mat, bevel=0.008)
+
+    # Rear steel catwalk deck + handrail
+    add_box("CatwalkDeck", (0.0, -1.36, 0.36), (1.76, 0.24, 0.05), iron_mat, bevel=0.008)
+    add_box("RailPostL", (-0.84, -1.44, 0.58), (0.05, 0.05, 0.44), iron_mat)
+    add_box("RailPostR", (0.84, -1.44, 0.58), (0.05, 0.05, 0.44), iron_mat)
+    add_box("RailTop", (0.0, -1.44, 0.78), (1.72, 0.05, 0.05), steel_mat)
+
+    # 5 seed metering boxes + furrow shoes
+    for idx, sx in enumerate((-0.74, -0.37, 0.0, 0.37, 0.74)):
+        add_box(f"SeedBox_{idx}", (sx, -0.94, 0.40), (0.14, 0.18, 0.11), iron_mat)
+        add_box(f"SeedTube_{idx}", (sx, -0.98, 0.24), (0.07, 0.09, 0.32), iron_mat, rot=(0.18, 0.0, 0.0))
+        add_box(f"FurrowShoe_{idx}", (sx, -1.04, 0.10), (0.09, 0.20, 0.10), steel_mat, rot=(0.25, 0.0, 0.0))
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.25, depth=0.16, location=(side * 1.00, -0.92, 0.25), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"SeederWheel_{side}"
+        assign_material(w, wheel_mat)
+        set_flat_shading(w)
+        parent_to(w, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=10, radius=0.14, depth=0.175, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+        )
+        hub = bpy.context.active_object
+        hub.name = f"SeederHub_{side}"
+        assign_material(hub, rim_mat)
+        set_flat_shading(hub)
+        parent_to(hub, w)
+
+    export_asset("tractor_seeder_medium")
+
+
+def build_tractor_pump_medium():
+    """Detailed low-poly Twin-Tank Boom Water Sprayer preserving PumpWheel_*."""
+    clear_scene()
+    root = create_collection_root("PumpMediumRoot")
+
+    tank_blue = make_material("PumpMedBlue", srgb_color(0.12, 0.54, 0.86), roughness=0.32, metallic=0.22)
+    iron_mat = make_material("PumpMedIron", srgb_color(0.18, 0.20, 0.24), roughness=0.50, metallic=0.70)
+    brass_mat = make_material("PumpMedBrass", srgb_color(0.86, 0.68, 0.22), roughness=0.28, metallic=0.86)
+    gauge_mat = make_material("PumpMedGauge", srgb_color(0.92, 0.96, 0.98), roughness=0.20)
+    wheel_mat = make_material("PumpMedTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("PumpMedRim", srgb_color(0.84, 0.86, 0.90), roughness=0.34, metallic=0.70)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.36, 0.42), (0.14, 0.72, 0.10), iron_mat, bevel=0.01)
+    add_box("PTOSchaft", (0.0, -0.26, 0.34), (0.06, 0.56, 0.06), brass_mat)
+    add_box("TrailerBed", (0.0, -0.94, 0.34), (1.42, 1.06, 0.11), iron_mat, bevel=0.015)
+
+    # Twin side-by-side pressurized water tanks
+    for tx in (-0.34, 0.34):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.30, depth=0.94, location=(tx, -0.92, 0.70), rotation=(math.pi / 2, 0.0, 0.0)
+        )
+        wt = bpy.context.active_object
+        wt.name = f"WaterTank_{tx:.2f}"
+        assign_material(wt, tank_blue)
+        set_flat_shading(wt)
+        parent_to(wt, root)
+
+        for sy in (-0.64, -1.20):
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=14, radius=0.315, depth=0.045, location=(tx, sy, 0.70), rotation=(math.pi / 2, 0.0, 0.0)
+            )
+            strap = bpy.context.active_object
+            strap.name = f"TankStrap_{tx:.2f}_{sy:.2f}"
+            assign_material(strap, iron_mat)
+            set_flat_shading(strap)
+            parent_to(strap, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.10, depth=0.09, location=(tx, -0.92, 1.02))
+        hatch = bpy.context.active_object
+        hatch.name = f"TankHatch_{tx:.2f}"
+        assign_material(hatch, brass_mat)
+        set_flat_shading(hatch)
+        parent_to(hatch, root)
+
+    # Central brass pump manifold & pressure gauge
+    add_box("PumpManifold", (0.0, -1.42, 0.56), (0.44, 0.24, 0.30), brass_mat, bevel=0.02)
+    add_box("PressureDial", (0.0, -1.38, 0.76), (0.12, 0.06, 0.12), gauge_mat, bevel=0.01)
+
+    # Wide 2.35 m articulated spray boom with 7 brass nozzles
+    add_box("SprayBoomCenter", (0.0, -1.60, 0.50), (1.36, 0.08, 0.08), iron_mat, bevel=0.01)
+    add_box("SprayBoomWingL", (-0.94, -1.60, 0.50), (0.56, 0.07, 0.07), iron_mat, bevel=0.01)
+    add_box("SprayBoomWingR", (0.94, -1.60, 0.50), (0.56, 0.07, 0.07), iron_mat, bevel=0.01)
+    for idx, nx in enumerate((-1.08, -0.72, -0.36, 0.0, 0.36, 0.72, 1.08)):
+        add_box(f"SprayNozzle_{idx}", (nx, -1.60, 0.40), (0.055, 0.055, 0.13), brass_mat, bevel=0.005)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.25, depth=0.16, location=(side * 0.80, -0.94, 0.25), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"PumpWheel_{side}"
+        assign_material(w, wheel_mat)
+        set_flat_shading(w)
+        parent_to(w, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=10, radius=0.14, depth=0.175, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+        )
+        hub = bpy.context.active_object
+        hub.name = f"PumpHub_{side}"
+        assign_material(hub, rim_mat)
+        set_flat_shading(hub)
+        parent_to(hub, w)
+
+    export_asset("tractor_pump_medium")
+
+
+def build_tractor_plow_high():
+    """Detailed low-poly Titan 7-Share Hydraulic Disc Plow preserving PlowWheel_*."""
+    clear_scene()
+    root = create_collection_root("PlowHighRoot")
+
+    frame_gold = make_material("PlowHighGold", srgb_color(0.88, 0.56, 0.12), roughness=0.40, metallic=0.25)
+    iron_dark = make_material("PlowHighIron", srgb_color(0.14, 0.16, 0.20), roughness=0.46, metallic=0.76)
+    blade_steel = make_material("PlowHighSteel", srgb_color(0.80, 0.84, 0.90), roughness=0.20, metallic=0.92)
+    brass_mat = make_material("PlowHighBrass", srgb_color(0.86, 0.68, 0.22), roughness=0.28, metallic=0.86)
+    amber_mat = make_material("PlowHighBeacon", srgb_color(0.98, 0.64, 0.12), roughness=0.22, emission=srgb_color(0.85, 0.48, 0.06), emission_strength=0.45)
+    wheel_mat = make_material("PlowHighTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("PlowHighRim", srgb_color(0.90, 0.74, 0.24), roughness=0.32, metallic=0.70)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    # Heavy hitch drawbar, clevis, and twin hydraulic lift rams
+    add_box("HitchTongue", (0.0, -0.38, 0.42), (0.18, 0.78, 0.11), iron_dark, bevel=0.01)
+    add_box("HitchClevis", (0.0, -0.04, 0.42), (0.24, 0.12, 0.17), iron_dark, bevel=0.01)
+    add_box("HitchBraceL", (-0.22, -0.46, 0.42), (0.09, 0.66, 0.08), frame_gold, rot=(0.0, 0.0, -0.40))
+    add_box("HitchBraceR", (0.22, -0.46, 0.42), (0.09, 0.66, 0.08), frame_gold, rot=(0.0, 0.0, 0.40))
+    for rx in (-0.18, 0.18):
+        add_box(f"HydraulicRam_{rx:.2f}", (rx, -0.48, 0.56), (0.07, 0.48, 0.07), brass_mat, rot=(0.24, 0.0, 0.0))
+
+    # Wide folding wing toolbar (2.85 m) + heavy center tower + twin beacons
+    add_box("CenterBeamF", (0.0, -0.74, 0.45), (1.46, 0.15, 0.13), frame_gold, bevel=0.015)
+    add_box("CenterBeamR", (0.0, -1.10, 0.43), (1.46, 0.13, 0.11), iron_dark, bevel=0.01)
+    for side in (-1, 1):
+        add_box(f"WingHinge_{side}", (side * 0.76, -0.92, 0.46), (0.12, 0.42, 0.14), iron_dark, bevel=0.01)
+        add_box(f"WingBeamF_{side}", (side * 1.12, -0.78, 0.44), (0.72, 0.13, 0.11), frame_gold, bevel=0.012)
+        add_box(f"WingBeamR_{side}", (side * 1.12, -1.12, 0.42), (0.72, 0.11, 0.10), iron_dark, bevel=0.01)
+        add_box(f"WingRam_{side}", (side * 0.62, -0.78, 0.60), (0.44, 0.06, 0.06), brass_mat, rot=(0.0, side * 0.32, 0.0))
+        add_box(f"WingBeacon_{side}", (side * 1.44, -0.78, 0.54), (0.09, 0.09, 0.08), amber_mat, bevel=0.01)
+
+    add_box("ATowerL", (-0.24, -0.74, 0.70), (0.08, 0.10, 0.52), frame_gold, rot=(0.0, 0.36, 0.0))
+    add_box("ATowerR", (0.24, -0.74, 0.70), (0.08, 0.10, 0.52), frame_gold, rot=(0.0, -0.36, 0.0))
+    add_box("ATowerCap", (0.0, -0.74, 0.92), (0.26, 0.14, 0.08), iron_dark, bevel=0.01)
+
+    # 7 staggered heavy moldboard shares + coulter discs
+    for idx, bx in enumerate((-1.26, -0.84, -0.42, 0.0, 0.42, 0.84, 1.26)):
+        y_off = -0.84 - (idx % 2) * 0.16
+        add_box(f"PlowShank_{idx}", (bx, y_off, 0.25), (0.075, 0.18, 0.38), iron_dark, bevel=0.01)
+        add_box(
+            f"PlowShare_{idx}",
+            (bx, y_off - 0.12, 0.11),
+            (0.26, 0.36, 0.14),
+            blade_steel,
+            rot=(0.24, 0.0, 0.36),
+            bevel=0.015,
+        )
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.14, depth=0.032, location=(bx, y_off + 0.24, 0.18), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        coulter = bpy.context.active_object
+        coulter.name = f"CoulterDisc_{idx}"
+        assign_material(coulter, blade_steel)
+        set_flat_shading(coulter)
+        parent_to(coulter, root)
+
+    # Wide spiked crumbler roller
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=12, radius=0.10, depth=2.66, location=(0.0, -1.32, 0.13), rotation=(0.0, math.pi / 2, 0.0)
+    )
+    roller = bpy.context.active_object
+    roller.name = "CrumblerRoller"
+    assign_material(roller, iron_dark)
+    set_flat_shading(roller)
+    parent_to(roller, root)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.19, depth=0.15, location=(side * 1.48, -0.92, 0.19), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"PlowWheel_{side}"
+        assign_material(w, wheel_mat)
+        set_flat_shading(w)
+        parent_to(w, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=10, radius=0.105, depth=0.165, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+        )
+        hub = bpy.context.active_object
+        hub.name = f"PlowHub_{side}"
+        assign_material(hub, rim_mat)
+        set_flat_shading(hub)
+        parent_to(hub, w)
+
+    export_asset("tractor_plow_high")
+
+
+def build_tractor_seeder_high():
+    """Detailed low-poly Titan Pneumatic Air Seed Drill preserving SeederWheel_*."""
+    clear_scene()
+    root = create_collection_root("SeederHighRoot")
+
+    emerald_mat = make_material("SeederHighEmerald", srgb_color(0.10, 0.48, 0.24), roughness=0.42, metallic=0.18)
+    gold_mat = make_material("SeederHighGold", srgb_color(0.88, 0.62, 0.16), roughness=0.38, metallic=0.30)
+    iron_mat = make_material("SeederHighIron", srgb_color(0.16, 0.18, 0.22), roughness=0.48, metallic=0.72)
+    steel_mat = make_material("SeederHighSteel", srgb_color(0.76, 0.80, 0.86), roughness=0.24, metallic=0.90)
+    hose_mat = make_material("SeederHighHose", srgb_color(0.24, 0.28, 0.32), roughness=0.72)
+    wheel_mat = make_material("SeederHighTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("SeederHighRim", srgb_color(0.88, 0.72, 0.24), roughness=0.32, metallic=0.68)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.38, 0.42), (0.16, 0.76, 0.10), iron_mat, bevel=0.01)
+    add_box("HitchBraceL", (-0.22, -0.48, 0.42), (0.08, 0.62, 0.07), gold_mat, rot=(0.0, 0.0, -0.38))
+    add_box("HitchBraceR", (0.22, -0.48, 0.42), (0.08, 0.62, 0.07), gold_mat, rot=(0.0, 0.0, 0.38))
+    add_box("SeederChassis", (0.0, -0.96, 0.40), (2.78, 0.78, 0.10), iron_mat, bevel=0.015)
+
+    # Large pressurized central pneumatic air-cart hopper + cyclone dome
+    add_box("MainAirTank", (0.0, -0.88, 0.78), (1.72, 0.64, 0.68), emerald_mat, bevel=0.04)
+    add_box("TankCrown", (0.0, -0.88, 1.16), (1.52, 0.52, 0.10), gold_mat, bevel=0.02)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.22, depth=0.24, location=(0.0, -0.88, 1.30))
+    dome = bpy.context.active_object
+    dome.name = "AirCycloneDome"
+    assign_material(dome, steel_mat)
+    set_flat_shading(dome)
+    parent_to(dome, root)
+
+    # Side wing hoppers + rear safety platform
+    for side in (-1, 1):
+        add_box(f"WingHopper_{side}", (side * 1.12, -0.92, 0.64), (0.52, 0.46, 0.42), emerald_mat, bevel=0.025)
+        add_box(f"WingLid_{side}", (side * 1.12, -0.92, 0.87), (0.56, 0.50, 0.06), gold_mat, bevel=0.01)
+
+    add_box("RearCatwalk", (0.0, -1.44, 0.37), (2.56, 0.26, 0.05), iron_mat, bevel=0.008)
+    for rx in (-1.22, 0.0, 1.22):
+        add_box(f"CatwalkPost_{rx:.2f}", (rx, -1.54, 0.62), (0.05, 0.05, 0.48), iron_mat)
+    add_box("CatwalkRail", (0.0, -1.54, 0.84), (2.50, 0.05, 0.05), steel_mat)
+
+    # 7 pneumatic seed hoses + furrow shoes
+    for idx, sx in enumerate((-1.26, -0.84, -0.42, 0.0, 0.42, 0.84, 1.26)):
+        add_box(f"SeedBox_{idx}", (sx, -1.00, 0.39), (0.14, 0.18, 0.11), iron_mat)
+        add_box(f"AirHose_{idx}", (sx * 0.5, -1.00, 0.92), (0.045, 0.045, 0.42), hose_mat, rot=(0.0, sx * 0.42, 0.0))
+        add_box(f"SeedTube_{idx}", (sx, -1.04, 0.24), (0.07, 0.09, 0.32), iron_mat, rot=(0.18, 0.0, 0.0))
+        add_box(f"FurrowShoe_{idx}", (sx, -1.10, 0.10), (0.09, 0.20, 0.10), steel_mat, rot=(0.25, 0.0, 0.0))
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.27, depth=0.18, location=(side * 1.48, -0.96, 0.27), rotation=(0.0, math.pi / 2, 0.0)
+        )
+        w = bpy.context.active_object
+        w.name = f"SeederWheel_{side}"
+        assign_material(w, wheel_mat)
+        set_flat_shading(w)
+        parent_to(w, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=10, radius=0.15, depth=0.195, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+        )
+        hub = bpy.context.active_object
+        hub.name = f"SeederHub_{side}"
+        assign_material(hub, rim_mat)
+        set_flat_shading(hub)
+        parent_to(hub, w)
+
+    export_asset("tractor_seeder_high")
+
+
+def build_tractor_pump_high():
+    """Detailed low-poly Titan Wide-Boom Irrigation Tanker preserving PumpWheel_*."""
+    clear_scene()
+    root = create_collection_root("PumpHighRoot")
+
+    tank_blue = make_material("PumpHighBlue", srgb_color(0.10, 0.52, 0.88), roughness=0.28, metallic=0.28)
+    chrome_mat = make_material("PumpHighChrome", srgb_color(0.82, 0.86, 0.92), roughness=0.22, metallic=0.88)
+    iron_mat = make_material("PumpHighIron", srgb_color(0.16, 0.18, 0.22), roughness=0.48, metallic=0.72)
+    brass_mat = make_material("PumpHighBrass", srgb_color(0.88, 0.68, 0.22), roughness=0.26, metallic=0.88)
+    amber_mat = make_material("PumpHighBeacon", srgb_color(0.98, 0.64, 0.12), roughness=0.22, emission=srgb_color(0.85, 0.48, 0.06), emission_strength=0.45)
+    wheel_mat = make_material("PumpHighTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.38, 0.42), (0.16, 0.78, 0.11), iron_mat, bevel=0.01)
+    add_box("PTOShaft", (0.0, -0.28, 0.34), (0.07, 0.62, 0.07), brass_mat)
+    add_box("TankerChassis", (0.0, -1.16, 0.36), (1.44, 1.48, 0.12), iron_mat, bevel=0.015)
+
+    # Large high-capacity main pressurized tanker cylinder
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=16, radius=0.48, depth=1.34, location=(0.0, -1.14, 0.88), rotation=(math.pi / 2, 0.0, 0.0)
+    )
+    wt = bpy.context.active_object
+    wt.name = "MainIrrigationTank"
+    assign_material(wt, tank_blue)
+    set_flat_shading(wt)
+    parent_to(wt, root)
+
+    for sy in (-0.64, -1.14, -1.64):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=16, radius=0.50, depth=0.055, location=(0.0, sy, 0.88), rotation=(math.pi / 2, 0.0, 0.0)
+        )
+        strap = bpy.context.active_object
+        strap.name = f"TankStrap_{sy:.2f}"
+        assign_material(strap, chrome_mat)
+        set_flat_shading(strap)
+        parent_to(strap, root)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.14, depth=0.12, location=(0.0, -1.14, 1.39))
+    turret = bpy.context.active_object
+    turret.name = "TankTopTurret"
+    assign_material(turret, brass_mat)
+    set_flat_shading(turret)
+    parent_to(turret, root)
+
+    # High-pressure pump housing & wide 3.3 m truss spray boom with 9 nozzles
+    add_box("PumpTurbine", (0.0, -1.90, 0.58), (0.52, 0.30, 0.34), brass_mat, bevel=0.02)
+    add_box("BoomCenter", (0.0, -2.08, 0.52), (1.46, 0.09, 0.09), iron_mat, bevel=0.01)
+    for side in (-1, 1):
+        add_box(f"BoomWing_{side}", (side * 1.18, -2.08, 0.52), (0.94, 0.075, 0.075), chrome_mat, bevel=0.01)
+        add_box(f"BoomStrut_{side}", (side * 0.88, -1.94, 0.62), (0.64, 0.05, 0.05), iron_mat, rot=(0.0, side * -0.22, 0.0))
+        add_box(f"BoomTipLamp_{side}", (side * 1.66, -2.08, 0.58), (0.08, 0.08, 0.08), amber_mat)
+
+    for idx, nx in enumerate((-1.52, -1.14, -0.76, -0.38, 0.0, 0.38, 0.76, 1.14, 1.52)):
+        add_box(f"SprayNozzle_{idx}", (nx, -2.08, 0.41), (0.055, 0.055, 0.14), brass_mat, bevel=0.005)
+
+    for prefix, py in (("PumpWheel", -0.92), ("PumpWheel2", -1.42)):
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=14, radius=0.25, depth=0.16, location=(side * 0.82, py, 0.25), rotation=(0.0, math.pi / 2, 0.0)
+            )
+            w = bpy.context.active_object
+            w.name = f"{prefix}_{side}"
+            assign_material(w, wheel_mat)
+            set_flat_shading(w)
+            parent_to(w, root)
+
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=10, radius=0.14, depth=0.175, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+            )
+            hub = bpy.context.active_object
+            hub.name = f"{prefix}Hub_{side}"
+            assign_material(hub, chrome_mat)
+            set_flat_shading(hub)
+            parent_to(hub, w)
+
+    export_asset("tractor_pump_high")
+
+
 def build_sand_collector():
-    """Detailed low-poly coastal sand dredger preserving CollectorDrum & CollectorBeacon."""
+    """Detailed low-poly steam/wood coastal sand dredger matching reference with armature animations."""
     clear_scene()
     root = create_collection_root("SandCollectorRoot")
 
-    steel_mat = make_material("DredgerSteel", srgb_color(0.22, 0.26, 0.30), roughness=0.48, metallic=0.68)
-    yellow_mat = make_material("DredgerYellow", srgb_color(0.92, 0.68, 0.14), roughness=0.40, metallic=0.22)
-    pipe_mat = make_material("DredgerPipe", srgb_color(0.38, 0.44, 0.48), roughness=0.34, metallic=0.78)
-    sand_pile_mat = make_material("DredgerSandPile", srgb_color(0.90, 0.83, 0.64), roughness=0.92)
+    timber_mat = make_material("CollectorTimber", srgb_color(0.46, 0.27, 0.13), roughness=0.86)
+    plank_mat = make_material("CollectorPlank", srgb_color(0.56, 0.35, 0.17), roughness=0.84)
+    bark_mat = make_material("CollectorLogBark", srgb_color(0.32, 0.19, 0.09), roughness=0.90)
+    iron_mat = make_material("CollectorIron", srgb_color(0.18, 0.21, 0.25), roughness=0.45, metallic=0.78)
+    copper_mat = make_material("CollectorCopper", srgb_color(0.74, 0.44, 0.20), roughness=0.36, metallic=0.80)
+    stone_mat = make_material("CollectorStone", srgb_color(0.42, 0.45, 0.49), roughness=0.92)
+    belt_mat = make_material("CollectorBelt", srgb_color(0.13, 0.14, 0.16), roughness=0.88)
+    sand_mat = make_material("CollectorSand", srgb_color(0.92, 0.80, 0.48), roughness=0.92)
+    fire_mat = make_material(
+        "CollectorFire",
+        srgb_color(1.0, 0.52, 0.10),
+        roughness=0.25,
+        emission=srgb_color(1.0, 0.46, 0.06),
+        emission_strength=2.6,
+    )
+    lantern_mat = make_material(
+        "CollectorLantern",
+        srgb_color(1.0, 0.82, 0.30),
+        roughness=0.22,
+        emission=srgb_color(1.0, 0.74, 0.22),
+        emission_strength=2.2,
+    )
     beacon_mat = make_material(
-        "DredgerBeacon", srgb_color(0.14, 0.88, 0.62), roughness=0.18, emission=srgb_color(0.12, 0.85, 0.58), emission_strength=1.1
+        "DredgerBeacon",
+        srgb_color(0.14, 0.88, 0.62),
+        roughness=0.18,
+        emission=srgb_color(0.12, 0.85, 0.58),
+        emission_strength=1.2,
     )
 
     def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
@@ -2663,69 +3797,316 @@ def build_sand_collector():
         parent_to(obj, root)
         return obj
 
-    add_box("SkidLeft", (-0.86, 0.0, 0.14), (0.30, 2.58, 0.24), steel_mat, bevel=0.02)
-    add_box("SkidRight", (0.86, 0.0, 0.14), (0.30, 2.58, 0.24), steel_mat, bevel=0.02)
-    add_box("Deck", (0.0, 0.0, 0.32), (2.02, 2.26, 0.14), steel_mat, bevel=0.02)
-    add_box("EngineCab", (0.0, -0.35, 0.92), (1.48, 1.18, 1.06), yellow_mat, bevel=0.04)
-    add_box("CabRoofCap", (0.0, -0.35, 1.48), (1.56, 1.24, 0.08), steel_mat, bevel=0.015)
-    for l_idx in range(3):
-        lz = 0.68 + l_idx * 0.20
-        add_box(f"CabVentL_{l_idx}", (-0.75, -0.35, lz), (0.04, 0.68, 0.07), steel_mat)
-        add_box(f"CabVentR_{l_idx}", (0.75, -0.35, lz), (0.04, 0.68, 0.07), steel_mat)
+    def add_cyl(name, loc, radius, depth, mat, verts=10, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=radius, depth=depth, location=loc, rotation=rot)
+        obj = bpy.context.active_object
+        obj.name = name
+        assign_material(obj, mat)
+        set_flat_shading(obj)
+        parent_to(obj, root)
+        return obj
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.06, depth=0.68, location=(0.48, -0.68, 1.62))
-    exhaust = bpy.context.active_object
-    exhaust.name = "DredgerExhaust"
-    assign_material(exhaust, pipe_mat)
-    set_flat_shading(exhaust)
-    parent_to(exhaust, root)
+    def build_cogwheel(name, center, radius, thickness, teeth=10, spokes=6):
+        # Hub + rim + radial spokes + beveled teeth parented under center empty/group or joined via bmesh
+        objs = []
+        hub = add_cyl(f"{name}_Hub", center, radius * 0.28, thickness * 1.45, iron_mat, verts=10, rot=(0.0, math.pi / 2, 0.0))
+        rim_outer = add_cyl(f"{name}_Rim", center, radius * 0.86, thickness, copper_mat if teeth > 9 else iron_mat, verts=max(12, teeth), rot=(0.0, math.pi / 2, 0.0))
+        objs.extend([hub, rim_outer])
+        for t in range(teeth):
+            a = (2.0 * math.pi * t) / teeth
+            ty = center[1] + math.cos(a) * radius * 0.92
+            tz = center[2] + math.sin(a) * radius * 0.92
+            tooth = _add_box_part(
+                f"{name}_Tooth_{t}",
+                (center[0], ty, tz),
+                (thickness * 0.96, radius * 0.24, radius * 0.22),
+                iron_mat,
+                rot=(-a, 0.0, 0.0),
+                bevel=0.008,
+            )
+            parent_to(tooth, root)
+            objs.append(tooth)
+        for s in range(spokes):
+            a = (2.0 * math.pi * s) / spokes
+            sy = center[1] + math.cos(a) * radius * 0.44
+            sz = center[2] + math.sin(a) * radius * 0.44
+            spoke = _add_box_part(
+                f"{name}_Spoke_{s}",
+                (center[0] + (0.015 if teeth > 9 else 0.0), sy, sz),
+                (thickness * 0.55, radius * 0.72, radius * 0.10),
+                timber_mat,
+                rot=(-a, 0.0, 0.0),
+            )
+            parent_to(spoke, root)
+            objs.append(spoke)
+        # Join parts into one clean cogwheel mesh centered on axle
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = hub
+        bpy.ops.object.join()
+        hub.name = name
+        set_flat_shading(hub)
+        # Re-center origin to wheel axle center
+        bpy.context.scene.cursor.location = center
+        bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+        return hub
 
-    # Ribbed rotating sand drum (exact name CollectorDrum)
-    bpy.ops.mesh.primitive_cylinder_add(
-        vertices=12, radius=0.48, depth=1.14, location=(0.0, 0.54, 0.84), rotation=(0.0, math.pi / 2, 0.0)
-    )
-    drum = bpy.context.active_object
-    drum.name = "CollectorDrum"
-    assign_material(drum, steel_mat)
-    set_flat_shading(drum)
-    parent_to(drum, root)
+    # 1. Stone foundation piers & timber deck platform (+Y = Ocean, -Y = Island)
+    for sx in (-1, 1):
+        for sy_idx, sy in enumerate((-0.92, 0.78)):
+            pier = add_box(f"StonePier_{sx}_{sy_idx}", (sx * 0.86, sy, -0.02), (0.40, 0.40, 0.56), stone_mat, bevel=0.025)
+            add_box(f"StoneCollar_{sx}_{sy_idx}", (sx * 0.86, sy, 0.26), (0.44, 0.44, 0.08), copper_mat)
 
-    # Flanged suction boom + strainer cage
-    bpy.ops.mesh.primitive_cylinder_add(
-        vertices=10, radius=0.14, depth=2.12, location=(0.0, 1.56, 0.24), rotation=(1.05, 0.0, 0.0)
-    )
-    intake = bpy.context.active_object
-    intake.name = "IntakePipe"
-    assign_material(intake, pipe_mat)
-    set_flat_shading(intake)
-    parent_to(intake, root)
+    for px_i in range(6):
+        py = -0.92 + px_i * 0.34
+        add_box(f"DeckPlank_{px_i}", (0.0, py, 0.30), (1.96, 0.30, 0.09), plank_mat if px_i % 2 == 0 else timber_mat, bevel=0.01)
+    add_box("DeckBeamL", (-0.86, -0.07, 0.24), (0.16, 2.04, 0.14), dark_wood_mat := bark_mat, bevel=0.01)
+    add_box("DeckBeamR", (0.86, -0.07, 0.24), (0.16, 2.04, 0.14), dark_wood_mat, bevel=0.01)
 
-    bpy.ops.mesh.primitive_cylinder_add(
-        vertices=8, radius=0.22, depth=0.32, location=(0.0, 2.48, -0.26), rotation=(1.05, 0.0, 0.0)
-    )
-    strainer = bpy.context.active_object
-    strainer.name = "IntakeStrainer"
-    assign_material(strainer, yellow_mat)
-    set_flat_shading(strainer)
-    parent_to(strainer, root)
+    # Vertical gantry posts + diagonal A-frame timber braces
+    for sx in (-1, 1):
+        add_box(f"GantryPostFront_{sx}", (sx * 0.68, 0.68, 0.82), (0.16, 0.16, 1.12), timber_mat, bevel=0.015)
+        add_box(f"GantryPostMid_{sx}", (sx * 0.68, 0.22, 1.08), (0.16, 0.16, 1.56), timber_mat, bevel=0.015)
+        add_box(f"GantryBrace_{sx}", (sx * 0.68, 0.50, 0.88), (0.11, 0.92, 0.11), plank_mat, rot=(0.68, 0.0, 0.0))
+        add_box(f"IronBracket_{sx}", (sx * 0.68, 0.22, 1.82), (0.20, 0.22, 0.16), iron_mat, bevel=0.01)
+    add_box("GantryCrossBar", (0.0, 0.22, 1.82), (1.56, 0.18, 0.16), timber_mat, bevel=0.015)
 
-    # Conveyor chute + stepped faceted sand heap
-    add_box("SandChute", (0.0, -1.26, 0.56), (0.74, 1.28, 0.14), steel_mat, rot=(0.28, 0.0, 0.0), bevel=0.015)
-    add_box("ChuteSideL", (-0.36, -1.26, 0.65), (0.06, 1.24, 0.14), yellow_mat, rot=(0.28, 0.0, 0.0))
-    add_box("ChuteSideR", (0.36, -1.26, 0.65), (0.06, 1.24, 0.14), yellow_mat, rot=(0.28, 0.0, 0.0))
-    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.68, radius2=0.14, depth=0.46, location=(0.0, -1.86, 0.23))
+    # 2. Cylindrical Boiler Furnace + Copper Rivet Rings + Firebox Window + Chimney
+    add_cyl("BoilerBase", (0.0, -0.48, 0.50), 0.64, 0.32, stone_mat, verts=12)
+    add_cyl("BoilerBody", (0.0, -0.48, 1.08), 0.58, 0.98, iron_mat, verts=12)
+    add_cyl("BoilerBandLow", (0.0, -0.48, 0.72), 0.605, 0.08, copper_mat, verts=12)
+    add_cyl("BoilerBandHigh", (0.0, -0.48, 1.44), 0.605, 0.08, copper_mat, verts=12)
+    add_cyl("BoilerDome", (0.0, -0.48, 1.62), 0.63, 0.12, iron_mat, verts=12)
+
+    # Glowing side firebox window (visible on both sides for dramatic glow)
+    for sx in (-1, 1):
+        add_box(f"FireboxFrame_{sx}", (sx * 0.54, -0.48, 0.96), (0.16, 0.50, 0.38), copper_mat, bevel=0.015)
+        add_box(f"FurnaceFire_{sx}", (sx * 0.57, -0.48, 0.96), (0.08, 0.38, 0.26), fire_mat)
+        for bi in (-1, 0, 1):
+            add_box(f"FireGrate_{sx}_{bi}", (sx * 0.615, -0.48 + bi * 0.11, 0.96), (0.03, 0.035, 0.28), iron_mat)
+
+    # Tall Chimney Stack + Status Beacon Crystal on Chimney Shoulder
+    add_cyl("ChimneyPipe", (0.0, -0.48, 2.02), 0.18, 0.76, iron_mat, verts=10)
+    add_cyl("ChimneyRim", (0.0, -0.48, 2.40), 0.23, 0.10, copper_mat, verts=10)
+    chimney_mouth = bpy.data.objects.new("ChimneyMouth", None)
+    chimney_mouth.location = (0.0, -0.48, 2.46)
+    bpy.context.scene.collection.objects.link(chimney_mouth)
+    parent_to(chimney_mouth, root)
+
+    beacon = add_cyl("CollectorBeacon", (0.0, -0.05, 1.94), 0.11, 0.18, beacon_mat, verts=8)
+
+    # 3. Stacked Wood Fuel + Storage Crate on Deck
+    add_box("FuelCrate", (-0.64, -0.34, 0.52), (0.42, 0.42, 0.38), plank_mat, bevel=0.015)
+    add_box("FuelCrateStrap", (-0.64, -0.34, 0.52), (0.44, 0.44, 0.08), iron_mat)
+    for stack_x, stack_y in ((0.68, -0.78), (-0.64, -0.78)):
+        for row, z_off in ((0, 0.39), (1, 0.48)):
+            count = 3 - row
+            for li in range(count):
+                add_cyl(
+                    f"Firewood_{stack_x:.1f}_{row}_{li}",
+                    (stack_x + (li - (count - 1) * 0.5) * 0.11, stack_y, z_off),
+                    0.048,
+                    0.34,
+                    bark_mat,
+                    verts=7,
+                    rot=(math.pi / 2, 0.0, 0.08 * li),
+                )
+
+    # 4. Hanging Lantern Post on Island Side
+    add_box("LanternPost", (-0.48, -1.10, 1.38), (0.11, 0.11, 1.48), timber_mat, bevel=0.01)
+    add_box("LanternArm", (-0.48, -1.26, 2.02), (0.10, 0.44, 0.10), timber_mat, bevel=0.01)
+    lantern_pivot = bpy.data.objects.new("LanternPivot", None)
+    lantern_pivot.location = (-0.48, -1.42, 1.98)
+    bpy.context.scene.collection.objects.link(lantern_pivot)
+    parent_to(lantern_pivot, root)
+    lantern_chain = _add_box_part("LanternChain", (-0.48, -1.42, 1.88), (0.03, 0.03, 0.18), iron_mat)
+    lantern_cap = _add_box_part("LanternCap", (-0.48, -1.42, 1.78), (0.20, 0.20, 0.06), iron_mat, bevel=0.01)
+    lantern_lamp = _add_box_part("LanternLamp", (-0.48, -1.42, 1.67), (0.16, 0.16, 0.18), lantern_mat, bevel=0.01)
+    for lp in (lantern_chain, lantern_cap, lantern_lamp):
+        parent_to(lp, root)
+
+    # 5. Inclined Wooden Conveyor Ramp dipping into the Ocean (+Y)
+    ramp_pitch = 0.68  # Slopes down cleanly as Y increases toward ocean
+    ramp_center = (0.0, 1.38, 0.78)
+    ramp_len = 2.75
+    add_box("ConveyorBed", ramp_center, (0.94, ramp_len, 0.10), belt_mat, rot=(ramp_pitch, 0.0, 0.0))
+    for sx in (-1, 1):
+        add_box(f"ConveyorRail_{sx}", (sx * 0.50, ramp_center[1], ramp_center[2] + 0.06), (0.11, ramp_len + 0.14, 0.24), timber_mat, rot=(ramp_pitch, 0.0, 0.0), bevel=0.012)
+        add_box(f"ConveyorStrap_{sx}", (sx * 0.56, ramp_center[1], ramp_center[2] + 0.06), (0.03, ramp_len, 0.12), iron_mat, rot=(ramp_pitch, 0.0, 0.0))
+    # Iron cross-bars bridging top of conveyor trough
+    for bi in range(4):
+        frac = -0.36 + bi * 0.24
+        by = ramp_center[1] + math.cos(ramp_pitch) * (frac * ramp_len)
+        bz = ramp_center[2] - math.sin(ramp_pitch) * (frac * ramp_len) + 0.18
+        add_box(f"RampBridge_{bi}", (0.0, by, bz), (1.06, 0.08, 0.08), iron_mat, rot=(ramp_pitch, 0.0, 0.0))
+
+    # 6. Island-side Output Chute + Dynamic Sand Pile
+    add_box("OutputChuteBed", (0.0, -1.32, 0.92), (0.64, 0.98, 0.08), timber_mat, rot=(-0.22, 0.0, 0.0), bevel=0.01)
+    for sx in (-1, 1):
+        add_box(f"OutputChuteRail_{sx}", (sx * 0.34, -1.32, 1.00), (0.08, 0.98, 0.18), plank_mat, rot=(-0.22, 0.0, 0.0), bevel=0.01)
+    chute_mouth = bpy.data.objects.new("SandChuteMouth", None)
+    chute_mouth.location = (0.0, -1.78, 0.84)
+    bpy.context.scene.collection.objects.link(chute_mouth)
+    parent_to(chute_mouth, root)
+
+    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.78, radius2=0.14, depth=0.62, location=(0.0, -2.02, 0.06))
     pile = bpy.context.active_object
     pile.name = "SandHeap"
-    assign_material(pile, sand_pile_mat)
+    assign_material(pile, sand_mat)
     set_flat_shading(pile)
     parent_to(pile, root)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.14, depth=0.22, location=(0.0, -0.35, 1.60))
-    beacon = bpy.context.active_object
-    beacon.name = "CollectorBeacon"
-    assign_material(beacon, beacon_mat)
-    set_flat_shading(beacon)
-    parent_to(beacon, root)
+    # 7. Moving Mechanical Parts: Underwater Scoop Wheel, Toothed Cogwheels, & Conveyor Cleats
+    scoop_center = (0.0, 2.52, -0.18)
+    scoop_parts = []
+    sc_hub = add_cyl("ScoopHub", scoop_center, 0.32, 0.92, iron_mat, verts=10, rot=(0.0, math.pi / 2, 0.0))
+    scoop_parts.append(sc_hub)
+    for sx in (-1, 1):
+        end_ring = add_cyl(f"ScoopRing_{sx}", (sx * 0.44, scoop_center[1], scoop_center[2]), 0.48, 0.08, iron_mat, verts=10, rot=(0.0, math.pi / 2, 0.0))
+        scoop_parts.append(end_ring)
+    for p_i in range(6):
+        pa = (2.0 * math.pi * p_i) / 6.0
+        py = scoop_center[1] + math.cos(pa) * 0.42
+        pz = scoop_center[2] + math.sin(pa) * 0.42
+        paddle = _add_box_part(
+            f"ScoopPaddle_{p_i}",
+            (0.0, py, pz),
+            (0.86, 0.24, 0.14),
+            plank_mat,
+            rot=(-pa, 0.0, 0.0),
+            bevel=0.01,
+        )
+        lip = _add_box_part(
+            f"ScoopLip_{p_i}",
+            (0.0, scoop_center[1] + math.cos(pa) * 0.50, scoop_center[2] + math.sin(pa) * 0.50),
+            (0.88, 0.08, 0.05),
+            iron_mat,
+            rot=(-pa, 0.0, 0.0),
+        )
+        parent_to(paddle, root)
+        parent_to(lip, root)
+        scoop_parts.extend([paddle, lip])
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in scoop_parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = sc_hub
+    bpy.ops.object.join()
+    sc_hub.name = "CollectorDrum"
+    set_flat_shading(sc_hub)
+    bpy.context.scene.cursor.location = scoop_center
+    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+
+    main_gear = build_cogwheel("DriveGearMain", (0.72, 0.12, 1.24), 0.52, 0.12, teeth=12, spokes=6)
+    upper_gear = build_cogwheel("DriveGearUpper", (-0.64, 0.34, 1.78), 0.26, 0.10, teeth=8, spokes=4)
+    chute_gear = build_cogwheel("DriveGearChute", (0.46, -1.04, 1.06), 0.24, 0.09, teeth=8, spokes=4)
+
+    # Conveyor slats carrying sand mounds up the trough (animated smoothly along ramp)
+    conveyor_carrier = bpy.data.objects.new("ConveyorCarrier", None)
+    conveyor_carrier.location = ramp_center
+    conveyor_carrier.rotation_euler = (ramp_pitch, 0.0, 0.0)
+    bpy.context.scene.collection.objects.link(conveyor_carrier)
+    parent_to(conveyor_carrier, root)
+    slats = []
+    for s_i in range(6):
+        local_y = -0.96 + s_i * 0.38
+        wy = ramp_center[1] + math.cos(ramp_pitch) * local_y
+        wz = ramp_center[2] - math.sin(ramp_pitch) * local_y + 0.08
+        slat = _add_box_part(f"ConveyorSlat_{s_i}", (0.0, wy, wz), (0.86, 0.07, 0.10), timber_mat, rot=(ramp_pitch, 0.0, 0.0))
+        sand_chunk = _add_box_part(
+            f"ConveyorSand_{s_i}",
+            (0.0, wy + math.cos(ramp_pitch) * 0.08, wz - math.sin(ramp_pitch) * 0.08 + 0.03),
+            (0.62, 0.20, 0.10),
+            sand_mat,
+            rot=(ramp_pitch, 0.0, 0.0),
+            bevel=0.02,
+        )
+        parent_to(slat, root)
+        parent_to(sand_chunk, root)
+        slats.extend([slat, sand_chunk])
+
+    # 8. Armature + NLA Clips ("Idle" & "Operate") for real Blender GLB animations
+    arm_data = bpy.data.armatures.new("CollectorArmature")
+    arm = bpy.data.objects.new("CollectorRig", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    parent_to(arm, root)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    bone_specs = [
+        ("ScoopWheel", scoop_center, (scoop_center[0] + 0.4, scoop_center[1], scoop_center[2])),
+        ("GearMain", (0.72, 0.12, 1.24), (1.12, 0.12, 1.24)),
+        ("GearUpper", (-0.64, 0.34, 1.78), (-0.24, 0.34, 1.78)),
+        ("GearChute", (0.46, -1.04, 1.06), (0.86, -1.04, 1.06)),
+        ("ConveyorBelt", ramp_center, (ramp_center[0], ramp_center[1] - math.cos(ramp_pitch) * 0.4, ramp_center[2] + math.sin(ramp_pitch) * 0.4)),
+        ("LanternHang", (-0.48, -1.42, 1.98), (-0.48, -1.42, 1.62)),
+    ]
+    for b_name, head, tail in bone_specs:
+        eb = arm_data.edit_bones.new(b_name)
+        eb.head = head
+        eb.tail = tail
+        eb.use_deform = False
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    _attach_to_bone(sc_hub, arm, "ScoopWheel")
+    _attach_to_bone(main_gear, arm, "GearMain")
+    _attach_to_bone(upper_gear, arm, "GearUpper")
+    _attach_to_bone(chute_gear, arm, "GearChute")
+    for sl in slats:
+        _attach_to_bone(sl, arm, "ConveyorBelt")
+    for lp in (lantern_chain, lantern_cap, lantern_lamp):
+        _attach_to_bone(lp, arm, "LanternHang")
+
+    arm.animation_data_create()
+    _author_action(arm, "Idle", [
+        (1, {"LanternHang": {"rot": (0.0, 0.0, -0.04)}}),
+        (30, {"LanternHang": {"rot": (0.0, 0.0, 0.04)}}),
+        (60, {"LanternHang": {"rot": (0.0, 0.0, -0.04)}}),
+    ])
+
+    q = math.pi * 0.5
+    _author_action(arm, "Operate", [
+        (1, {
+            "ScoopWheel": {"rot": (0.0, 0.0, 0.0)},
+            "GearMain": {"rot": (0.0, 0.0, 0.0)},
+            "GearUpper": {"rot": (0.0, 0.0, 0.0)},
+            "GearChute": {"rot": (0.0, 0.0, 0.0)},
+            "ConveyorBelt": {"loc": (0.0, 0.0, 0.0)},
+            "LanternHang": {"rot": (0.0, 0.0, -0.07)},
+        }),
+        (16, {
+            "ScoopWheel": {"rot": (0.0, q, 0.0)},
+            "GearMain": {"rot": (0.0, -q, 0.0)},
+            "GearUpper": {"rot": (0.0, -q * 1.5, 0.0)},
+            "GearChute": {"rot": (0.0, q * 1.5, 0.0)},
+            "ConveyorBelt": {"loc": (0.0, 0.18, 0.0)},
+            "LanternHang": {"rot": (0.0, 0.0, 0.07)},
+        }),
+        (31, {
+            "ScoopWheel": {"rot": (0.0, q * 2.0, 0.0)},
+            "GearMain": {"rot": (0.0, -q * 2.0, 0.0)},
+            "GearUpper": {"rot": (0.0, -q * 3.0, 0.0)},
+            "GearChute": {"rot": (0.0, q * 3.0, 0.0)},
+            "ConveyorBelt": {"loc": (0.0, 0.0, 0.0)},
+            "LanternHang": {"rot": (0.0, 0.0, -0.07)},
+        }),
+        (46, {
+            "ScoopWheel": {"rot": (0.0, q * 3.0, 0.0)},
+            "GearMain": {"rot": (0.0, -q * 3.0, 0.0)},
+            "GearUpper": {"rot": (0.0, -q * 4.5, 0.0)},
+            "GearChute": {"rot": (0.0, q * 4.5, 0.0)},
+            "ConveyorBelt": {"loc": (0.0, 0.18, 0.0)},
+            "LanternHang": {"rot": (0.0, 0.0, 0.07)},
+        }),
+        (61, {
+            "ScoopWheel": {"rot": (0.0, q * 4.0, 0.0)},
+            "GearMain": {"rot": (0.0, -q * 4.0, 0.0)},
+            "GearUpper": {"rot": (0.0, -q * 6.0, 0.0)},
+            "GearChute": {"rot": (0.0, q * 6.0, 0.0)},
+            "ConveyorBelt": {"loc": (0.0, 0.0, 0.0)},
+            "LanternHang": {"rot": (0.0, 0.0, -0.07)},
+        }),
+    ])
 
     export_asset("sand_collector")
 
@@ -2821,6 +4202,168 @@ def build_tractor_trailer():
         parent_to(w, root)
 
     export_asset("tractor_trailer")
+
+
+def build_tractor_trailer_medium():
+    """Detailed low-poly Heavy Tandem Grain Wagon preserving TrailerCropHeap & TrailerWheel_*."""
+    clear_scene()
+    root = create_collection_root("TrailerMediumRoot")
+
+    frame_iron = make_material("TrailerMedIron", srgb_color(0.16, 0.18, 0.22), roughness=0.50, metallic=0.70)
+    bed_red = make_material("TrailerMedRed", srgb_color(0.72, 0.16, 0.14), roughness=0.44)
+    wood_mat = make_material("TrailerMedWood", srgb_color(0.58, 0.38, 0.18), roughness=0.78)
+    steel_mat = make_material("TrailerMedSteel", srgb_color(0.68, 0.72, 0.78), roughness=0.30, metallic=0.82)
+    amber_mat = make_material("TrailerMedReflector", srgb_color(0.95, 0.65, 0.14), roughness=0.30)
+    wheat_mat = make_material("TrailerMedWheat", srgb_color(0.95, 0.78, 0.18), roughness=0.70)
+    wheel_mat = make_material("TrailerMedTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+    rim_mat = make_material("TrailerMedRim", srgb_color(0.84, 0.68, 0.22), roughness=0.34, metallic=0.68)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.36, 0.42), (0.14, 0.74, 0.10), frame_iron, bevel=0.01)
+    add_box("TrailerChassis", (0.0, -1.32, 0.36), (1.32, 1.84, 0.12), frame_iron, bevel=0.015)
+    add_box("TippingRam", (0.0, -0.78, 0.50), (0.10, 0.10, 0.36), steel_mat, rot=(0.35, 0.0, 0.0))
+    add_box("TrailerAxleF", (0.0, -1.04, 0.26), (1.48, 0.10, 0.10), frame_iron)
+    add_box("TrailerAxleR", (0.0, -1.62, 0.26), (1.48, 0.10, 0.10), frame_iron)
+    add_box("TrailerFloor", (0.0, -1.32, 0.45), (1.26, 1.78, 0.07), wood_mat)
+
+    for side in (-1, 1):
+        add_box(f"TrailerWall_{side}", (side * 0.61, -1.32, 0.78), (0.07, 1.78, 0.60), bed_red, bevel=0.01)
+        add_box(f"TrailerTopRail_{side}", (side * 0.61, -1.32, 1.10), (0.09, 1.80, 0.07), wood_mat, bevel=0.01)
+        for sy in (-0.54, -0.98, -1.42, -1.86):
+            add_box(f"StakePocket_{side}_{sy:.2f}", (side * 0.65, sy, 0.78), (0.05, 0.07, 0.62), frame_iron)
+    add_box("TrailerFrontWall", (0.0, -0.46, 0.78), (1.28, 0.07, 0.60), bed_red, bevel=0.01)
+    add_box("TrailerBackWall", (0.0, -2.18, 0.76), (1.28, 0.07, 0.56), wood_mat, bevel=0.01)
+    add_box("RearChuteLip", (0.0, -2.25, 0.48), (1.16, 0.12, 0.06), steel_mat, rot=(0.25, 0.0, 0.0))
+
+    # Front inspection ladder
+    add_box("LadderRailL", (-0.18, -0.40, 0.80), (0.04, 0.04, 0.62), steel_mat)
+    add_box("LadderRailR", (0.18, -0.40, 0.80), (0.04, 0.04, 0.62), steel_mat)
+    for rz in (0.60, 0.78, 0.96):
+        add_box(f"LadderRung_{rz:.2f}", (0.0, -0.40, rz), (0.36, 0.03, 0.03), steel_mat)
+
+    # Rear hazard reflectors
+    for rx in (-0.48, 0.48):
+        add_box(f"Reflector_{rx:.2f}", (rx, -2.23, 0.56), (0.12, 0.04, 0.08), amber_mat)
+
+    # Large mounded golden wheat heap (exact name TrailerCropHeap)
+    heap = _build_loft_part(
+        "TrailerCropHeap",
+        [
+            (0.49, 0.0, -1.32, 0.56, 0.80, 12, 1.0),
+            (0.84, 0.0, -1.32, 0.50, 0.70, 12, 1.0),
+            (1.12, 0.0, -1.32, 0.28, 0.40, 12, 1.0),
+        ],
+        wheat_mat,
+    )
+    parent_to(heap, root)
+
+    for axle_idx, (prefix, ay) in enumerate((("TrailerWheel", -1.04), ("TrailerWheel2", -1.62))):
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=14, radius=0.26, depth=0.18, location=(side * 0.78, ay, 0.26), rotation=(0.0, math.pi / 2, 0.0)
+            )
+            w = bpy.context.active_object
+            w.name = f"{prefix}_{side}"
+            assign_material(w, wheel_mat)
+            set_flat_shading(w)
+            parent_to(w, root)
+
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=10, radius=0.145, depth=0.195, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+            )
+            hub = bpy.context.active_object
+            hub.name = f"{prefix}Hub_{side}"
+            assign_material(hub, rim_mat)
+            set_flat_shading(hub)
+            parent_to(hub, w)
+
+    export_asset("tractor_trailer_medium")
+
+
+def build_tractor_trailer_high():
+    """Detailed low-poly Titan Tri-Axle Mega Grain Hopper preserving TrailerCropHeap & TrailerWheel_*."""
+    clear_scene()
+    root = create_collection_root("TrailerHighRoot")
+
+    frame_iron = make_material("TrailerHighIron", srgb_color(0.14, 0.16, 0.20), roughness=0.48, metallic=0.74)
+    bed_crimson = make_material("TrailerHighCrimson", srgb_color(0.68, 0.14, 0.14), roughness=0.40, metallic=0.18)
+    gold_trim = make_material("TrailerHighGold", srgb_color(0.88, 0.66, 0.18), roughness=0.32, metallic=0.65)
+    steel_mat = make_material("TrailerHighSteel", srgb_color(0.76, 0.80, 0.86), roughness=0.26, metallic=0.86)
+    amber_mat = make_material("TrailerHighBeacon", srgb_color(0.98, 0.64, 0.12), roughness=0.24, emission=srgb_color(0.85, 0.48, 0.06), emission_strength=0.4)
+    wheat_mat = make_material("TrailerHighWheat", srgb_color(0.96, 0.80, 0.18), roughness=0.68)
+    wheel_mat = make_material("TrailerHighTire", srgb_color(0.08, 0.08, 0.10), roughness=0.90)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("HitchTongue", (0.0, -0.38, 0.42), (0.16, 0.78, 0.11), frame_iron, bevel=0.01)
+    add_box("TrailerChassis", (0.0, -1.56, 0.36), (1.46, 2.34, 0.13), frame_iron, bevel=0.015)
+    for rx in (-0.24, 0.24):
+        add_box(f"TippingRam_{rx:.2f}", (rx, -0.84, 0.54), (0.09, 0.09, 0.44), steel_mat, rot=(0.32, 0.0, 0.0))
+    for ay in (-1.02, -1.56, -2.10):
+        add_box(f"TrailerAxle_{ay:.2f}", (0.0, ay, 0.27), (1.62, 0.10, 0.10), frame_iron)
+    add_box("TrailerFloor", (0.0, -1.56, 0.46), (1.40, 2.28, 0.07), steel_mat)
+
+    for side in (-1, 1):
+        add_box(f"TrailerWall_{side}", (side * 0.68, -1.56, 0.88), (0.08, 2.28, 0.78), bed_crimson, bevel=0.012)
+        add_box(f"TrailerTopRail_{side}", (side * 0.68, -1.56, 1.30), (0.10, 2.30, 0.07), gold_trim, bevel=0.01)
+        for sy in (-0.54, -1.04, -1.56, -2.08, -2.58):
+            add_box(f"StakePocket_{side}_{sy:.2f}", (side * 0.72, sy, 0.88), (0.05, 0.07, 0.80), frame_iron)
+    add_box("TrailerFrontWall", (0.0, -0.45, 0.88), (1.42, 0.08, 0.78), bed_crimson, bevel=0.012)
+    add_box("TrailerBackWall", (0.0, -2.67, 0.85), (1.42, 0.08, 0.72), bed_crimson, bevel=0.012)
+    add_box("RearAugerChute", (0.0, -2.76, 0.50), (1.24, 0.16, 0.07), steel_mat, rot=(0.24, 0.0, 0.0))
+
+    # Overhead tarp support ribs
+    for ry in (-0.84, -1.56, -2.28):
+        add_box(f"TarpBow_{ry:.2f}", (0.0, ry, 1.34), (1.36, 0.05, 0.05), steel_mat)
+
+    # Front inspection ladder + rear hazard beacons
+    add_box("LadderRailL", (-0.20, -0.39, 0.90), (0.04, 0.04, 0.78), steel_mat)
+    add_box("LadderRailR", (0.20, -0.39, 0.90), (0.04, 0.04, 0.78), steel_mat)
+    for rz in (0.62, 0.84, 1.06, 1.24):
+        add_box(f"LadderRung_{rz:.2f}", (0.0, -0.39, rz), (0.40, 0.03, 0.03), steel_mat)
+    for rx in (-0.54, 0.54):
+        add_box(f"RearBeacon_{rx:.2f}", (rx, -2.72, 0.62), (0.12, 0.05, 0.09), amber_mat)
+
+    # Huge mounded golden wheat heap (exact name TrailerCropHeap)
+    heap = _build_loft_part(
+        "TrailerCropHeap",
+        [
+            (0.50, 0.0, -1.56, 0.64, 1.04, 12, 1.0),
+            (0.94, 0.0, -1.56, 0.58, 0.94, 12, 1.0),
+            (1.32, 0.0, -1.56, 0.34, 0.56, 12, 1.0),
+        ],
+        wheat_mat,
+    )
+    parent_to(heap, root)
+
+    for prefix, ay in (("TrailerWheel", -1.02), ("TrailerWheel2", -1.56), ("TrailerWheel3", -2.10)):
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=14, radius=0.27, depth=0.18, location=(side * 0.86, ay, 0.27), rotation=(0.0, math.pi / 2, 0.0)
+            )
+            w = bpy.context.active_object
+            w.name = f"{prefix}_{side}"
+            assign_material(w, wheel_mat)
+            set_flat_shading(w)
+            parent_to(w, root)
+
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=10, radius=0.15, depth=0.195, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)
+            )
+            hub = bpy.context.active_object
+            hub.name = f"{prefix}Hub_{side}"
+            assign_material(hub, gold_trim)
+            set_flat_shading(hub)
+            parent_to(hub, w)
+
+    export_asset("tractor_trailer_high")
 
 
 def build_storage_silo():
@@ -3919,6 +5462,74 @@ def build_pirate():
         (20, {"Pelvis": {"loc": (0.0, -0.58, -0.45), "rot": (1.52, 0.0, 0.14)}, "Arm_L": {"rot": (-0.2, 0.0, 0.65)}, "Arm_R": {"rot": (-0.2, 0.0, -0.65)}}),
     ])
 
+    _author_action(arm, "Swim", [
+        (1, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
+        }),
+        (7, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.42, 0.0, 0.55)},
+            "Forearm_L": {"rot": (0.85, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.65, 0.0, -0.45)},
+            "Forearm_R": {"rot": (0.65, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.28, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.38, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.16, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.22, 0.0, 0.0)},
+        }),
+        (13, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, -0.12, 0.0)},
+            "Torso": {"rot": (-0.16, 0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (-0.75, 0.0, 0.35)},
+            "Forearm_L": {"rot": (0.55, 0.0, 0.0)},
+            "Arm_R": {"rot": (1.85, 0.0, -0.24)},
+            "Forearm_R": {"rot": (0.28, 0.0, 0.0)},
+            "Leg_L": {"rot": (-0.34, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.42, 0.0, 0.0)},
+            "Leg_R": {"rot": (0.18, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.28, 0.0, 0.0)},
+        }),
+        (19, {
+            "Pelvis": {"loc": (0.0, -0.04, 0.0), "rot": (-1.16, 0.0, 0.0)},
+            "Torso": {"rot": (-0.18, 0.0, 0.0)},
+            "Head": {"rot": (0.90, 0.0, 0.0)},
+            "Arm_L": {"rot": (0.65, 0.0, 0.45)},
+            "Forearm_L": {"rot": (0.65, 0.0, 0.0)},
+            "Arm_R": {"rot": (0.42, 0.0, -0.55)},
+            "Forearm_R": {"rot": (0.85, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.16, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.22, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.28, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.38, 0.0, 0.0)},
+        }),
+        (25, {
+            "Pelvis": {"loc": (0.0, -0.06, 0.0), "rot": (-1.12, 0.12, 0.0)},
+            "Torso": {"rot": (-0.16, -0.18, 0.0)},
+            "Head": {"rot": (0.88, 0.0, 0.0)},
+            "Arm_L": {"rot": (1.85, 0.0, 0.24)},
+            "Forearm_L": {"rot": (0.28, 0.0, 0.0)},
+            "Arm_R": {"rot": (-0.75, 0.0, -0.35)},
+            "Forearm_R": {"rot": (0.55, 0.0, 0.0)},
+            "Leg_L": {"rot": (0.18, 0.0, 0.04)},
+            "Shin_L": {"rot": (-0.28, 0.0, 0.0)},
+            "Leg_R": {"rot": (-0.34, 0.0, -0.04)},
+            "Shin_R": {"rot": (-0.42, 0.0, 0.0)},
+        }),
+    ])
+
     _reset_pose(arm)
     bpy.ops.object.mode_set(mode="OBJECT")
     export_asset("pirate")
@@ -4200,14 +5811,30 @@ def main():
         "zombie": build_zombie,
         "axe": build_axe,
         "pickaxe": build_pickaxe,
+        "hoe": build_hoe,
+        "watering_can": build_watering_can,
+        "sickle": build_sickle,
+        "hammer": build_hammer,
         "gold_rock": build_gold_rock,
         "tractor": build_tractor,
+        "tractor_pro": build_tractor_pro,
+        "tractor_turbo": build_tractor_turbo,
+        "harvester_compact": build_harvester_compact,
+        "harvester_mega": build_harvester_mega,
         "tractor_plow": build_tractor_plow,
         "tractor_seeder": build_tractor_seeder,
         "tractor_pump": build_tractor_pump,
         "sand_collector": build_sand_collector,
         "wooden_fence": build_wooden_fence,
         "tractor_trailer": build_tractor_trailer,
+        "tractor_plow_medium": build_tractor_plow_medium,
+        "tractor_seeder_medium": build_tractor_seeder_medium,
+        "tractor_pump_medium": build_tractor_pump_medium,
+        "tractor_trailer_medium": build_tractor_trailer_medium,
+        "tractor_plow_high": build_tractor_plow_high,
+        "tractor_seeder_high": build_tractor_seeder_high,
+        "tractor_pump_high": build_tractor_pump_high,
+        "tractor_trailer_high": build_tractor_trailer_high,
         "storage_silo": build_storage_silo,
         "volcano_island": build_volcano_island,
         "pirate_boat_small": build_pirate_boat_small,

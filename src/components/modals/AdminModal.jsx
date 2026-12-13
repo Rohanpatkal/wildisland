@@ -26,7 +26,8 @@ export function AdminModal() {
         <div>
           <h2 id="admin-title">⚙️ Game Tuning &amp; Admin Panel</h2>
           <p className="inventory-hint">
-            Adjust crop growth speed, vehicle speeds, and zombie wave intervals live.
+            Adjust crop growth speed, vehicle speeds, and zombie wave intervals live. For all 20 JSON configs, run{' '}
+            <code>npm run admin</code>.
           </p>
         </div>
         <button id="admin-close" className="hud-button" type="button" onClick={() => actions.onToggleAdmin?.()}>

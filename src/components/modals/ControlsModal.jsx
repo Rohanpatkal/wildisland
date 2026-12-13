@@ -10,7 +10,7 @@ const CONTROL_SECTIONS = [
       ['Move / Run', 'W A S D / Arrows'],
       ['Sprint / Creep Gear', 'Shift'],
       ['Jump / Handbrake', 'Space'],
-      ['Orbit Camera', 'Mouse / E'],
+      ['Orbit Camera', 'Mouse'],
       ['360° Free Look', 'Hold Alt'],
       ['Zoom / Emote Cheer', 'Scroll / C'],
     ],
@@ -47,7 +47,7 @@ const CONTROL_SECTIONS = [
     items: [
       ['Store / Silo / Sand Pump', 'G'],
       ['Farming Hub Manager', 'O'],
-      ['Inventory Backpack', 'I / Tab'],
+      ['Inventory Backpack', 'E / Tab'],
       ['Toggle Resources Drawer', 'U'],
       ['Admin Tuning Panel', 'F9 / `'],
       ['Quick Save / Pause', 'F5 / Esc'],

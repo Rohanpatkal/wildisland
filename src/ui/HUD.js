@@ -1,6 +1,6 @@
 import { ITEMS } from '../entities/Inventory.js';
 import { SHOP_CATALOG } from '../entities/ShopCatalog.js';
-import { evaluatePurchaseAction } from './panels/StoreAndFarmingUI.js';
+import { evaluatePurchaseAction, isCatalogItemOwned } from './panels/StoreAndFarmingUI.js';
 import { renderPirateRadar, renderVehicleMinimap } from './RadarRenderer.js';
 import { StorePreview } from './StorePreview.js';
 import { defaultUIStore } from './UIStore.js';
@@ -20,7 +20,7 @@ export class HUD {
 
     this.bannerTimer = null;
     this.hitMarkerTimer = null;
-    this.lastShopState = { coins: 150, ownership: {}, inventory: null };
+    this.lastShopState = { coins: 100, ownership: {}, inventory: null };
     this.lastInventory = null;
     this._lastRadarAt = 0;
     this._lastVehHudAt = 0;
@@ -54,13 +54,19 @@ export class HUD {
       onSetTouchEnabled: (enabled) => this.setTouchEnabled(enabled),
       onSelectHotbarSlot: (slot) => callbacks.onSelectHotbarSlot?.(slot),
       onModalSlotClick: (slotIndex) => this._handleModalSlotClick(slotIndex),
+      onMoveInventorySlot: (fromIndex, toIndex) => this._handleMoveInventorySlot(fromIndex, toIndex),
       onSelectShopTopTab: (tab) => {
-        this.store.updateSlice('shop', { activeTopTab: tab, pendingConfirmItemId: null });
+        this.store.updateSlice('shop', {
+          activeTopTab: tab,
+          selectedItemId: null,
+          pendingConfirmItemId: null,
+        });
       },
       onSelectShopCategory: (categoryId) => {
         this.store.updateSlice('shop', {
           activeTopTab: 'store',
           activeCategory: categoryId,
+          selectedItemId: null,
           pendingConfirmItemId: null,
         });
       },
@@ -68,6 +74,7 @@ export class HUD {
         this.store.updateSlice('shop', {
           activeTopTab: 'farming',
           activeFarmSubTab: subTab,
+          selectedItemId: null,
           pendingConfirmItemId: null,
         });
       },
@@ -75,7 +82,10 @@ export class HUD {
         this.store.updateSlice('shop', { searchQuery: query, pendingConfirmItemId: null });
       },
       onSelectShopItem: (itemId) => {
-        this.store.updateSlice('shop', { selectedItemId: itemId, pendingConfirmItemId: null });
+        this.store.updateSlice('shop', {
+          selectedItemId: itemId,
+          pendingConfirmItemId: null,
+        });
       },
       onRequestShopBuy: (item) => {
         if (!item) return;
@@ -83,13 +93,18 @@ export class HUD {
         const ownership = shop.ownership || {};
         const ownedUnique = this._isItemOwnedUnique(item, ownership);
         const canBuyHere = ownership.canBuyHere !== false;
+        const storeLevel = ownership.storeLevel ?? 1;
+        const parkingFull = Boolean(ownership.parkingStatus?.isFull);
         const confirmMin = this.store.getSlice('uiConfig')?.store?.confirmPurchaseMinCoins ?? 200;
         const evalRes = evaluatePurchaseAction({
           item,
           coins: shop.coins,
           ownedUnique,
           canBuyHere,
+          storeLevel,
+          parkingFull,
           confirmMinCoins: confirmMin,
+          difficulty: ownership.difficulty || 'normal',
         });
         if (!evalRes.allowed) return;
         if (evalRes.needsConfirm && shop.pendingConfirmItemId !== item.id) {
@@ -106,6 +121,11 @@ export class HUD {
       onCancelShopBuy: () => {
         this.store.updateSlice('shop', { pendingConfirmItemId: null });
       },
+      onSellOwnedItem: (item) => {
+        this.store.updateSlice('shop', { pendingConfirmItemId: null });
+        if (item) callbacks.onSellOwnedItem?.(item);
+      },
+      onUpgradeStore: () => callbacks.onUpgradeStore?.(),
       onSelectWorld: (id, name) => {
         this.store.updateSlice('save', (prev) => ({
           ...prev,
@@ -115,6 +135,9 @@ export class HUD {
       },
       onSetWorldNameInput: (val) => {
         this.store.updateSlice('save', { worldNameInput: val });
+      },
+      onSetWorldDifficulty: (level) => {
+        this.store.updateSlice('save', { worldDifficulty: level });
       },
       onSetJoinCode: (val) => {
         this.store.updateSlice('mp', { joinCode: String(val || '').toUpperCase() });
@@ -361,6 +384,10 @@ export class HUD {
     this.market = market;
   }
 
+  setMarketPrices(market) {
+    this.setMarket(market);
+  }
+
   _getSellPrice(id) {
     return this.market ? this.market.getPrice(id) : 0;
   }
@@ -372,18 +399,7 @@ export class HUD {
   }
 
   _isItemOwnedUnique(item, ownership = {}) {
-    const {
-      tractorOwned = false,
-      vehicleOwned = false,
-      tankOwned = false,
-      equipmentsOwned = {},
-    } = ownership;
-    return (
-      (item.type === 'tractor' && tractorOwned) ||
-      (item.type === 'vehicle' && vehicleOwned) ||
-      (item.type === 'tank' && tankOwned) ||
-      (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
-    );
+    return isCatalogItemOwned(item, ownership);
   }
 
   setStorageOpen(open, storage = null, inventory = null) {
@@ -755,14 +771,26 @@ export class HUD {
     this.lastInventory = inventory;
     const selected = inventory.getSelectedItem();
     const selectedMeta = selected?.meta || (selected?.id ? ITEMS[selected.id] : null);
+    const selectedLabel = selectedMeta
+      ? selectedMeta.maxWater > 0
+        ? `${selectedMeta.icon} ${selectedMeta.name} (${selected.water ?? selectedMeta.maxWater}/${selectedMeta.maxWater})`
+        : `${selectedMeta.icon} ${selectedMeta.name}`
+      : '';
     this.store.updateSlice('inventory', (prev) => ({
       ...prev,
       hotbarSize: inventory.hotbarSize,
       totalSize: inventory.totalSize,
       selectedSlot: inventory.selectedSlot,
-      selectedLabel: selectedMeta ? `${selectedMeta.icon} ${selectedMeta.name}` : '',
+      selectedLabel,
       slots: inventory.slots.map((entry) =>
-        entry ? { id: entry.id, count: entry.count, meta: entry.meta || ITEMS[entry.id] || null } : null
+        entry
+          ? {
+              id: entry.id,
+              count: entry.count,
+              water: entry.water,
+              meta: entry.meta || ITEMS[entry.id] || null,
+            }
+          : null
       ),
     }));
   }
@@ -770,6 +798,7 @@ export class HUD {
   _handleModalSlotClick(slotIndex) {
     const invState = this.store.getSlice('inventory');
     if (invState.pickedSlotIndex === null) {
+      if (!invState.slots?.[slotIndex]) return;
       this.store.updateSlice('inventory', { pickedSlotIndex: slotIndex });
       return;
     }
@@ -777,6 +806,19 @@ export class HUD {
     this.store.updateSlice('inventory', { pickedSlotIndex: null });
     if (from !== slotIndex) {
       this.callbacks.onSwapInventorySlots?.(from, slotIndex);
+    }
+  }
+
+  _handleMoveInventorySlot(fromIndex, toIndex) {
+    this.store.updateSlice('inventory', { pickedSlotIndex: null });
+    if (
+      Number.isInteger(fromIndex) &&
+      Number.isInteger(toIndex) &&
+      fromIndex >= 0 &&
+      toIndex >= 0 &&
+      fromIndex !== toIndex
+    ) {
+      this.callbacks.onSwapInventorySlots?.(fromIndex, toIndex);
     }
   }
 

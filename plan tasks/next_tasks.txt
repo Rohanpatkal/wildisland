@@ -107,32 +107,36 @@ game overall isues 0.2.1 -- done
     11) if player wants to drive wheecle so he need to press f not v 
 
 
-game features or adjestments fix store ui
+game features or adjestments fix store ui --done
     1) store - player can sell item's from garage if he want's but selling price is 20 percent low of buying price
     2) store - remove sell ui from store he only sell from  sell market all and own items he can sell from garage
     3) store - fix right side details component has some issues 3d rotating itme is show half only and 
     extra details like "🔗 Supports Plow, Seed Drill, Water Sprayer & Crop Trolley"
      of item show only when user click on i icon other wise less text only show hp speed fuel storage price like details working and use of item must show only user click on i icon
     4) and store has only master menu's like farming , defence, tools, health and building like that and user click farming then move to farming store area where only farming sell
-    5) game quite and save option shuld be outside in menu
 
 
 
+1. farm --done
+    1) not look like farm just looks tiles fix this 
+    4)if player want's to cut crops he need to buy one 
+    user can use this crop cutter by hand he cutt crops and collect in inventory 
+    5) making mony is more eays and user progress is very fast make it little slow 
+    reduce cell price of items like wood and manage game economy like this
 
 
-1. farm
-    1) not look like farm just looks tiles
+future farm --done
     2) add second tracotr with advance improve and third tractor for more advance speed and hp
     3) add 2 harwesters
 
+2. store --done
+    2) buying tools and wheecle if they are farm they spone in parking if parking full when 2 item's in there user get message remove from parking if you want buy more
 
+3. enemy (zombis / pirates) --done
+    1) player can kill zombies by hand 
+    2) pirats must attack on zombis and pirates are little more powerfull then zombies
+    
 
-
-2. store
-    1) improve overall ui remove unessesory things and leveles of storage
-
-
-3. enemy (zombis / pirates)
 
 4. economy and servival
 
@@ -141,6 +145,34 @@ game features or adjestments fix store ui
     2)add building hammer so user can select item from hammer and upgrade wood walls to stone 
     3) using crafting table user can genarate stone walls 
 
-6. levels (pirates / zombi / player / mony)
+6. levels (pirates / zombi / player / mony) -- done
     1) starting must have only hand tools and level 1 store need to upgrade by mony to unlook
     2) 
+
+
+new tasks and bugs --
+   -- 1)  make wheet price then wheet seed bag's price then 3x 
+        for normal price then market can go up or down see and 
+        fix this types of economy bugs i want you to see full game
+        tools may more expensive and store upgrade also
+    -- 2) add high level tractor tools for 3 level shop 
+    -- 3) befor starting game user can select game level normal midium or high deside prices , enemy power's, like that
+    -- 4) player death player spon with half health
+    -- 5) player death by pirates player span with 10% less items he loose some of items or  by zombie  he loose 5 % of health
+    -- 6) player can hold only 5 items in one store like 5 wood 5 wheet like that so here harwesters can store more than player and improve importance of harwesters
+    -- 7) harwesters have its owen storage and whene harwesters near shop user can sell directly
+    -- 8) crop Trolley use for get items from harwesters to sell
+    -- 9) make saparate admin ui there run scrept is diffrent we cac managa all game config
+    -- 10) imporve building logic like minecraft or raft game take refernce
+    -- 11) imporve sand collector logics
+    -- 12) genarate new working sand collector model using blender with animations and replace with currunt sand collector make sand collector available in store level 1 but its more expensive
+            take ref from image of new sand collector model shulde low poly  
+            The machine uses:
+            - Wood fuel to power its furnace.
+            - A rotating underwater scoop to collect ocean sand.
+            - A conveyor belt to transport sand.
+            - An output chute to deposit sand onto the island.
+            For gameplay, we can animate the gears, scoop, conveyor, smoke, water splashes and falling sand particles--
+    
+    
+    13) sand collector's main work is to expand world size where we place collector not to get stones

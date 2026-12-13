@@ -6,7 +6,11 @@ import { SHOP_CATALOG, SHOP_CATEGORIES } from '../../src/entities/ShopCatalog.js
 import {
   buildFarmingSubcategories,
   evaluatePurchaseAction,
+  filterByMasterMenu,
   filterCatalogItems,
+  getOwnedSellValue,
+  splitInspectorStats,
+  STORE_MASTER_MENUS,
 } from '../../src/ui/panels/StoreAndFarmingUI.js';
 import { TouchControlsUI, mapTouchToGameAxes } from '../../src/ui/panels/TouchControlsUI.js';
 import { VehicleHUDUI } from '../../src/ui/panels/VehicleHUDUI.js';
@@ -60,6 +64,13 @@ assert.ok(uiCfg.touch.minTargetPx >= 44, 'Touch minTargetPx should be >= 44px');
 assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'seeds'), 'Store should expose Seeds & Saplings category');
 const filteredAll = filterCatalogItems(SHOP_CATALOG, 'all', '');
 assert.equal(filteredAll.length, SHOP_CATALOG.length);
+for (let i = 1; i < filteredAll.length; i += 1) {
+  assert.ok(
+    (filteredAll[i - 1].unlockLevel || 1) <= (filteredAll[i].unlockLevel || 1),
+    'Store catalog must sort Level 1 items first, then Level 2, then Level 3'
+  );
+}
+assert.equal(filteredAll[0].unlockLevel || 1, 1, 'Top item in Store must be Level 1');
 const filteredSeeds = filterCatalogItems(SHOP_CATALOG, 'seeds', 'wheat');
 assert.equal(filteredSeeds.length, 1);
 assert.equal(filteredSeeds[0].id, 'wheatseed');
@@ -67,14 +78,26 @@ assert.equal(filterCatalogItems(SHOP_CATALOG, 'farming_tools', 'nonexistent_xyz'
 
 // 3. Farming Management Subcategories (strictly existing items)
 const farmVehicles = buildFarmingSubcategories('farm_vehicles', SHOP_CATALOG);
-assert.deepEqual(farmVehicles.map((i) => i.id), ['tractor']);
+assert.deepEqual(farmVehicles.map((i) => i.id), ['tractor', 'tractor2', 'tractor3', 'harvester', 'harvester2']);
 const farmEquipment = buildFarmingSubcategories('farm_equipment', SHOP_CATALOG);
 assert.deepEqual(
   farmEquipment.map((i) => i.id),
-  ['plow', 'seeder', 'pump', 'trailer']
+  ['hoe', 'wateringcan', 'sickle', 'plow', 'seeder', 'pump', 'trailer', 'plow2', 'seeder2', 'pump2', 'trailer2', 'plow3', 'seeder3', 'pump3', 'trailer3']
 );
 const farmSeeds = buildFarmingSubcategories('farm_seeds', SHOP_CATALOG);
 assert.deepEqual(farmSeeds.map((i) => i.id), ['wheatseed', 'sapling']);
+
+// 3b. Store Master Menus, Garage 80% resell value & Inspector ⓘ stat splitting
+assert.deepEqual(
+  STORE_MASTER_MENUS.map((m) => m.id),
+  ['farming', 'defence', 'tools', 'health', 'building']
+);
+const farmingOnly = filterByMasterMenu(SHOP_CATALOG, 'farming');
+assert.ok(farmingOnly.length === 22 && farmingOnly.every((i) => ['farming_vehicles', 'farming_tools', 'seeds'].includes(i.category)));
+assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'tractor')), 304, 'Garage sell price must be 20% lower than 380');
+assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'axe')), 44, 'Garage sell price must be 20% lower than 55');
+const trStats = splitInspectorStats(SHOP_CATALOG.find((i) => i.id === 'tractor')?.stats || []);
+assert.ok(trStats.coreStats.length >= 1 && trStats.extraStats.some(([k]) => k === 'Controls'), 'Controls text must go under extraStats behind ⓘ');
 
 // 4. Store Purchase Eligibility & Confirmation Guards
 const tractorItem = SHOP_CATALOG.find((i) => i.id === 'tractor');
@@ -87,15 +110,44 @@ assert.equal(
   evaluatePurchaseAction({ item: tractorItem, coins: 500, ownedUnique: false, canBuyHere: false }).allowed,
   false
 );
-const poorEval = evaluatePurchaseAction({ item: tractorItem, coins: 100, ownedUnique: false, canBuyHere: true });
+const hoeItem = SHOP_CATALOG.find((i) => i.id === 'hoe');
+const tractorLockedEval = evaluatePurchaseAction({
+  item: tractorItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  storeLevel: 1,
+});
+assert.equal(tractorLockedEval.allowed, false);
+assert.ok(tractorLockedEval.buttonText.includes('Lv 2'), 'Tractor must be locked at Store Level 1');
+assert.equal(
+  evaluatePurchaseAction({
+    item: hoeItem,
+    coins: 500,
+    ownedUnique: false,
+    canBuyHere: true,
+    storeLevel: 1,
+  }).allowed,
+  true,
+  'Hand Farming Hoe must be purchasable at Store Level 1'
+);
+
+const poorEval = evaluatePurchaseAction({
+  item: tractorItem,
+  coins: 100,
+  ownedUnique: false,
+  canBuyHere: true,
+  storeLevel: 2,
+});
 assert.equal(poorEval.allowed, false);
-assert.ok(poorEval.hintText.includes('160'), 'Should state exact deficit coins in hint');
+assert.ok(poorEval.hintText.includes('280'), 'Should state exact deficit coins in hint');
 
 const highValueEval = evaluatePurchaseAction({
   item: tractorItem,
   coins: 500,
   ownedUnique: false,
   canBuyHere: true,
+  storeLevel: 2,
   confirmMinCoins: uiCfg.store.confirmPurchaseMinCoins,
 });
 assert.equal(highValueEval.allowed, true);
@@ -110,6 +162,40 @@ const cheapEval = evaluatePurchaseAction({
 });
 assert.equal(cheapEval.allowed, true);
 assert.equal(cheapEval.needsConfirm, false);
+
+const plowItem = SHOP_CATALOG.find((i) => i.id === 'plow');
+const parkingFullTractor = evaluatePurchaseAction({
+  item: tractorItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  storeLevel: 2,
+  parkingFull: true,
+});
+assert.equal(parkingFullTractor.allowed, false);
+assert.ok(parkingFullTractor.buttonText.includes('Parking Full'), 'Tractor purchase should report Parking Full when 2/2 occupied');
+assert.ok(parkingFullTractor.hintText.includes('Remove an item from Parking'), 'Hint should ask player to remove item from Parking');
+
+const parkingFullPlow = evaluatePurchaseAction({
+  item: plowItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  storeLevel: 2,
+  parkingFull: true,
+});
+assert.equal(parkingFullPlow.allowed, false);
+assert.ok(parkingFullPlow.buttonText.includes('Parking Full'), 'Farm equipment should report Parking Full when 2/2 occupied');
+
+const parkingFullBandage = evaluatePurchaseAction({
+  item: bandageItem,
+  coins: 500,
+  ownedUnique: false,
+  canBuyHere: true,
+  storeLevel: 2,
+  parkingFull: true,
+});
+assert.equal(parkingFullBandage.allowed, true, 'Regular supplies should remain purchasable even when Parking is full');
 
 // 5. VehicleHUDUI: default collapsed controls & safe toggle
 const vControlsCard = createFakeEl();
@@ -239,6 +325,12 @@ assert.equal(input.isUseItemPressed(), true, 'Tapping Use Consumable must pulse 
 
 input._onKeyDown({ code: 'KeyO', target: { tagName: 'CANVAS' } });
 assert.equal(input.isFarmHubPressed(), true, 'KeyO should open Farming Hub');
+
+input._onKeyDown({ code: 'KeyI', target: { tagName: 'CANVAS' } });
+assert.equal(input.isInventoryPressed(), false, 'KeyI must not open Inventory/Bag');
+input._onKeyDown({ code: 'KeyE', target: { tagName: 'CANVAS' } });
+assert.equal(input.isInventoryPressed(), true, 'KeyE must open Inventory/Bag');
+assert.equal(input.getCameraTurn(), 0, 'KeyE must not rotate camera when bound to Bag');
 
 // CSS portrait-to-landscape (+90deg) touch mapping check
 assert.deepEqual(mapTouchToGameAxes(12, -8, false), { dx: 12, dy: -8 });

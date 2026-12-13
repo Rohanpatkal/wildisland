@@ -40,6 +40,11 @@ export class PirateManager {
     this.raidsCleared = 0;
     this.pirateKills = 0;
     this._nextNetIdRef = { value: 1 };
+    this.difficultySpec = options.difficulty || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+    };
 
     this.activeFaction = null;
     this.ship = null;
@@ -142,6 +147,14 @@ export class PirateManager {
     this.cannonballs = [];
   }
 
+  setDifficulty(spec) {
+    this.difficultySpec = spec || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+    };
+  }
+
   _spawnLandingCrew(world) {
     spawnLandingCrew({
       scene: this.scene,
@@ -151,6 +164,7 @@ export class PirateManager {
       world,
       piratesOut: this.pirates,
       nextNetIdRef: this._nextNetIdRef,
+      difficulty: this.difficultySpec,
     });
   }
 
@@ -201,6 +215,7 @@ export class PirateManager {
     attackRangeOverride = 0,
     cameraPos = null,
     reducedMotion = false,
+    zombies = [],
   }) {
     const result = {
       banners: [],
@@ -209,6 +224,7 @@ export class PirateManager {
       fenceDestroyed: false,
       cannonExplosion: false,
       rewards: null,
+      killedZombies: [],
       stateChanged: false,
     };
 
@@ -299,10 +315,14 @@ export class PirateManager {
           attackRangeOverride,
           cameraPos,
           reducedMotion,
+          zombies,
         });
 
         if (pRes.playerDamage > 0) {
           result.playerDamage += pRes.playerDamage;
+        }
+        if (pRes.killedZombie) {
+          result.killedZombies.push(pRes.killedZombie);
         }
         if (p.fenceAttackEvent && world) {
           const fRes = world.damageFence(p.fenceAttackEvent.fenceId, p.fenceAttackEvent.damage);

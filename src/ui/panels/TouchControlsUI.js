@@ -429,7 +429,10 @@ export class TouchControlsUI {
         r.aimBtn.textContent = state.aimIcon || '🎯';
         r.aimBtn.classList.toggle('is-active', Boolean(state.aimActive));
       }
-      if (r.reloadBtn) r.reloadBtn.hidden = !state.hasGun;
+      if (r.reloadBtn) {
+        r.reloadBtn.hidden = !(state.hasGun || state.canRefillCan);
+        r.reloadBtn.textContent = state.canRefillCan ? '💧' : '🔄';
+      }
       if (r.modeBtn) {
         r.modeBtn.hidden = !state.canToggleMode;
         if (state.canToggleMode) {
@@ -448,13 +451,15 @@ export class TouchControlsUI {
       return;
     }
 
-    const isTractor = state.drivingMode === 'tractor';
+    const isTractor = state.drivingMode === 'tractor' || state.drivingMode === 'harvester';
+    const isHarvester = state.drivingMode === 'harvester';
     const isTank = state.drivingMode === 'tank';
     const showTractorRow =
       isTractor &&
       Boolean(
         state.canHitch ||
           state.hasAttached ||
+          isHarvester ||
           state.canUndoPlow ||
           state.refillLabel ||
           state.vehInteractLabel
@@ -464,12 +469,12 @@ export class TouchControlsUI {
 
     if (isTractor) {
       if (r.hitchBtn) {
-        r.hitchBtn.hidden = !state.canHitch;
+        r.hitchBtn.hidden = isHarvester || !state.canHitch;
         r.hitchBtn.textContent = state.hasAttached ? '🔓 Detach' : '🔗 Hitch';
       }
       if (r.toolBtn) {
-        r.toolBtn.hidden = !state.hasAttached;
-        r.toolBtn.textContent = state.toolActive ? '⏸️ Stop' : '▶️ Start';
+        r.toolBtn.hidden = !(state.hasAttached || isHarvester);
+        r.toolBtn.textContent = state.toolActive ? '⏸️ Stop' : isHarvester ? '🌾 Cut ON' : '▶️ Start';
         r.toolBtn.classList.toggle('is-active', Boolean(state.toolActive));
       }
       if (r.undoBtn) {

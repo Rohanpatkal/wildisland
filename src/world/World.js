@@ -88,6 +88,8 @@ export const TANK_PARKING_SPOT = {
   yaw: -Math.PI / 2,
 };
 
+export const PARKING_BAYS = [PARKING_SPOT, TANK_PARKING_SPOT];
+
 export const UNIFIED_PARKING = {
   x: -19.5,
   z: 3.0,
@@ -261,7 +263,10 @@ export class World {
     );
     this.scene.add(this.islandMesh);
 
-    this.volcanoTerrainMesh = createVolcanoTerrainMesh();
+    this.volcanoTerrainMesh = createVolcanoTerrainMesh(
+      this.islandRadius,
+      GAME_SETTINGS.world.beachWidth
+    );
     this.scene.add(this.volcanoTerrainMesh);
 
     const { seabedMesh, oceanMesh, oceanBaseY, foamMesh } = createOceanVisuals(
@@ -283,8 +288,22 @@ export class World {
   }
 
   expandIsland(expansion) {
+    if (expansion?.key) {
+      const existing = this.expansions.find((e) => e.key && e.key === expansion.key);
+      if (existing) {
+        existing.boost = Number(expansion.boost) || existing.boost;
+        existing.width = Number(expansion.width || existing.width || 0.48);
+        existing.level = Number(expansion.level || existing.level || 1);
+        this._rebuildTerrainMeshes();
+        return;
+      }
+    }
     this.expansions.push(expansion);
     this._rebuildTerrainMeshes();
+  }
+
+  applyProgressiveExpansion(expansion) {
+    return this.expandIsland(expansion);
   }
 
   _populateProps() {
@@ -363,7 +382,9 @@ export class World {
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 }),
     ];
     const tuftTransforms = [[], []];
+    const tuftMeta = [[], []];
     const flowerTransforms = [[], []];
+    const flowerMeta = [[], []];
     const dummy = new THREE.Object3D();
 
     for (let i = 0; i < 64; i += 1) {
@@ -372,7 +393,6 @@ export class World {
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
       if (Math.hypot(x - -19.2, z) < 7.5) continue;
-      if (Math.hypot(x - BARN_SPOT.x, z - BARN_SPOT.z) < 4.5) continue;
       const nx = (x - WATER_POOL_SPOT.x) / (WATER_POOL_SPOT.radiusX + 1.8);
       const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.8);
       if (nx * nx + nz * nz <= 1.0) continue;
@@ -381,33 +401,62 @@ export class World {
       const y = this.getFloorY(x, z);
       const tBucket = i % tuftMats.length;
       for (let b = 0; b < 4; b += 1) {
-        dummy.position.set(x + (b - 1.5) * 0.11, y + 0.2, z + ((b % 2) - 0.5) * 0.14);
+        const tx = x + (b - 1.5) * 0.11;
+        const tz = z + ((b % 2) - 0.5) * 0.14;
+        dummy.position.set(tx, y + 0.2, tz);
         dummy.rotation.set(0.18 * (b - 1.5), b * 0.9, 0.14 * (1 - b));
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        tuftTransforms[tBucket].push(dummy.matrix.clone());
+        const m = dummy.matrix.clone();
+        tuftTransforms[tBucket].push(m);
+        tuftMeta[tBucket].push({ x: tx, z: tz, baseMatrix: m });
       }
       if (i % 3 === 0) {
         const fBucket = i % flowerMats.length;
-        dummy.position.set(x + 0.12, y + 0.36, z - 0.06);
+        const fx = x + 0.12;
+        const fz = z - 0.06;
+        dummy.position.set(fx, y + 0.36, fz);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        flowerTransforms[fBucket].push(dummy.matrix.clone());
+        const m = dummy.matrix.clone();
+        flowerTransforms[fBucket].push(m);
+        flowerMeta[fBucket].push({ x: fx, z: fz, baseMatrix: m });
       }
     }
 
+    this._foliageInstances = [];
     tuftTransforms.forEach((mats, idx) => {
       if (mats.length === 0) return;
       const inst = new THREE.InstancedMesh(tuftGeo, tuftMats[idx], mats.length);
-      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      mats.forEach((m, k) => {
+        inst.setMatrixAt(k, m);
+        this._foliageInstances.push({
+          mesh: inst,
+          index: k,
+          x: tuftMeta[idx][k].x,
+          z: tuftMeta[idx][k].z,
+          baseMatrix: tuftMeta[idx][k].baseMatrix,
+          hidden: false,
+        });
+      });
       inst.instanceMatrix.needsUpdate = true;
       this.scene.add(inst);
     });
     flowerTransforms.forEach((mats, idx) => {
       if (mats.length === 0) return;
       const inst = new THREE.InstancedMesh(flowerGeo, flowerMats[idx], mats.length);
-      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      mats.forEach((m, k) => {
+        inst.setMatrixAt(k, m);
+        this._foliageInstances.push({
+          mesh: inst,
+          index: k,
+          x: flowerMeta[idx][k].x,
+          z: flowerMeta[idx][k].z,
+          baseMatrix: flowerMeta[idx][k].baseMatrix,
+          hidden: false,
+        });
+      });
       inst.instanceMatrix.needsUpdate = true;
       this.scene.add(inst);
     });
@@ -423,6 +472,7 @@ export class World {
 
   _populateStoreAndParking() {
     const storeModel = this.assets?.clone('storeHouse');
+    this.storeModel = storeModel || null;
     if (storeModel) {
       storeModel.position.set(STORE_SPOT.x, 0, STORE_SPOT.z);
       storeModel.rotation.y = STORE_SPOT.yaw;
@@ -451,6 +501,10 @@ export class World {
     shopPad.rotation.x = -Math.PI / 2;
     shopPad.position.set(STORE_SPOT.counterX, 0.03, STORE_SPOT.counterZ);
     this.scene.add(shopPad);
+    this.shopPad = shopPad;
+    this.storePadMat = padMat;
+    this.storeLevel = 1;
+    this.setStoreLevel(1);
 
     // One spacious unified Vehicle Parking Pad for Buggy & Tank
     this._createParkingBay(
@@ -464,96 +518,89 @@ export class World {
 
     // Grain Silo is purchased from the Store and placed freely anywhere by the player.
 
-    // Wooden corner rails framing the realistic South Farm Meadow
-    const stakeGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6);
-    const railGeo = new THREE.BoxGeometry(1.15, 0.07, 0.06);
-    const stakeMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
-    for (const [sx, sz, rx, rz] of [
-      [-1.0, 4.5, 0.55, 0],
-      [9.5, 4.5, -0.55, 0],
-      [-1.0, 14.5, 0.55, 0],
-      [9.5, 14.5, -0.55, 0],
-    ]) {
-      const sy = this.getFloorY(sx, sz);
-      const stake = new THREE.Mesh(stakeGeo, stakeMat);
-      stake.position.set(sx, sy + 0.42, sz);
-      stake.castShadow = true;
-      this.scene.add(stake);
-
-      const rail = new THREE.Mesh(railGeo, stakeMat);
-      rail.position.set(sx + rx, sy + 0.56, sz + rz);
-      rail.castShadow = true;
-      this.scene.add(rail);
+    // Realistic post-and-rail Countryside Farm Paddock enclosure (North edge open for tractor & foot entry)
+    const woodPostMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
+    const postGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.96, 6);
+    const addFarmRailSegment = (ax, az, bx, bz) => {
+      const len = Math.hypot(bx - ax, bz - az);
+      const midX = (ax + bx) * 0.5;
+      const midZ = (az + bz) * 0.5;
+      const midY = this.getFloorY(midX, midZ);
+      const ang = Math.atan2(bx - ax, bz - az);
+      for (const h of [0.38, 0.68]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.075, len), woodPostMat);
+        rail.position.set(midX, midY + h, midZ);
+        rail.rotation.y = ang;
+        rail.castShadow = true;
+        this.scene.add(rail);
+      }
+    };
+    const farmPostsWest = [[-2.0, 4.4], [-2.0, 7.9], [-2.0, 11.4], [-2.0, 15.0]];
+    const farmPostsSouth = [[-2.0, 15.0], [1.9, 15.0], [5.8, 15.0], [10.4, 15.0]];
+    const farmPostsEast = [[10.4, 15.0], [10.4, 11.4], [10.4, 7.9], [10.4, 4.4]];
+    const allPostLists = [farmPostsWest, farmPostsSouth, farmPostsEast];
+    for (const chain of allPostLists) {
+      for (let i = 0; i < chain.length; i += 1) {
+        const [px, pz] = chain[i];
+        const py = this.getFloorY(px, pz);
+        const post = new THREE.Mesh(postGeo, woodPostMat);
+        post.position.set(px, py + 0.48, pz);
+        post.castShadow = true;
+        this.scene.add(post);
+        if (i > 0) {
+          addFarmRailSegment(chain[i - 1][0], chain[i - 1][1], px, pz);
+        }
+      }
     }
+    // Small North entrance gate posts framing the open farm lane
+    for (const [gx, gz, rx] of [[-2.0, 4.4, 0.55], [10.4, 4.4, -0.55]]) {
+      const gy = this.getFloorY(gx, gz);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.07), woodPostMat);
+      topBar.position.set(gx + rx, gy + 0.68, gz);
+      topBar.castShadow = true;
+      this.scene.add(topBar);
+    }
+
+    // Wooden Scarecrow standing guard at the South-East field corner
+    const scX = 9.9;
+    const scZ = 14.3;
+    const scY = this.getFloorY(scX, scZ);
+    const scarecrow = new THREE.Group();
+    scarecrow.position.set(scX, scY, scZ);
+    const scPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.95, 6), woodPostMat);
+    scPole.position.y = 0.97;
+    const scArms = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.07, 0.07), woodPostMat);
+    scArms.position.y = 1.48;
+    const scShirt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.62, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.85 })
+    );
+    scShirt.position.y = 1.38;
+    const scHead = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.2, 0),
+      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.9 })
+    );
+    scHead.position.y = 1.84;
+    const scHat = new THREE.Mesh(
+      new THREE.ConeGeometry(0.32, 0.24, 6),
+      new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 })
+    );
+    scHat.position.y = 2.04;
+    scarecrow.add(scPole, scArms, scShirt, scHead, scHat);
+    scarecrow.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    this.scene.add(scarecrow);
 
     // Countryside Red Barn & Hay Bales in the Farmstead Courtyard beside Grain Silo
     this._createCountrysideFarmstead();
   }
 
   _createCountrysideFarmstead() {
-    const barnY = this.getFloorY(BARN_SPOT.x, BARN_SPOT.z);
-    const barn = new THREE.Group();
-    barn.position.set(BARN_SPOT.x, barnY, BARN_SPOT.z);
-    barn.rotation.y = BARN_SPOT.yaw;
-
-    const redPlankMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.82 });
-    const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.32 });
-    const windowMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      emissive: 0xfacc15,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-    });
-
-    // Main Barn hall
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.7, 3.6), redPlankMat);
-    body.position.y = 1.35;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    barn.add(body);
-
-    // Pitched roof halves
-    for (const side of [-1, 1]) {
-      const slope = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.16, 4.0), roofMat);
-      slope.position.set(side * 1.15, 3.22, 0);
-      slope.rotation.z = side * -0.52;
-      slope.castShadow = true;
-      slope.receiveShadow = true;
-      barn.add(slope);
-    }
-
-    // White sliding barn doors & hayloft window
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.85, 0.12), whiteTrimMat);
-    doorFrame.position.set(0, 0.94, 1.82);
-    barn.add(doorFrame);
-    const loftWin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.12), windowMat);
-    loftWin.position.set(0, 2.42, 1.82);
-    barn.add(loftWin);
-
-    // Side Farmhouselean-to shed
-    const shed = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.75, 2.4), whiteTrimMat);
-    shed.position.set(3.2, 0.88, -0.2);
-    shed.castShadow = true;
-    shed.receiveShadow = true;
-    barn.add(shed);
-    const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.14, 2.7), roofMat);
-    shedRoof.position.set(3.2, 1.9, -0.2);
-    shedRoof.rotation.z = -0.22;
-    shedRoof.castShadow = true;
-    barn.add(shedRoof);
-
-    this.scene.add(barn);
-    this._registerObstacleMeshes(barn);
-    this.obstacles.push({ x: BARN_SPOT.x, z: BARN_SPOT.z, radius: 2.65 });
-
-    // Golden round & rectangular Hay Bales near Barn & Farm corner
+    // Golden round Hay Bales & Water Barrel grouped beside South Farm Field
     const strawMat = new THREE.MeshStandardMaterial({ color: 0xd9a738, roughness: 0.92 });
     const baleGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.85, 10);
     for (const [bx, bz, rot] of [
-      [-13.0, 14.5, 0.4],
-      [-12.1, 14.9, 0.15],
-      [10.8, 5.2, 1.1],
+      [11.2, 5.2, 1.1],
+      [11.8, 6.2, 0.35],
     ]) {
       const by = this.getFloorY(bx, bz);
       const bale = new THREE.Mesh(baleGeo, strawMat);
@@ -564,6 +611,15 @@ export class World {
       this.scene.add(bale);
       this.obstacles.push({ x: bx, z: bz, radius: 0.62 });
     }
+    const barrelY = this.getFloorY(11.1, 7.3);
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.3, 0.72, 8),
+      new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.86 })
+    );
+    barrel.position.set(11.1, barrelY + 0.36, 7.3);
+    barrel.castShadow = true;
+    this.scene.add(barrel);
+    this.obstacles.push({ x: 11.1, z: 7.3, radius: 0.42 });
 
     // Diesel Fuel Pump station between Store & Unified Parking
     const fy = this.getFloorY(FUEL_SPOT.x, FUEL_SPOT.z);
@@ -662,6 +718,42 @@ export class World {
     pSide.position.set(0.22, 0.01, -0.24);
 
     parkGroup.add(leftLine, rightLine, backLine, centerDivider, pVert, pTop, pMid, pSide);
+
+    // Decorative little wooden fences on the sides & back of parking (never on the open front side)
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.88 });
+    const postGeo = new THREE.BoxGeometry(0.10, 0.62, 0.10);
+    const addFenceRun = (x1, z1, x2, z2, segments) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const runLen = Math.hypot(dx, dz);
+      const yawAngle = Math.atan2(dx, dz);
+
+      for (let i = 0; i <= segments; i += 1) {
+        const t = i / segments;
+        const post = new THREE.Mesh(postGeo, fenceMat);
+        post.position.set(x1 + dx * t, 0.31, z1 + dz * t);
+        post.castShadow = true;
+        post.receiveShadow = true;
+        parkGroup.add(post);
+      }
+
+      const railGeo = new THREE.BoxGeometry(0.055, 0.065, runLen);
+      for (const railY of [0.24, 0.48]) {
+        const rail = new THREE.Mesh(railGeo, fenceMat);
+        rail.position.set((x1 + x2) * 0.5, railY, (z1 + z2) * 0.5);
+        rail.rotation.y = yawAngle;
+        rail.castShadow = true;
+        parkGroup.add(rail);
+      }
+    };
+
+    const fenceOffX = width / 2 + 0.18;
+    const fenceOffZ = length / 2 + 0.18;
+    const frontZ = -length / 2 + 0.2;
+    addFenceRun(-fenceOffX, frontZ, -fenceOffX, fenceOffZ, 3);
+    addFenceRun(fenceOffX, frontZ, fenceOffX, fenceOffZ, 3);
+    addFenceRun(-fenceOffX, fenceOffZ, fenceOffX, fenceOffZ, 5);
+
     this.scene.add(parkGroup);
   }
 
@@ -1375,6 +1467,15 @@ export class World {
     const nz = (z - WATER_POOL_SPOT.z) / (WATER_POOL_SPOT.radiusZ + 1.5);
     if (nx * nx + nz * nz <= 1.0) return false;
 
+    // Prevent tilling on or under the Watchtower deck and its North stairs/ramp
+    if (
+      Math.abs(x - WATCHTOWER_SPOT.x) <= 3.1 &&
+      z >= WATCHTOWER_SPOT.z - 6.4 &&
+      z <= WATCHTOWER_SPOT.z + 3.1
+    ) {
+      return false;
+    }
+
     for (const obs of this.obstacles) {
       if (obs.radius <= 0) continue;
       const dx = x - obs.x;
@@ -1383,6 +1484,39 @@ export class World {
       if (dx * dx + dz * dz < minDist * minDist) return false;
     }
     return true;
+  }
+
+  clearFoliageInBounds(cx, cz, halfExtent = 1.45) {
+    if (!this._foliageInstances || this._foliageInstances.length === 0) return;
+    const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    const dirtyMeshes = new Set();
+    for (const entry of this._foliageInstances) {
+      if (entry.hidden) continue;
+      if (Math.abs(entry.x - cx) <= halfExtent && Math.abs(entry.z - cz) <= halfExtent) {
+        entry.mesh.setMatrixAt(entry.index, zeroMat);
+        entry.hidden = true;
+        dirtyMeshes.add(entry.mesh);
+      }
+    }
+    for (const m of dirtyMeshes) {
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  restoreFoliageInBounds(cx, cz, halfExtent = 1.45) {
+    if (!this._foliageInstances || this._foliageInstances.length === 0) return;
+    const dirtyMeshes = new Set();
+    for (const entry of this._foliageInstances) {
+      if (!entry.hidden) continue;
+      if (Math.abs(entry.x - cx) <= halfExtent && Math.abs(entry.z - cz) <= halfExtent) {
+        entry.mesh.setMatrixAt(entry.index, entry.baseMatrix);
+        entry.hidden = false;
+        dirtyMeshes.add(entry.mesh);
+      }
+    }
+    for (const m of dirtyMeshes) {
+      m.instanceMatrix.needsUpdate = true;
+    }
   }
 
   getSwimBoundary() {
@@ -1515,6 +1649,7 @@ export class World {
       x,
       z,
       yaw,
+      tier: 'wood',
       mesh,
       colliders,
       meshChildren,
@@ -1527,6 +1662,51 @@ export class World {
     };
     this.fences.push(fence);
     return fence;
+  }
+
+  upgradeFenceToStone(fenceId) {
+    const fence = this.fences.find((f) => f.id === fenceId);
+    if (!fence || fence.tier === 'stone') return false;
+    fence.tier = 'stone';
+    fence.maxHealth = 360;
+    fence.health = 360;
+
+    for (const child of fence.meshChildren) {
+      if (child.material?.color) {
+        child.material.color.setHex(0x64748b);
+        child.material.roughness = 0.88;
+      }
+    }
+    const stoneCap = new THREE.Mesh(
+      new THREE.BoxGeometry(2.38, 0.24, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82 })
+    );
+    stoneCap.position.set(0, 1.32, 0);
+    stoneCap.castShadow = true;
+    stoneCap.userData = { ...(stoneCap.userData || {}), fenceId: fence.id };
+    fence.mesh.add(stoneCap);
+    fence.meshChildren.push(stoneCap);
+    this.obstacleMeshes.push(stoneCap);
+
+    fence.hpWidget.setVisible(true);
+    fence.hpWidget.setProgress(1);
+    fence.hpWidget.setColor(0x38bdf8);
+    return true;
+  }
+
+  repairFence(fenceId, healAmount = 100) {
+    const fence = this.fences.find((f) => f.id === fenceId);
+    if (!fence || fence.health >= fence.maxHealth || healAmount <= 0) return false;
+    fence.health = Math.min(fence.maxHealth, fence.health + healAmount);
+    const ratio = fence.health / fence.maxHealth;
+    if (ratio >= 1) {
+      fence.hpWidget.setVisible(false);
+    } else {
+      fence.hpWidget.setVisible(true);
+      fence.hpWidget.setProgress(ratio);
+      fence.hpWidget.setColor(ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444);
+    }
+    return true;
   }
 
   _removeFenceByIndex(idx) {
@@ -1598,6 +1778,36 @@ export class World {
 
   canPlacePropAt(x, z) {
     return this.canPlaceFenceAt(x, z);
+  }
+
+  canPlaceBuilding(kind, x, z) {
+    if (!this.canPlaceFenceAt(x, z)) return { valid: false, reason: 'Stay on island land away from water and parking.' };
+    for (const node of this.resourceNodes) {
+      if (node.depleted) continue;
+      if (Math.hypot(node.x - x, node.z - z) < 1.25) {
+        return { valid: false, reason: 'Blocked by a Tree or Boulder!' };
+      }
+    }
+    if (kind === 'fence') {
+      for (const f of this.fences) {
+        if (Math.hypot(f.x - x, f.z - z) < 0.85) {
+          return { valid: false, reason: 'Blocked: another Wall/Fence is already here!' };
+        }
+      }
+    } else if (kind === 'silo') {
+      for (const s of this.silos) {
+        if (Math.hypot(s.x - x, s.z - z) < 2.6) {
+          return { valid: false, reason: 'Blocked: too close to another Grain Silo!' };
+        }
+      }
+    } else if (kind === 'decostone') {
+      for (const d of this.decoStones) {
+        if (Math.hypot(d.x - x, d.z - z) < 1.1) {
+          return { valid: false, reason: 'Blocked: Decorative Stone already here!' };
+        }
+      }
+    }
+    return { valid: true, reason: '' };
   }
 
   setTreeGrowthDuration(seconds) {
@@ -1831,8 +2041,28 @@ export class World {
     return collected;
   }
 
+  setStoreLevel(level = 1) {
+    const lv = Math.max(1, Math.min(3, Math.floor(Number(level) || 1)));
+    this.storeLevel = lv;
+    if (this.storePadMat) {
+      const palette =
+        lv === 1
+          ? [0x4ade80, 0x22c55e]
+          : lv === 2
+            ? [0xfbbf24, 0xd97706]
+            : [0x38bdf8, 0x0284c7];
+      this.storePadMat.color.setHex(palette[0]);
+      this.storePadMat.emissive.setHex(palette[1]);
+    }
+    if (this.storeModel) {
+      const s = lv === 1 ? 1.0 : lv === 2 ? 1.04 : 1.08;
+      this.storeModel.scale.set(s, s, s);
+    }
+  }
+
   reset() {
     this.expansions = [];
+    this.setStoreLevel?.(1);
     this._rebuildTerrainMeshes();
     for (let i = this.resourceNodes.length - 1; i >= 0; i -= 1) {
       const node = this.resourceNodes[i];
@@ -1887,6 +2117,7 @@ export class World {
     }
     return {
       expansions: this.expansions.map((e) => ({
+        key: e.key || null,
         angle: Number(e.angle),
         boost: Number(e.boost),
         width: Number(e.width || 0.48),
@@ -1895,7 +2126,7 @@ export class World {
       starterNodes,
       plantedTrees,
       saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age, duration: s.duration })),
-      fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health })),
+      fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health, tier: f.tier || 'wood' })),
       decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
       silos: this.silos.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw })),
       drops: this.drops
@@ -1914,6 +2145,7 @@ export class World {
 
     if (Array.isArray(state.expansions) && state.expansions.length > 0) {
       this.expansions = state.expansions.map((e) => ({
+        key: e.key || null,
         angle: Number(e.angle) || 0,
         boost: Number(e.boost) || 6.0,
         width: Number(e.width) || 0.48,
@@ -1974,8 +2206,13 @@ export class World {
     if (Array.isArray(state.fences)) {
       for (const f of state.fences) {
         const placed = this.placeFence(Number(f.x), Number(f.z), Number(f.yaw) || 0);
-        if (placed && f.health !== undefined && f.health < placed.maxHealth) {
-          this.damageFence(placed.id, placed.maxHealth - Math.max(1, Number(f.health)));
+        if (placed) {
+          if (f.tier === 'stone') {
+            this.upgradeFenceToStone(placed.id);
+          }
+          if (f.health !== undefined && f.health < placed.maxHealth) {
+            this.damageFence(placed.id, placed.maxHealth - Math.max(1, Number(f.health)));
+          }
         }
       }
     }

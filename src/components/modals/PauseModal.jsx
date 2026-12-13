@@ -74,16 +74,6 @@ export function PauseModal() {
           </button>
 
           <button
-            id="menu-worlds-sub"
-            className="game-menu-btn"
-            type="button"
-            onClick={() => setSubPage('worlds')}
-          >
-            <span>🌐 Worlds &amp; Multiplayer...</span>
-            <span className="game-menu-arrow">{mpBadge}</span>
-          </button>
-
-          <button
             id="menu-options-sub"
             className="game-menu-btn"
             type="button"
@@ -94,13 +84,23 @@ export function PauseModal() {
           </button>
 
           <button
-            id="reset-button"
+            id="menu-worlds-sub"
+            className="game-menu-btn"
+            type="button"
+            onClick={() => setSubPage('worlds')}
+          >
+            <span>🌐 Worlds &amp; Multiplayer...</span>
+            <span className="game-menu-arrow">{mpBadge}</span>
+          </button>
+
+          <button
+            id="quit-game-button"
             className="game-menu-btn is-danger"
             type="button"
-            onClick={() => actions.onReset?.()}
+            onClick={() => actions.onQuitGame?.()}
           >
-            <span>↺ Reset World</span>
-            <span className="game-menu-arrow">⚠</span>
+            <span>🚪 Quit Game</span>
+            <span className="game-menu-arrow">↩</span>
           </button>
         </div>
       )}
@@ -212,6 +212,16 @@ export function PauseModal() {
           >
             <span>⬇️ Export World Backup (.json)</span>
             <kbd>F5</kbd>
+          </button>
+
+          <button
+            id="reset-button"
+            className="game-menu-btn is-danger"
+            type="button"
+            onClick={() => actions.onReset?.()}
+          >
+            <span>↺ Reset Current World</span>
+            <span className="game-menu-arrow">⚠</span>
           </button>
 
           <button

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { WEAPONS, WeaponSystem } from '../../src/core/WeaponSystem.js';
+import { getDifficultySpec } from '../../src/config/difficulty.js';
 import { Inventory } from '../../src/entities/Inventory.js';
+import { Pirate } from '../../src/entities/Pirate.js';
 import { Zombie, ZOMBIE_SPECS } from '../../src/entities/Zombie.js';
 import { ZombieManager, ZombieWaveManager } from '../../src/systems/combat/ZombieWaveManager.js';
 
@@ -76,6 +78,22 @@ zm.importState(saved);
 assert.equal(zm.waveNumber, 1);
 assert.equal(zm.blastPool.stats().active, 0);
 assert.equal(zm.arrowPool.stats().active, 0);
+
+// 4. Difficulty / Game Level enemy power scaling (Normal / Medium / High)
+const zNormal = new Zombie(0, 0, null, [], 0, 'normal', 1, getDifficultySpec('normal'));
+const zMedium = new Zombie(0, 0, null, [], 0, 'normal', 2, getDifficultySpec('medium'));
+const zHigh = new Zombie(0, 0, null, [], 0, 'normal', 3, getDifficultySpec('high'));
+assert.ok(zMedium.maxHealth > zNormal.maxHealth && zHigh.maxHealth > zMedium.maxHealth);
+assert.ok(zHigh.damageMult > zMedium.damageMult && zMedium.damageMult > zNormal.damageMult);
+
+const pNormal = new Pirate(0, 0, null, [], 0, { role: 'fighter', difficulty: getDifficultySpec('normal') });
+const pHigh = new Pirate(0, 0, null, [], 0, { role: 'fighter', difficulty: getDifficultySpec('high') });
+assert.ok(pHigh.maxHealth > pNormal.maxHealth && pHigh.damage > pNormal.damage && pHigh.speed > pNormal.speed);
+zNormal.dispose();
+zMedium.dispose();
+zHigh.dispose();
+pNormal.dispose();
+pHigh.dispose();
 zm.dispose();
 z.dispose();
 

@@ -12,9 +12,55 @@
     "radius": 2.15
   },
   "tractor": {
+    "name": "Vintage Tractor",
     "maxRoadSpeed": 4.6,
+    "workSpeedFactor": 0.62,
     "maxFuel": 300,
     "maxHealth": 100,
     "radius": 1.45
+  },
+  "tractor2": {
+    "name": "Pro Utility Tractor",
+    "maxRoadSpeed": 6.2,
+    "workSpeedFactor": 0.72,
+    "maxFuel": 420,
+    "maxHealth": 160,
+    "radius": 1.52,
+    "frontWheelRadius": 0.36,
+    "rearWheelRadius": 0.61
+  },
+  "tractor3": {
+    "name": "Turbo Titan Tractor",
+    "maxRoadSpeed": 8.2,
+    "workSpeedFactor": 0.85,
+    "maxFuel": 560,
+    "maxHealth": 260,
+    "radius": 1.6,
+    "frontWheelRadius": 0.39,
+    "rearWheelRadius": 0.64
+  },
+  "harvester": {
+    "name": "Compact Harvester",
+    "maxForwardSpeed": 4.2,
+    "workSpeedFactor": 0.75,
+    "maxFuel": 360,
+    "maxHealth": 150,
+    "radius": 1.75,
+    "hopperCapacity": 32,
+    "cutWidth": 2.2,
+    "cutRadius": 1.45,
+    "bonusSeedChance": 0
+  },
+  "harvester2": {
+    "name": "Mega Twin Harvester",
+    "maxForwardSpeed": 5.8,
+    "workSpeedFactor": 0.82,
+    "maxFuel": 520,
+    "maxHealth": 240,
+    "radius": 1.95,
+    "hopperCapacity": 64,
+    "cutWidth": 3.4,
+    "cutRadius": 2.15,
+    "bonusSeedChance": 0.25
   }
 }

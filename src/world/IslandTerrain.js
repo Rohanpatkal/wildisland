@@ -76,7 +76,11 @@ function getFlatPadFactor(x, z, poolSpot) {
   const nzPool = (z - poolSpot.z) / (poolSpot.radiusZ + 2.8);
   const poolFlat = 1 - smoothstep(0.85, 1.35, Math.hypot(nxPool, nzPool));
 
-  return Math.max(storeFlat, barnFlat, spawnFlat, poolFlat);
+  const dxFarm = Math.max(0, -1.2 - x, x - 9.6);
+  const dzFarm = Math.max(0, 4.5 - z, z - 14.6);
+  const farmFlat = 1 - smoothstep(0.2, 3.0, Math.hypot(dxFarm, dzFarm));
+
+  return Math.max(storeFlat, barnFlat, spawnFlat, poolFlat, farmFlat);
 }
 
 export const VOLCANO_BRIDGE = {
@@ -115,14 +119,15 @@ export function getVolcanoLandHeight(x, z) {
     VOLCANO_BRIDGE.bx,
     VOLCANO_BRIDGE.bz
   );
-  const bridgeMaxSpan = VOLCANO_BRIDGE.halfWidth + 3.4;
+  const organicHalfW = VOLCANO_BRIDGE.halfWidth + Math.sin(x * 0.32 + z * 0.24) * 0.45;
+  const bridgeMaxSpan = organicHalfW + 3.8;
   let bridgeY = -2.0;
   if (dBridge <= bridgeMaxSpan) {
-    if (dBridge <= VOLCANO_BRIDGE.halfWidth) {
-      const crown = Math.cos((dBridge / VOLCANO_BRIDGE.halfWidth) * (Math.PI * 0.5));
-      bridgeY = 0.22 + 0.20 * crown;
+    if (dBridge <= organicHalfW) {
+      const crown = Math.cos((dBridge / organicHalfW) * (Math.PI * 0.5));
+      bridgeY = 0.22 + 0.18 * crown;
     } else {
-      const t = smoothstep(VOLCANO_BRIDGE.halfWidth, bridgeMaxSpan, dBridge);
+      const t = smoothstep(organicHalfW, bridgeMaxSpan, dBridge);
       bridgeY = THREE.MathUtils.lerp(0.22, -1.25, t);
     }
   }
@@ -213,6 +218,7 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expans
 
   const grassRich = new THREE.Color(0x4b8f36);
   const grassWarm = new THREE.Color(0x6da843);
+  const farmMeadowTint = new THREE.Color(0x558734);
   const grassDry = new THREE.Color(0x9cb158);
   const gravelRoad = new THREE.Color(0x9d825b);
   const gravelTrack = new THREE.Color(0x7c6241);
@@ -240,6 +246,13 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expans
         0.2 * Math.cos(x * 0.45 - z * 0.39);
       tempColor.copy(grassRich).lerp(grassWarm, Math.max(0, Math.min(1, patchNoise)));
 
+      const dxFarm = Math.max(0, -1.2 - x, x - 9.6);
+      const dzFarm = Math.max(0, 4.5 - z, z - 14.6);
+      const farmTintW = 1 - smoothstep(0.0, 2.2, Math.hypot(dxFarm, dzFarm));
+      if (farmTintW > 0.01) {
+        tempColor.lerp(farmMeadowTint, farmTintW * 0.45);
+      }
+
       // Paint packed countryside dirt & gravel lane corridors inside the grassy island
       const roadW = getFarmRoadWeight(x, z) * (1 - smoothstep(coastR - 4.0, coastR - 1.5, rad));
       if (roadW > 0.01) {
@@ -253,6 +266,22 @@ export function createIslandTerrainMesh(baseRadius, beachWidth, poolSpot, expans
 
       const dryToSand = smoothstep(coastR - 2.3, coastR + 0.5, rad);
       tempColor.lerp(sandDry, dryToSand);
+
+      // Blend sandy causeway mouth naturally into the East shore grass/beach
+      const dBridge = distToSegment(
+        x,
+        z,
+        VOLCANO_BRIDGE.ax,
+        VOLCANO_BRIDGE.az,
+        VOLCANO_BRIDGE.bx,
+        VOLCANO_BRIDGE.bz
+      );
+      const bridgeMouthW =
+        (1 - smoothstep(VOLCANO_BRIDGE.halfWidth - 0.4, VOLCANO_BRIDGE.halfWidth + 3.0, dBridge)) *
+        smoothstep(coastR - 5.5, coastR - 1.8, rad);
+      if (bridgeMouthW > 0.01) {
+        tempColor.lerp(sandDry, bridgeMouthW * 0.92);
+      }
 
       const wetFactor = smoothstep(-0.08, -0.55, y);
       tempColor.lerp(sandWet, wetFactor * 0.85);
@@ -465,7 +494,7 @@ export function createOceanVisuals(baseRadius, beachWidth, oceanRadius, oceanLev
 /**
  * Builds the connected sandy causeway + Volcano Island apron mesh (beach -> mossy grass -> volcanic basalt floor).
  */
-export function createVolcanoTerrainMesh() {
+export function createVolcanoTerrainMesh(baseRadius = 27, beachWidth = 5.5) {
   const minX = 20;
   const maxX = 78;
   const minZ = -35;
@@ -478,8 +507,8 @@ export function createVolcanoTerrainMesh() {
   const colors = [];
   const heights = [];
 
-  const sandColor = new THREE.Color(0xf2d36b);
-  const wetSandColor = new THREE.Color(0xceab5f);
+  const sandColor = new THREE.Color(0xe3d2a4);
+  const wetSandColor = new THREE.Color(0xb69c6d);
   const grassColor = new THREE.Color(0x5eb338);
   const mossColor = new THREE.Color(0x3f8829);
   const basaltColor = new THREE.Color(0x524c58);
@@ -491,7 +520,16 @@ export function createVolcanoTerrainMesh() {
     const z = THREE.MathUtils.lerp(minZ, maxZ, iz / nz);
     for (let ix = 0; ix <= nx; ix += 1) {
       const x = THREE.MathUtils.lerp(minX, maxX, ix / nx);
-      const y = getVolcanoLandHeight(x, z);
+      let y = getVolcanoLandHeight(x, z);
+
+      // Sink volcano mesh slightly underneath the main island shore footprint to eliminate Z-fighting
+      const mainRad = Math.hypot(x, z);
+      const mainCoastR = getCoastRadius(Math.atan2(z, x), baseRadius);
+      const overlapT = 1 - smoothstep(mainCoastR + beachWidth - 2.2, mainCoastR + beachWidth - 0.1, mainRad);
+      if (overlapT > 0.001) {
+        y -= 0.18 * overlapT;
+      }
+
       heights.push(y);
       positions.push(x, y, z);
 

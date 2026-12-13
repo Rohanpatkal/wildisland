@@ -40,6 +40,9 @@ export class RemotePlayer {
     if (weaponModels.pistol) this.weaponModels.pistol = weaponModels.pistol;
     if (weaponModels.axe) this.weaponModels.axe = weaponModels.axe;
     if (weaponModels.pickaxe) this.weaponModels.pickaxe = weaponModels.pickaxe;
+    if (weaponModels.hoe) this.weaponModels.hoe = weaponModels.hoe;
+    if (weaponModels.wateringcan) this.weaponModels.wateringcan = weaponModels.wateringcan;
+    if (weaponModels.sickle) this.weaponModels.sickle = weaponModels.sickle;
     for (const wm of Object.values(this.weaponModels)) {
       wm.visible = false;
       this.weaponMount.add(wm);

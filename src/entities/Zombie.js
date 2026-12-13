@@ -15,20 +15,24 @@ const ZOMBIE_LOOP_ONCE = new Set(['Attack', 'Death']);
  * - 'arrow': ranged archer zombie shooting limited-range, limited-aim arrows
  */
 export class Zombie {
-  constructor(x, z, model = null, animations = [], floorY = 0, type = 'normal', netId = null) {
+  constructor(x, z, model = null, animations = [], floorY = 0, type = 'normal', netId = null, difficulty = null) {
     this.netId = netId;
     this.type = ZOMBIE_SPECS[type] ? type : 'normal';
     this.spec = ZOMBIE_SPECS[this.type];
     this.mesh = model || this._createFallbackMesh();
     this.mesh.position.set(x, floorY, z);
 
-    this.maxHealth = this.spec.maxHealth;
+    const hpMult = Math.max(0.25, Number(difficulty?.enemyHealthMult ?? 1.0));
+    const spdMult = Math.max(0.25, Number(difficulty?.enemySpeedMult ?? 1.0));
+    this.damageMult = Math.max(0.25, Number(difficulty?.enemyDamageMult ?? 1.0));
+
+    this.maxHealth = Math.round(this.spec.maxHealth * hpMult);
     this.health = this.maxHealth;
     this.dead = false;
     this.deathTimer = 0;
     this.readyToRemove = false;
 
-    this.speed = this.spec.speedMin + Math.random() * this.spec.speedVar;
+    this.speed = (this.spec.speedMin + Math.random() * this.spec.speedVar) * spdMult;
     this.attackRange = this.spec.attackRange || 1.65;
     this.attackCooldown = this.type === 'arrow' ? 1.2 + Math.random() * 1.0 : 0;
     this.flashTimer = 0;
@@ -326,7 +330,7 @@ export class Zombie {
         if (this.attackCooldown <= 0) {
           this.attackCooldown = 1.35;
           this._playState('Attack', 0.08, true);
-          dealtDamage = this.spec.damage;
+          dealtDamage = Math.round(this.spec.damage * this.damageMult);
         } else if (this.currentState !== 'Attack') {
           this._playState('Idle', 0.15);
         }
@@ -391,7 +395,7 @@ export class Zombie {
         const effRadius = this.spec.blastRadius + vehicleExtra * 0.5;
         if (dist <= effRadius) {
           const factor = Math.max(0.35, 1 - dist / effRadius);
-          return Math.round(this.spec.maxDamage * factor);
+          return Math.round(this.spec.maxDamage * this.damageMult * factor);
         }
       }
       return 0;
@@ -425,7 +429,7 @@ export class Zombie {
       if (this.attackCooldown <= 0) {
         this.attackCooldown = 2.0;
         this._playState('Attack', 0.08, true);
-        return this.spec.meleeDamage;
+        return Math.round(this.spec.meleeDamage * this.damageMult);
       }
       return 0;
     }
@@ -457,7 +461,7 @@ export class Zombie {
           vy: Math.min(8.5, Math.max(-2.5, vy)),
           vz: Math.cos(aimAngle) * speed,
           maxRange: this.spec.arrowRange,
-          damage: this.spec.arrowDamage,
+          damage: Math.round(this.spec.arrowDamage * this.damageMult),
         };
       } else if (this.currentState !== 'Attack') {
         this._playState('Idle', 0.15);

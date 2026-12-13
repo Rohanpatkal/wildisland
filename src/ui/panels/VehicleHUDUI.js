@@ -135,10 +135,15 @@ export class VehicleHUDUI {
         rows.push(['T / N', 'Hitch / Start Tool']);
         rows.push(['G / X', 'Grass Undo / Mode']);
         rows.push(['R / C', 'Refill / Center Cam']);
+      } else if (data.mode === 'harvester') {
+        rows.push(['SHIFT', 'Creep Gear']);
+        rows.push(['N', 'Toggle Header Cutter']);
+        rows.push(['R', 'Move Wheat to Bag']);
+        rows.push(['G / C', 'Unload/Sell / Center Cam']);
       } else if (data.mode === 'tank') {
         rows.push(['LMB', 'Fire 120mm Cannon']);
       }
-      rows.push(['V / H', 'Exit / Hide Help']);
+      rows.push(['Q / H', 'Exit / Hide Help']);
       this.controlsListEl.innerHTML = '';
       for (const [key, label] of rows) {
         const li = document.createElement('li');

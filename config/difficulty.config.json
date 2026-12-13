@@ -1,0 +1,41 @@
+{
+  "normal": {
+    "id": "normal",
+    "label": "Normal",
+    "icon": "🌱",
+    "summary": "Standard prices · Normal enemies · 100 starting coins",
+    "shopPriceMult": 1.0,
+    "sellPriceMult": 1.0,
+    "enemyHealthMult": 1.0,
+    "enemyDamageMult": 1.0,
+    "enemySpeedMult": 1.0,
+    "waveCountMult": 1.0,
+    "startCoins": 100
+  },
+  "medium": {
+    "id": "medium",
+    "label": "Medium",
+    "icon": "⚔️",
+    "summary": "+25% shop prices · +30% enemy HP & DMG · Harder raids",
+    "shopPriceMult": 1.25,
+    "sellPriceMult": 0.9,
+    "enemyHealthMult": 1.3,
+    "enemyDamageMult": 1.3,
+    "enemySpeedMult": 1.1,
+    "waveCountMult": 1.25,
+    "startCoins": 100
+  },
+  "high": {
+    "id": "high",
+    "label": "High",
+    "icon": "🔥",
+    "summary": "+50% shop prices · +65% enemy HP · +60% DMG · 80 coins",
+    "shopPriceMult": 1.5,
+    "sellPriceMult": 0.85,
+    "enemyHealthMult": 1.65,
+    "enemyDamageMult": 1.6,
+    "enemySpeedMult": 1.2,
+    "waveCountMult": 1.5,
+    "startCoins": 80
+  }
+}

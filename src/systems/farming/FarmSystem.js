@@ -123,23 +123,23 @@ export class FarmSystem {
 
   _createFurrowSoilGeo() {
     const parts = [];
-    const base = new THREE.BoxGeometry(1.12, 0.032, 1.12);
-    parts.push(buildPart(base, 0, 0.01, 0));
+    const base = new THREE.BoxGeometry(1.20, 0.042, 1.20);
+    parts.push(buildPart(base, 0, 0.012, 0));
     base.dispose();
 
-    const ridgePrism = new THREE.CylinderGeometry(0.075, 0.145, 1.08, 4, 1);
-    ridgePrism.rotateY(Math.PI * 0.25);
+    const ridgePrism = new THREE.CylinderGeometry(0.082, 0.148, 1.19, 5, 1);
+    ridgePrism.rotateY(Math.PI * 0.2);
     ridgePrism.rotateX(Math.PI * 0.5);
-    for (const rx of this.rowOffsets) {
-      parts.push(buildPart(ridgePrism, rx, 0.036, 0, 0, 0, 0, 1.15, 0.48, 1.0));
+    for (const rx of [-0.41, -0.14, 0.14, 0.41]) {
+      parts.push(buildPart(ridgePrism, rx, 0.040, 0, 0, 0, 0, 0.96, 0.52, 1.0));
     }
     ridgePrism.dispose();
 
-    const clod = new THREE.DodecahedronGeometry(0.046, 0);
-    for (let i = 0; i < 8; i += 1) {
-      const rx = this.rowOffsets[i % 3] + Math.sin(i * 4.3) * 0.11;
-      const rz = -0.44 + (i / 7) * 0.88;
-      parts.push(buildPart(clod, rx, 0.058, rz, i * 0.6, i * 1.1, 0, 1.2, 0.72, 1.0));
+    const clod = new THREE.DodecahedronGeometry(0.044, 0);
+    for (let i = 0; i < 10; i += 1) {
+      const rx = [-0.41, -0.14, 0.14, 0.41][i % 4] + Math.sin(i * 4.3) * 0.08;
+      const rz = -0.48 + (i / 9) * 0.96;
+      parts.push(buildPart(clod, rx, 0.062, rz, i * 0.6, i * 1.1, 0, 1.15, 0.72, 1.0));
     }
     clod.dispose();
 
@@ -161,9 +161,9 @@ export class FarmSystem {
 
   _createTrenchWaterGeo() {
     const parts = [];
-    const strip = new THREE.BoxGeometry(0.11, 0.012, 1.04);
-    for (const tx of [-0.17, 0.17]) {
-      parts.push(buildPart(strip, tx, 0.028, 0));
+    const strip = new THREE.BoxGeometry(0.095, 0.014, 1.16);
+    for (const tx of [-0.275, 0, 0.275]) {
+      parts.push(buildPart(strip, tx, 0.032, 0));
     }
     strip.dispose();
     return mergeParts(parts);
@@ -232,9 +232,9 @@ export class FarmSystem {
     const awn = new THREE.ConeGeometry(0.016, 0.09, 4);
     awn.translate(0, 0.24, 0);
 
-    for (const sx of this.rowOffsets) {
-      for (const sz of this.rowOffsets) {
-        for (let c = 0; c < 2; c += 1) {
+    for (const sx of [-0.38, 0, 0.38]) {
+      for (const sz of [-0.38, 0, 0.38]) {
+        for (let c = 0; c < 3; c += 1) {
           const seed = sx * 19.3 + sz * 11.7 + c * 3.1;
           const ox = sx + Math.sin(seed) * 0.055;
           const oz = sz + Math.cos(seed * 1.3) * 0.055;
@@ -266,9 +266,9 @@ export class FarmSystem {
     const parts = [];
     const stub = new THREE.CylinderGeometry(0.012, 0.020, 0.12, 4);
     stub.translate(0, 0.06, 0);
-    for (const sx of this.rowOffsets) {
-      for (const sz of this.rowOffsets) {
-        for (let c = 0; c < 2; c += 1) {
+    for (const sx of [-0.38, 0, 0.38]) {
+      for (const sz of [-0.38, 0, 0.38]) {
+        for (let c = 0; c < 3; c += 1) {
           const seed = sx * 13 + sz * 17 + c * 2.7;
           const ox = sx + Math.sin(seed) * 0.05;
           const oz = sz + Math.cos(seed) * 0.05;
@@ -309,6 +309,12 @@ export class FarmSystem {
     this.particles.push(pt);
   }
 
+  getPlotAt(worldX, worldZ) {
+    const gx = this._snap(worldX);
+    const gz = this._snap(worldZ);
+    return this.plots.get(this._key(gx, gz)) || null;
+  }
+
   _snap(val) {
     return Math.round(val / this.plotSize) * this.plotSize;
   }
@@ -327,7 +333,7 @@ export class FarmSystem {
     let plot = this.plots.get(key);
 
     if (equipmentType === 'restore') {
-      return this.restoreGrassAt(gx, gz) ? 'restored' : null;
+      return this.restoreGrassAt(gx, gz, world) ? 'restored' : null;
     }
 
     if (equipmentType === 'plow') {
@@ -336,6 +342,7 @@ export class FarmSystem {
       const alignEW = Math.abs(Math.sin(tractorYaw)) > Math.abs(Math.cos(tractorYaw));
       plot = this._createPlot(key, gx, gz, y, alignEW);
       this.plots.set(key, plot);
+      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
       this._spawnBurst(gx, y + 0.12, gz, 0x6b4423, 10, 2.3);
       return 'tilled';
     }
@@ -365,7 +372,7 @@ export class FarmSystem {
     return null;
   }
 
-  restoreGrassAt(worldX, worldZ) {
+  restoreGrassAt(worldX, worldZ, world = null) {
     const gx = this._snap(worldX);
     const gz = this._snap(worldZ);
     const key = this._key(gx, gz);
@@ -374,6 +381,7 @@ export class FarmSystem {
 
     this.scene?.remove?.(plot.group);
     this.plots.delete(key);
+    world?.restoreFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
     this._spawnBurst(gx, plot.y + 0.14, gz, 0x4ade80, 10, 1.8);
     return true;
   }
@@ -552,6 +560,7 @@ export class FarmSystem {
         this._buildRipeCrops(plot);
       }
       this.plots.set(key, plot);
+      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
     }
   }
 
@@ -691,9 +700,10 @@ export class FarmSystem {
     this._spawnBurst(plot.gx, plot.y + 0.45, plot.gz, 0xfacc15, 9, 2.2);
   }
 
-  harvestRipeAt(x, z, maxDist = 1.35) {
+  harvestRipeAt(x, z, maxDist = 1.35, maxPlots = Infinity) {
     let count = 0;
     for (const plot of this.plots.values()) {
+      if (count >= maxPlots) break;
       if (plot.stage !== 'ripe') continue;
       const dx = x - plot.gx;
       const dz = z - plot.gz;
@@ -755,14 +765,6 @@ export class FarmSystem {
           const wave = this.elapsed * 2.5 + plot.gx * 0.9 + plot.gz * 0.7;
           plot.details.rotation.z = Math.sin(wave) * 0.055;
           plot.details.rotation.x = Math.cos(wave * 0.8) * 0.022;
-        }
-        if (playerPos) {
-          const dx = playerPos.x - plot.gx;
-          const dz = playerPos.z - plot.gz;
-          if (dx * dx + dz * dz <= 1.05 * 1.05) {
-            this._harvestPlot(plot);
-            harvested += 1;
-          }
         }
       }
     }

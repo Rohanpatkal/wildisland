@@ -19,6 +19,12 @@ export class ZombieWaveManager {
     this.blasts = [];
     this.kills = 0;
     this.nextNetId = 1;
+    this.difficultySpec = options.difficulty || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+      waveCountMult: 1.0,
+    };
 
     const gameCfg = this.configManager.getDomain('game');
     this.minDelayMinutes = Number(gameCfg.zombieMinDelayMin ?? 5);
@@ -351,7 +357,7 @@ export class ZombieWaveManager {
     }
   }
 
-  update(dt, playerPos, cameraPos, world, reducedMotion = false, attackRangeOverride = null, remoteTargets = []) {
+  update(dt, playerPos, cameraPos, world, reducedMotion = false, attackRangeOverride = null, remoteTargets = [], pirateTargets = []) {
     let waveStarted = false;
     let waveEnded = false;
     let fuseStarted = false;
@@ -384,7 +390,8 @@ export class ZombieWaveManager {
         waveStarted = true;
       }
     } else {
-      const maxAlive = Math.min(12, 5 + this.waveNumber * 2);
+      const countMult = Math.max(0.5, Number(this.difficultySpec?.waveCountMult ?? 1.0));
+      const maxAlive = Math.min(18, Math.round((5 + this.waveNumber * 2) * countMult));
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.zombies.filter((z) => !z.dead).length < maxAlive && targets.length > 0) {
         const chosen = targets[this.spawnIndex % targets.length].pos;
@@ -400,11 +407,20 @@ export class ZombieWaveManager {
     let playerDamage = 0;
     const remotePlayerHits = [];
 
+    const combatTargets = [...targets];
+    if (Array.isArray(pirateTargets)) {
+      for (const pt of pirateTargets) {
+        if (pt && !pt.dead && pt.pos) {
+          combatTargets.push(pt);
+        }
+      }
+    }
+
     for (let i = this.zombies.length - 1; i >= 0; i -= 1) {
       const z = this.zombies[i];
-      let nearestTarget = targets[0] || { peerId: null, pos: playerPos, reach: attackRangeOverride };
+      let nearestTarget = combatTargets[0] || { peerId: null, pos: playerPos, reach: attackRangeOverride };
       let bestDistSq = Infinity;
-      for (const t of targets) {
+      for (const t of combatTargets) {
         const dSq =
           (t.pos.x - z.mesh.position.x) ** 2 + (t.pos.z - z.mesh.position.z) ** 2;
         if (dSq < bestDistSq) {
@@ -427,7 +443,9 @@ export class ZombieWaveManager {
         nearestTarget.reach
       );
       if (dmg > 0) {
-        if (nearestTarget.peerId) {
+        if (nearestTarget.pirate) {
+          nearestTarget.pirate.takeDamage?.(dmg, false, z.mesh.position);
+        } else if (nearestTarget.peerId) {
           remotePlayerHits.push({
             peerId: nearestTarget.peerId,
             damage: dmg,
@@ -583,11 +601,29 @@ export class ZombieWaveManager {
 
       const { model, animations } = this.assets.createInstance('zombie');
       const floorY = world.getFloorY(x, z);
-      const zombie = new Zombie(x, z, model, animations, floorY, variant, this.nextNetId++);
+      const zombie = new Zombie(
+        x,
+        z,
+        model,
+        animations,
+        floorY,
+        variant,
+        this.nextNetId++,
+        this.difficultySpec
+      );
       this.scene?.add?.(zombie.mesh);
       this.zombies.push(zombie);
       return;
     }
+  }
+
+  setDifficulty(spec) {
+    this.difficultySpec = spec || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+      waveCountMult: 1.0,
+    };
   }
 
   dispose() {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { defaultConfigManager } from '../core/ConfigManager.js';
 import { clamp, clampToIsland, lerp } from '../lib/MathUtils.js';
-import { BaseVehicle } from '../systems/vehicles/BaseVehicle.js';
+import { BaseVehicle, computeSeatLocalOffset, rigVehicleControls } from '../systems/vehicles/BaseVehicle.js';
 import { enhanceMachineryMaterials, FarmEquipment } from '../systems/vehicles/FarmEquipment.js';
 
 /**
@@ -11,34 +11,32 @@ import { enhanceMachineryMaterials, FarmEquipment } from '../systems/vehicles/Fa
 export class Tractor extends BaseVehicle {
   constructor(model = null, options = {}) {
     const configManager = options.configManager || defaultConfigManager;
-    const spec = configManager.get('vehicles', 'tractor', {});
+    const variant = options.variant || 'tractor';
+    const spec = configManager.get('vehicles', variant, {});
 
     super({
       configManager,
-      radius: Number(spec.radius ?? 1.45),
-      maxFuel: Number(spec.maxFuel ?? 300),
-      maxHealth: Number(spec.maxHealth ?? 100),
-      exitOffset: 2.1,
+      radius: Number(options.radius ?? spec.radius ?? 1.45),
+      maxFuel: Number(options.maxFuel ?? spec.maxFuel ?? 300),
+      maxHealth: Number(options.maxHealth ?? spec.maxHealth ?? 100),
+      exitOffset: Number(options.exitOffset ?? 2.1),
       nearDistance: 3.2,
       boundaryMargin: 1.5,
     });
 
+    this.id = options.id || variant;
+    this.variant = variant;
+    this.displayName = options.displayName || spec.name || 'Vintage Tractor';
+    this.workSpeedFactor = Number(options.workSpeedFactor ?? spec.workSpeedFactor ?? 0.62);
+    this.frontWheelRadius = Number(options.frontWheelRadius ?? spec.frontWheelRadius ?? 0.34);
+    this.rearWheelRadius = Number(options.rearWheelRadius ?? spec.rearWheelRadius ?? 0.58);
+
     this.mesh = model || this._createFallbackMesh();
     enhanceMachineryMaterials(this.mesh);
     this.hitchNode = this.mesh.getObjectByName('TractorHitch') || null;
-    this.seatNode = this.mesh.getObjectByName('SeatBase') || null;
-    this.seatLocalPos = new THREE.Vector3(0, 1.13, 0.78);
-    if (this.seatNode?.geometry) {
-      this.seatNode.geometry.computeBoundingBox();
-      const bb = this.seatNode.geometry.boundingBox;
-      if (bb) {
-        this.seatLocalPos.set(
-          (bb.min.x + bb.max.x) * 0.5,
-          bb.max.y,
-          (bb.min.z + bb.max.z) * 0.5
-        );
-      }
-    }
+    const { seatNode, seatLocalPos } = computeSeatLocalOffset(this.mesh, new THREE.Vector3(0, 1.13, 0.78));
+    this.seatNode = seatNode;
+    this.seatLocalPos = seatLocalPos;
     this._seatWorldPos = new THREE.Vector3();
     this._seatRootLocal = null;
     this.steerAngle = 0;
@@ -49,7 +47,8 @@ export class Tractor extends BaseVehicle {
     this.chugTime = 0;
     this.owned = true;
     this.toolActive = false;
-    this.maxRoadSpeed = Number(spec.maxRoadSpeed ?? 4.6);
+    this.baseMaxRoadSpeed = Number(options.maxRoadSpeed ?? spec.maxRoadSpeed ?? 4.6);
+    this.maxRoadSpeed = this.baseMaxRoadSpeed;
     this.attachedEquipment = null;
 
     this.frontKnuckles = [];
@@ -81,62 +80,11 @@ export class Tractor extends BaseVehicle {
   }
 
   _setupVisualRig() {
-    const wrapWheelPair = (tireName, rimName) => {
-      const tire = this.mesh.getObjectByName(tireName);
-      const rim = this.mesh.getObjectByName(rimName);
-      if (!tire || !tire.parent) return null;
-
-      const parent = tire.parent;
-      const hubPos = tire.position.clone();
-      const knuckle = new THREE.Group();
-      knuckle.position.copy(hubPos);
-
-      const spin = new THREE.Group();
-      knuckle.add(spin);
-      parent.add(knuckle);
-
-      tire.position.set(0, 0, 0);
-      spin.add(tire);
-      if (rim) {
-        rim.position.sub(hubPos);
-        spin.add(rim);
-      }
-      return { knuckle, spin };
-    };
-
-    for (const side of ['-1', '1']) {
-      const front = wrapWheelPair(`FrontTire_${side}`, `FrontRim_${side}`);
-      if (front) {
-        this.frontKnuckles.push(front.knuckle);
-        this.frontWheelSpins.push(front.spin);
-      }
-      const rear = wrapWheelPair(`RearTire_${side}`, `RearRim_${side}`);
-      if (rear) {
-        this.rearWheelSpins.push(rear.spin);
-      }
-    }
-
-    const sw = this.mesh.getObjectByName('SteeringWheel');
-    if (sw && sw.parent) {
-      const parent = sw.parent;
-      const pivot = new THREE.Group();
-      pivot.position.copy(sw.position);
-      pivot.quaternion.copy(sw.quaternion);
-      parent.add(pivot);
-
-      const roller = new THREE.Group();
-      pivot.add(roller);
-
-      const pivotInv = pivot.quaternion.clone().invert();
-      for (const partName of ['SteeringWheel', 'SteeringSpoke_0', 'SteeringSpoke_1']) {
-        const part = this.mesh.getObjectByName(partName);
-        if (!part) continue;
-        part.position.sub(pivot.position);
-        part.quaternion.premultiply(pivotInv);
-        roller.add(part);
-      }
-      this.steeringWheelPivot = roller;
-    }
+    const rig = rigVehicleControls(this.mesh);
+    this.frontKnuckles = rig.frontKnuckles;
+    this.frontWheelSpins = rig.frontWheelSpins;
+    this.rearWheelSpins = rig.rearWheelSpins;
+    this.steeringWheelPivot = rig.steeringWheelPivot;
   }
 
   setOwned(owned) {
@@ -269,8 +217,10 @@ export class Tractor extends BaseVehicle {
       return { x: this.mesh.position.x, z: this.mesh.position.z };
     }
     const workYaw = this.yaw + this.implementSway * 0.7;
-    const backX = Math.sin(workYaw) * 2.15;
-    const backZ = Math.cos(workYaw) * 2.15;
+    const backOffset =
+      this.attachedEquipment.tier === 'high' ? 2.55 : this.attachedEquipment.tier === 'medium' ? 2.35 : 2.15;
+    const backX = Math.sin(workYaw) * backOffset;
+    const backZ = Math.cos(workYaw) * backOffset;
     return {
       x: this.mesh.position.x + backX,
       z: this.mesh.position.z + backZ,
@@ -281,20 +231,22 @@ export class Tractor extends BaseVehicle {
     const { forward, right } = input.getMoveAxes();
     const creep = Boolean(input.isSprinting?.());
     const limpFactor = Math.min(this.fuel <= 0 ? 0.35 : 1.0, this.health <= 0 ? 0.38 : 1.0);
+    const eqHeavy = this.attachedEquipment?.heavySpeedFactor ?? 1.0;
     const maxForward =
       (creep
-        ? this.maxRoadSpeed * 0.40
+        ? this.maxRoadSpeed * 0.40 * eqHeavy
         : this.attachedEquipment
-          ? this.maxRoadSpeed * 0.62
+          ? this.maxRoadSpeed * this.workSpeedFactor * eqHeavy
           : this.maxRoadSpeed) * limpFactor;
-    const maxReverse = (creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46) * limpFactor;
+    const maxReverse = (creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46 * eqHeavy) * limpFactor;
     const accel = Math.max(2.5, this.maxRoadSpeed);
     const reverseAccel = Math.max(2.0, this.maxRoadSpeed * 0.78);
     const drag = 3.8;
 
     const prevSpeed = this.speed;
     if (Math.abs(this.speed) > 0.25) {
-      const workLoad = this.toolActive ? 1.25 : 1.0;
+      const eqFuelLoad = this.attachedEquipment?.fuelLoadMultiplier ?? 1.0;
+      const workLoad = (this.toolActive ? 1.25 : 1.0) * eqFuelLoad;
       const moveRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxRoadSpeed));
       this.fuel = Math.max(0, this.fuel - 0.55 * workLoad * (0.4 + 0.6 * moveRatio) * dt);
     }
@@ -371,10 +323,10 @@ export class Tractor extends BaseVehicle {
       knuckle.rotation.y = this.steerAngle;
     }
     for (const spin of this.frontWheelSpins) {
-      spin.rotation.x -= distanceMoved / 0.34;
+      spin.rotation.x -= distanceMoved / this.frontWheelRadius;
     }
     for (const spin of this.rearWheelSpins) {
-      spin.rotation.x -= distanceMoved / 0.58;
+      spin.rotation.x -= distanceMoved / this.rearWheelRadius;
     }
     if (this.steeringWheelPivot) {
       this.steeringWheelPivot.rotation.y = this.steerAngle * 2.4;

@@ -9,6 +9,7 @@ export class MarketSystem {
   constructor(configManager = defaultConfigManager) {
     this.shiftDuration = Number(configManager.get('game', 'marketShiftSeconds', 50));
     this.shiftTimer = this.shiftDuration;
+    this.difficultyMultiplier = 1.0;
     this.multipliers = {
       crop: 1.0,
       wood: 1.0,
@@ -18,21 +19,36 @@ export class MarketSystem {
     this.shiftCount = 0;
   }
 
+  setDifficultyMultiplier(mult = 1.0) {
+    this.difficultyMultiplier = Math.max(0.25, Number(mult) || 1.0);
+  }
+
   advanceMarket() {
     this.shiftTimer = this.shiftDuration;
     this.shiftCount += 1;
 
     const keys = Object.keys(SELL_VALUES);
-    // Guarantee periodic wheat surges as well as other commodities
-    const hotIndex =
-      this.shiftCount % 2 === 1 ? keys.indexOf('crop') : Math.floor(Math.random() * keys.length);
+    const cropIdx = keys.indexOf('crop');
+    // Guarantee periodic wheat surges on odd shifts and wheat market dips on even shifts
+    let hotIndex =
+      this.shiftCount % 2 === 1 && cropIdx >= 0 ? cropIdx : Math.floor(Math.random() * keys.length);
+    if (this.shiftCount % 2 === 0 && cropIdx >= 0 && keys.length > 1) {
+      const others = keys.map((_, idx) => idx).filter((idx) => idx !== cropIdx);
+      hotIndex = others[Math.floor(Math.random() * others.length)];
+    }
+    const lowIndex =
+      this.shiftCount % 2 === 0 && cropIdx >= 0
+        ? cropIdx
+        : (hotIndex + 1 + Math.floor(Math.random() * Math.max(1, keys.length - 1))) % keys.length;
 
     for (let i = 0; i < keys.length; i += 1) {
       const k = keys[i];
       if (i === hotIndex) {
         this.multipliers[k] = Number((1.55 + Math.random() * 0.30).toFixed(2));
+      } else if (i === lowIndex) {
+        this.multipliers[k] = Number((0.62 + Math.random() * 0.20).toFixed(2));
       } else {
-        this.multipliers[k] = Number((0.72 + Math.random() * 0.62).toFixed(2));
+        this.multipliers[k] = Number((0.76 + Math.random() * 0.56).toFixed(2));
       }
     }
 
@@ -63,7 +79,7 @@ export class MarketSystem {
   getPrice(id) {
     const base = SELL_VALUES[id] || 0;
     const mult = this.multipliers[id] ?? 1.0;
-    return Math.max(1, Math.round(base * mult));
+    return Math.max(1, Math.round(base * mult * this.difficultyMultiplier));
   }
 
   getMultiplier(id) {

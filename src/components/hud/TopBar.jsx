@@ -38,7 +38,10 @@ export function TopBar() {
   const inv = useUISlice('inventory');
   const pause = useUISlice('pause');
   const shop = useUISlice('shop');
+  const save = useUISlice('save');
   const actions = defaultUIStore.actions;
+
+  if (!save.hasActiveWorld) return null;
 
   const summary = mp.summary || {};
   const isLive = summary.mode === 'host' || (summary.mode === 'client' && summary.status === 'connected');
@@ -183,7 +186,7 @@ export function TopBar() {
           id="bag-toggle"
           className="hud-button"
           type="button"
-          title="Inventory (I)"
+          title="Inventory (E)"
           aria-expanded={inv.open}
           aria-controls="inventory-menu"
           onClick={() => actions.onToggleInventory?.()}

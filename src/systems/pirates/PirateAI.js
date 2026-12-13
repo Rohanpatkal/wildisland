@@ -1,3 +1,4 @@
+import { defaultConfigManager } from '../../core/ConfigManager.js';
 import { shortestAngleDiff } from '../../lib/MathUtils.js';
 
 /**
@@ -17,6 +18,7 @@ export function stepPirateAI(
     onStealLoot = null,
     attackRangeOverride = 0,
     cameraPos = null,
+    zombies = [],
   }
 ) {
   pirate.fenceAttackEvent = null;
@@ -49,8 +51,15 @@ export function stepPirateAI(
   if (pirate.attackCooldown > 0) pirate.attackCooldown = Math.max(0, pirate.attackCooldown - dt);
   if (pirate.lootCooldown > 0) pirate.lootCooldown = Math.max(0, pirate.lootCooldown - dt);
 
+  const oceanLevel = Number(defaultConfigManager.get('world', 'oceanLevel', -0.26));
   const floorY = getFloorY ? getFloorY(pirate.mesh.position.x, pirate.mesh.position.z) : 0;
-  pirate.mesh.position.y = Math.max(-0.26, floorY);
+  pirate.inSwimWater = floorY < oceanLevel - 0.68;
+  pirate._swimClock = (pirate._swimClock || 0) + dt;
+  if (pirate.inSwimWater) {
+    pirate.mesh.position.y = oceanLevel - 0.92 + Math.sin(pirate._swimClock * 3.2) * 0.035;
+  } else {
+    pirate.mesh.position.y = Math.max(oceanLevel - 0.68, floorY);
+  }
 
   // Escape back to home boat cleanly
   if (raidPhase === 'Escape' || pirate.returningLoot) {
@@ -70,16 +79,69 @@ export function stepPirateAI(
   const meleeReach = Math.max(pirate.attackRange, attackRangeOverride || 0);
   const hasLootCapacity = pirate.roleSpec.carryCapacity && pirate.carriedTotal < pirate.roleSpec.carryCapacity;
 
-  // Close-quarters melee combat
+  let nearestZombie = null;
+  let nearestZombieDist = Infinity;
+  for (const z of zombies) {
+    if (!z || z.dead || !z.mesh) continue;
+    const d = Math.hypot(z.mesh.position.x - pirate.mesh.position.x, z.mesh.position.z - pirate.mesh.position.z);
+    if (d < nearestZombieDist) {
+      nearestZombieDist = d;
+      nearestZombie = z;
+    }
+  }
+
+  // Attack nearby Zombies directly with cutlass
+  if (nearestZombie && nearestZombieDist <= Math.max(pirate.attackRange, 1.95)) {
+    pirate.aiState = 'Combat';
+    const dxZ = nearestZombie.mesh.position.x - pirate.mesh.position.x;
+    const dzZ = nearestZombie.mesh.position.z - pirate.mesh.position.z;
+    const faceYaw = Math.atan2(-dxZ, -dzZ);
+    pirate.yaw += shortestAngleDiff(pirate.yaw, faceYaw) * Math.min(1, dt * 12);
+    pirate.mesh.rotation.y = pirate.yaw;
+    if (pirate.attackCooldown <= 0) {
+      pirate.attackCooldown = 1.1;
+      pirate._playState('Attack', 0.1, true);
+      const zHit = nearestZombie.takeDamage?.(pirate.damage, false, pirate.mesh.position);
+      if (zHit?.killed) {
+        return {
+          playerDamage: 0,
+          killedZombie: { x: nearestZombie.mesh.position.x, z: nearestZombie.mesh.position.z },
+        };
+      }
+    }
+    return { playerDamage: 0 };
+  }
+
+  // Close-quarters melee combat against Player
   if (distP <= meleeReach) {
     pirate.aiState = 'Combat';
     const faceYaw = Math.atan2(-dxP, -dzP);
     pirate.yaw += shortestAngleDiff(pirate.yaw, faceYaw) * Math.min(1, dt * 12);
     pirate.mesh.rotation.y = pirate.yaw;
     if (pirate.attackCooldown <= 0) {
-      pirate.attackCooldown = 1.35;
+      pirate.attackCooldown = 1.25;
       pirate._playState('Attack', 0.1, true);
       return { playerDamage: pirate.damage };
+    }
+    return { playerDamage: 0 };
+  }
+
+  // Pursue detected Zombies if nearby (or closer than Player)
+  const zAggroRange = pirate.role === 'looter' ? 8.5 : Math.min(pirate.detectRange, 20);
+  if (nearestZombie && nearestZombieDist <= zAggroRange && (nearestZombieDist < distP + 1.5 || distP > meleeReach + 2.5)) {
+    pirate.aiState = 'Combat';
+    const blockedFenceId = pirate._moveTowardPoint(
+      nearestZombie.mesh.position.x,
+      nearestZombie.mesh.position.z,
+      dt,
+      obstacles,
+      peers,
+      1.08
+    );
+    if (blockedFenceId && pirate.attackCooldown <= 0) {
+      pirate.attackCooldown = 1.25;
+      pirate._playState('Attack', 0.1, true);
+      pirate.fenceAttackEvent = { fenceId: blockedFenceId, damage: Math.round(pirate.damage * 1.35) };
     }
     return { playerDamage: 0 };
   }
@@ -97,7 +159,10 @@ export function stepPirateAI(
       }
     }
     if (bestDistSq <= 2.4 * 2.4) {
-      pirate._playState('Idle', 0.15);
+      pirate._playState(pirate.inSwimWater && pirate.actions?.Swim ? 'Swim' : 'Idle', 0.15);
+      if (pirate.inSwimWater && pirate.actions?.Swim) {
+        pirate.actions.Swim.timeScale = 0.55;
+      }
       if (pirate.lootCooldown <= 0 && onStealLoot) {
         pirate.lootCooldown = 2.6;
         const stolen = onStealLoot(pirate, best);
@@ -131,7 +196,10 @@ export function stepPirateAI(
       if (dLooter > 3.2) {
         pirate._moveTowardPoint(activeLooter.mesh.position.x, activeLooter.mesh.position.z, dt, obstacles, peers, 0.95);
       } else {
-        pirate._playState('Idle', 0.2);
+        pirate._playState(pirate.inSwimWater && pirate.actions?.Swim ? 'Swim' : 'Idle', 0.2);
+        if (pirate.inSwimWater && pirate.actions?.Swim) {
+          pirate.actions.Swim.timeScale = 0.55;
+        }
       }
       return { playerDamage: 0 };
     }

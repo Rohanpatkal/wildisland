@@ -6,6 +6,7 @@
   "description": "A simple, accessible 3D game starter built with Three.js and Vite.",
   "scripts": {
     "dev": "vite",
+    "admin": "vite --port 5174 --open /admin.html",
     "build": "vite build",
     "preview": "vite preview",
     "build:assets": "blender --background --python scripts/build_blender_assets.py",

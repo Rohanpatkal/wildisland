@@ -56,7 +56,7 @@ export class CameraController {
     if (Number.isFinite(vehicleYaw)) {
       this.moveYaw = vehicleYaw;
     }
-    if (mode === 'tractor') {
+    if (mode === 'tractor' || mode === 'harvester') {
       this.cameraPitch = clamp(this.cameraPitch, 0.24, 0.45);
       this.tractorCamLookHoldTimer = 0;
     }
@@ -122,7 +122,7 @@ export class CameraController {
       }
     }
 
-    if (drivingMode === 'tractor' && tractor) {
+    if ((drivingMode === 'tractor' || drivingMode === 'harvester') && tractor) {
       const userLooked = Math.abs(mouseX) > 1.2 || Math.abs(mouseY) > 1.2 || turn !== 0 || freeLook;
       if (userLooked) {
         this.tractorCamLookHoldTimer = 1.4;
@@ -200,11 +200,13 @@ export class CameraController {
     const activeDist =
       drivingMode === 'tank'
         ? Math.max(this.cameraDistance, 10.0)
-        : drivingMode === 'tractor' || drivingMode === 'vehicle'
-          ? Math.max(this.cameraDistance, 8.2)
-          : adsActive
-            ? Math.min(this.cameraDistance, 3.0)
-            : this.cameraDistance;
+        : drivingMode === 'harvester'
+          ? Math.max(this.cameraDistance, 9.2)
+          : drivingMode === 'tractor' || drivingMode === 'vehicle'
+            ? Math.max(this.cameraDistance, 8.2)
+            : adsActive
+              ? Math.min(this.cameraDistance, 3.0)
+              : this.cameraDistance;
 
     const shoulderOffset = !drivingMode ? (adsActive ? 0.62 : hasWeapon ? 0.48 : 0.32) : 0;
     const rightX = Math.cos(viewYaw) * shoulderOffset;
