@@ -190,4 +190,40 @@ export class Inventory {
     }
     return { dropped: true, id: droppedId, count: 1, meta };
   }
+
+  /**
+   * Removes a percentage of total item units across inventory (e.g. 10% on pirate death).
+   * Prefers stackable/multi-count slots first so unique 1-count tools are spared when possible.
+   */
+  removePercentageOfItems(fraction = 0.1) {
+    const frac = Math.max(0, Math.min(1, Number(fraction) || 0));
+    let totalUnits = 0;
+    for (const slot of this.slots) {
+      if (slot && slot.count > 0) totalUnits += slot.count;
+    }
+    if (totalUnits <= 0 || frac <= 0) {
+      return { lostCount: 0, remainingCount: totalUnits };
+    }
+    const toLose = Math.min(totalUnits, Math.max(1, Math.round(totalUnits * frac)));
+    let removed = 0;
+    while (removed < toLose) {
+      const multiSlots = [];
+      const anySlots = [];
+      for (let i = 0; i < this.totalSize; i += 1) {
+        const s = this.slots[i];
+        if (!s || s.count <= 0) continue;
+        anySlots.push(i);
+        if (s.count > 1) multiSlots.push(i);
+      }
+      const pool = multiSlots.length > 0 ? multiSlots : anySlots;
+      if (pool.length === 0) break;
+      const pickIdx = pool[Math.floor(Math.random() * pool.length)];
+      this.slots[pickIdx].count -= 1;
+      if (this.slots[pickIdx].count <= 0) {
+        this.slots[pickIdx] = null;
+      }
+      removed += 1;
+    }
+    return { lostCount: removed, remainingCount: totalUnits - removed };
+  }
 }

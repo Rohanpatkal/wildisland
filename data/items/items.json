@@ -56,6 +56,14 @@
     "toolId": "sickle",
     "description": "Cut ripe golden wheat by hand and collect crops into your bag (Left Click / J)"
   },
+  "hammer": {
+    "id": "hammer",
+    "name": "Builder's Hammer",
+    "icon": "🔨",
+    "maxStack": 1,
+    "toolId": "hammer",
+    "description": "Upgrade Sand Collectors (Lv 1→2→3), reinforce Wooden Fences to Stone Walls, & repair structures (Left Click)"
+  },
   "ammo556": {
     "id": "ammo556",
     "name": "5.56mm Ammo",
@@ -74,44 +82,44 @@
     "id": "wood",
     "name": "Wood Log",
     "icon": "🪵",
-    "maxStack": 64,
-    "description": "Harvested timber (sell at Market for 🪙 6 or fuel Sand Collector)"
+    "maxStack": 5,
+    "description": "Harvested timber (sell at Market for 🪙 4 or fuel Sand Collector)"
   },
   "stone": {
     "id": "stone",
     "name": "Stone",
     "icon": "🪨",
-    "maxStack": 64,
-    "description": "Mined stone (sell at Market for 🪙 8)"
+    "maxStack": 5,
+    "description": "Mined stone (sell at Market for 🪙 6)"
   },
   "gold": {
     "id": "gold",
     "name": "Gold Ore",
     "icon": "✨",
-    "maxStack": 64,
-    "description": "Precious gold ore (sell at Market for 🪙 20)"
+    "maxStack": 5,
+    "description": "Precious gold ore (sell at Market for 🪙 16)"
   },
   "crop": {
     "id": "crop",
     "name": "Wheat Harvest",
     "icon": "🌾",
-    "maxStack": 64,
+    "maxStack": 5,
     "heal": 8,
     "healCap": 100,
-    "description": "Fresh farm crop (sell at Market for 🪙 3 or eat for +8 HP)"
+    "description": "Fresh farm crop (sell at Market for 🪙 6 or eat for +8 HP)"
   },
   "wheatseed": {
     "id": "wheatseed",
     "name": "Wheat Seed Bag",
     "icon": "🌰",
-    "maxStack": 20,
-    "description": "Plant directly on tilled soil (LMB) or refill Tractor Seeder (R)"
+    "maxStack": 5,
+    "description": "Plant directly on tilled soil (LMB) or load Tractor Seed Drill (R · 1 bag = 1 plot)"
   },
   "sapling": {
     "id": "sapling",
     "name": "Pine Sapling",
     "icon": "🌲",
-    "maxStack": 32,
+    "maxStack": 5,
     "placeable": "sapling",
     "description": "Plant on grass to grow a harvestable Pine Tree (LMB Plant)"
   },
@@ -119,7 +127,7 @@
     "id": "decostone",
     "name": "Decorative Stone",
     "icon": "🪨",
-    "maxStack": 64,
+    "maxStack": 5,
     "placeable": "decostone",
     "description": "Place decorative boulders anywhere on the island (LMB Place · RMB Reclaim)"
   },
@@ -127,7 +135,7 @@
     "id": "fence",
     "name": "Wooden Fence",
     "icon": "🪵",
-    "maxStack": 32,
+    "maxStack": 5,
     "placeable": "fence",
     "description": "Defensive fence wall that blocks Zombies (LMB Place · RMB Reclaim)"
   },
@@ -151,7 +159,7 @@
     "id": "bandage",
     "name": "Bandage",
     "icon": "🩹",
-    "maxStack": 10,
+    "maxStack": 5,
     "heal": 10,
     "healCap": 75,
     "description": "Heals +10 HP (up to 75%)"
@@ -178,7 +186,7 @@
     "id": "energydrink",
     "name": "Energy Drink",
     "icon": "🥤",
-    "maxStack": 8,
+    "maxStack": 5,
     "energy": 40,
     "description": "+40 Boost Energy (regen + speed)"
   },

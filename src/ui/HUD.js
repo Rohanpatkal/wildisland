@@ -54,6 +54,7 @@ export class HUD {
       onSetTouchEnabled: (enabled) => this.setTouchEnabled(enabled),
       onSelectHotbarSlot: (slot) => callbacks.onSelectHotbarSlot?.(slot),
       onModalSlotClick: (slotIndex) => this._handleModalSlotClick(slotIndex),
+      onMoveInventorySlot: (fromIndex, toIndex) => this._handleMoveInventorySlot(fromIndex, toIndex),
       onSelectShopTopTab: (tab) => {
         this.store.updateSlice('shop', {
           activeTopTab: tab,
@@ -103,6 +104,7 @@ export class HUD {
           storeLevel,
           parkingFull,
           confirmMinCoins: confirmMin,
+          difficulty: ownership.difficulty || 'normal',
         });
         if (!evalRes.allowed) return;
         if (evalRes.needsConfirm && shop.pendingConfirmItemId !== item.id) {
@@ -133,6 +135,9 @@ export class HUD {
       },
       onSetWorldNameInput: (val) => {
         this.store.updateSlice('save', { worldNameInput: val });
+      },
+      onSetWorldDifficulty: (level) => {
+        this.store.updateSlice('save', { worldDifficulty: level });
       },
       onSetJoinCode: (val) => {
         this.store.updateSlice('mp', { joinCode: String(val || '').toUpperCase() });
@@ -377,6 +382,10 @@ export class HUD {
 
   setMarket(market) {
     this.market = market;
+  }
+
+  setMarketPrices(market) {
+    this.setMarket(market);
   }
 
   _getSellPrice(id) {
@@ -789,6 +798,7 @@ export class HUD {
   _handleModalSlotClick(slotIndex) {
     const invState = this.store.getSlice('inventory');
     if (invState.pickedSlotIndex === null) {
+      if (!invState.slots?.[slotIndex]) return;
       this.store.updateSlice('inventory', { pickedSlotIndex: slotIndex });
       return;
     }
@@ -796,6 +806,19 @@ export class HUD {
     this.store.updateSlice('inventory', { pickedSlotIndex: null });
     if (from !== slotIndex) {
       this.callbacks.onSwapInventorySlots?.(from, slotIndex);
+    }
+  }
+
+  _handleMoveInventorySlot(fromIndex, toIndex) {
+    this.store.updateSlice('inventory', { pickedSlotIndex: null });
+    if (
+      Number.isInteger(fromIndex) &&
+      Number.isInteger(toIndex) &&
+      fromIndex >= 0 &&
+      toIndex >= 0 &&
+      fromIndex !== toIndex
+    ) {
+      this.callbacks.onSwapInventorySlots?.(fromIndex, toIndex);
     }
   }
 

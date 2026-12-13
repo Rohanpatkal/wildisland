@@ -82,7 +82,7 @@ assert.deepEqual(farmVehicles.map((i) => i.id), ['tractor', 'tractor2', 'tractor
 const farmEquipment = buildFarmingSubcategories('farm_equipment', SHOP_CATALOG);
 assert.deepEqual(
   farmEquipment.map((i) => i.id),
-  ['hoe', 'wateringcan', 'sickle', 'plow', 'seeder', 'pump', 'trailer']
+  ['hoe', 'wateringcan', 'sickle', 'plow', 'seeder', 'pump', 'trailer', 'plow2', 'seeder2', 'pump2', 'trailer2', 'plow3', 'seeder3', 'pump3', 'trailer3']
 );
 const farmSeeds = buildFarmingSubcategories('farm_seeds', SHOP_CATALOG);
 assert.deepEqual(farmSeeds.map((i) => i.id), ['wheatseed', 'sapling']);
@@ -93,9 +93,9 @@ assert.deepEqual(
   ['farming', 'defence', 'tools', 'health', 'building']
 );
 const farmingOnly = filterByMasterMenu(SHOP_CATALOG, 'farming');
-assert.ok(farmingOnly.length === 14 && farmingOnly.every((i) => ['farming_vehicles', 'farming_tools', 'seeds'].includes(i.category)));
-assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'tractor')), 208, 'Garage sell price must be 20% lower than 260');
-assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'axe')), 28, 'Garage sell price must be 20% lower than 35');
+assert.ok(farmingOnly.length === 22 && farmingOnly.every((i) => ['farming_vehicles', 'farming_tools', 'seeds'].includes(i.category)));
+assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'tractor')), 304, 'Garage sell price must be 20% lower than 380');
+assert.equal(getOwnedSellValue(SHOP_CATALOG.find((i) => i.id === 'axe')), 44, 'Garage sell price must be 20% lower than 55');
 const trStats = splitInspectorStats(SHOP_CATALOG.find((i) => i.id === 'tractor')?.stats || []);
 assert.ok(trStats.coreStats.length >= 1 && trStats.extraStats.some(([k]) => k === 'Controls'), 'Controls text must go under extraStats behind ⓘ');
 
@@ -140,7 +140,7 @@ const poorEval = evaluatePurchaseAction({
   storeLevel: 2,
 });
 assert.equal(poorEval.allowed, false);
-assert.ok(poorEval.hintText.includes('160'), 'Should state exact deficit coins in hint');
+assert.ok(poorEval.hintText.includes('280'), 'Should state exact deficit coins in hint');
 
 const highValueEval = evaluatePurchaseAction({
   item: tractorItem,

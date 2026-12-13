@@ -30,7 +30,40 @@ export class FarmEquipment {
     const cfg = options.configManager || defaultConfigManager;
     const defaultMaxSupply = Number(cfg.get('farming', 'equipmentMaxSupply', 60));
 
-    this.type = type; // 'plow' | 'seeder' | 'pump' | 'trailer'
+    this.type = type; // 'plow' | 'seeder' | 'pump' | 'trailer' | '*2' (medium) | '*3' (high)
+    this.baseType = options.baseType || (/[23]$/.test(type) ? type.slice(0, -1) : type);
+    this.tier = options.tier || (type.endsWith('3') ? 'high' : type.endsWith('2') ? 'medium' : 'basic');
+    this.areaTiles = Number(
+      options.areaTiles ?? (this.baseType === 'trailer' ? 1 : this.tier === 'high' ? 5 : this.tier === 'medium' ? 3 : 1)
+    );
+    this.harvestRadius = Number(
+      options.harvestRadius ?? (this.type === 'trailer3' ? 3.6 : this.type === 'trailer2' ? 2.6 : 1.55)
+    );
+    this.workWidthLabel =
+      options.workWidthLabel ||
+      (this.tier === 'high'
+        ? this.baseType === 'trailer'
+          ? '3.6 m'
+          : '3.5 m'
+        : this.tier === 'medium'
+          ? this.baseType === 'trailer'
+            ? '2.6 m'
+            : '2.4 m'
+          : '1.15 m');
+    const heavyDefaults = {
+      plow3: 0.68,
+      seeder3: 0.70,
+      pump3: 0.70,
+      trailer3: 0.66,
+      plow2: 0.78,
+      seeder2: 0.80,
+      pump2: 0.80,
+      trailer2: 0.76,
+    };
+    this.heavySpeedFactor = Number(options.heavySpeedFactor ?? heavyDefaults[this.type] ?? 1.0);
+    this.fuelLoadMultiplier = Number(
+      options.fuelLoadMultiplier ?? (this.tier === 'high' ? 1.65 : this.tier === 'medium' ? 1.42 : 1.0)
+    );
     this.name = name;
     this.startX = x;
     this.startZ = z;
@@ -40,12 +73,43 @@ export class FarmEquipment {
     this.yaw = yaw;
     this.attached = false;
     this.owned = true;
-    this.maxSupply = type === 'seeder' || type === 'pump' ? defaultMaxSupply : type === 'trailer' ? 24 : 0;
-    this.supply = type === 'trailer' ? 0 : this.maxSupply;
+    const defaultCap =
+      this.baseType === 'seeder' || this.baseType === 'pump'
+        ? this.tier === 'high'
+          ? 320
+          : this.tier === 'medium'
+            ? 150
+            : defaultMaxSupply
+        : this.baseType === 'trailer'
+          ? this.tier === 'high'
+            ? 128
+            : this.tier === 'medium'
+              ? 64
+              : 24
+          : 0;
+    this.maxSupply = Number(options.maxSupply ?? defaultCap);
+    this.supply = this.baseType === 'trailer' ? 0 : this.maxSupply;
     this.wheelSpins = [];
-    this.wheelRadius = type === 'plow' ? 0.15 : type === 'trailer' ? 0.24 : 0.22;
+    this.wheelRadius =
+      this.baseType === 'plow'
+        ? this.tier === 'high'
+          ? 0.19
+          : this.tier === 'medium'
+            ? 0.17
+            : 0.15
+        : this.baseType === 'trailer'
+          ? this.tier === 'high'
+            ? 0.27
+            : this.tier === 'medium'
+              ? 0.26
+              : 0.24
+          : this.tier === 'high'
+            ? 0.26
+            : this.tier === 'medium'
+              ? 0.25
+              : 0.22;
 
-    this.mesh = model || this._createFallbackMesh(type);
+    this.mesh = model || this._createFallbackMesh(this.baseType);
     enhanceMachineryMaterials(this.mesh);
     this.cropHeap = this.mesh.getObjectByName('TrailerCropHeap') || null;
     this._setupWheelSpins();
@@ -67,23 +131,31 @@ export class FarmEquipment {
 
   _setupWheelSpins() {
     const prefix =
-      this.type === 'plow'
+      this.baseType === 'plow'
         ? 'PlowWheel'
-        : this.type === 'seeder'
+        : this.baseType === 'seeder'
           ? 'SeederWheel'
-          : this.type === 'trailer'
+          : this.baseType === 'trailer'
             ? 'TrailerWheel'
             : 'PumpWheel';
-    for (const side of ['-1', '1']) {
-      const wheel = this.mesh.getObjectByName(`${prefix}_${side}`);
-      if (wheel && wheel.parent) {
-        const parent = wheel.parent;
-        const spin = new THREE.Group();
-        spin.position.copy(wheel.position);
-        parent.add(spin);
-        wheel.position.set(0, 0, 0);
-        spin.add(wheel);
-        this.wheelSpins.push(spin);
+    const prefixes =
+      this.baseType === 'trailer'
+        ? [prefix, `${prefix}2`, `${prefix}3`]
+        : this.baseType === 'pump'
+          ? [prefix, `${prefix}2`]
+          : [prefix];
+    for (const p of prefixes) {
+      for (const side of ['-1', '1']) {
+        const wheel = this.mesh.getObjectByName(`${p}_${side}`);
+        if (wheel && wheel.parent) {
+          const parent = wheel.parent;
+          const spin = new THREE.Group();
+          spin.position.copy(wheel.position);
+          parent.add(spin);
+          wheel.position.set(0, 0, 0);
+          spin.add(wheel);
+          this.wheelSpins.push(spin);
+        }
       }
     }
   }
@@ -100,7 +172,7 @@ export class FarmEquipment {
   }
 
   loadCargo(amount = 1) {
-    if (this.type !== 'trailer' || amount <= 0) return 0;
+    if (this.baseType !== 'trailer' || amount <= 0) return 0;
     const space = Math.max(0, this.maxSupply - this.supply);
     const added = Math.min(space, amount);
     if (added > 0) {
@@ -111,7 +183,7 @@ export class FarmEquipment {
   }
 
   unloadAllCargo() {
-    if (this.type !== 'trailer') return 0;
+    if (this.baseType !== 'trailer') return 0;
     const qty = this.supply;
     this.supply = 0;
     this._syncCargoVisual();
@@ -151,10 +223,16 @@ export class FarmEquipment {
     return true;
   }
 
-  refillSupply() {
+  refillSupply(amount = null) {
     if (this.maxSupply <= 0) return false;
     if (this.supply >= this.maxSupply) return false;
-    this.supply = this.maxSupply;
+    if (amount === null || amount === undefined) {
+      this.supply = this.maxSupply;
+    } else {
+      const add = Math.max(0, Math.floor(Number(amount) || 0));
+      if (add <= 0) return false;
+      this.supply = Math.min(this.maxSupply, this.supply + add);
+    }
     this._syncCargoVisual();
     return true;
   }
@@ -165,7 +243,7 @@ export class FarmEquipment {
       scene.add(this.mesh);
     }
     this.attached = false;
-    this.supply = this.type === 'trailer' ? 0 : this.maxSupply;
+    this.supply = this.baseType === 'trailer' ? 0 : this.maxSupply;
     this._syncCargoVisual();
     this.x = x;
     this.z = z;

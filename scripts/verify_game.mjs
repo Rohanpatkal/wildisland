@@ -303,17 +303,17 @@ collector.update(10, true);
 assert.equal(collector.sandProgress, 0, 'Sand Collector must not work without Wood fuel');
 assert.equal(collector.canExpand(), false);
 
-assert.equal(collector.addFuel(2), 2, 'Adding 2 Wood logs fills Sand Collector fuel to 100%');
+assert.equal(collector.addFuel(2), 2, 'Adding 2 Wood logs fills Level 1 Sand Collector fuel to 100%');
 assert.equal(collector.fuel, 100);
-for (let i = 0; i < 40; i += 1) {
-  collector.update(0.5, true);
+for (let i = 0; i < 10; i += 1) {
+  collector.update(30, true);
 }
-assert.equal(collector.canExpand(), true, 'Fueled Sand Collector should reach 100% sand progress');
-assert.ok(collector.fuel < 100, 'Fuel should drain while dredging sand');
+assert.equal(collector.canExpand(), true, 'Fueled Sand Collector should reach 100% sand progress within ~4.5m cycle');
+assert.ok(collector.fuel <= 5, 'Single Wood load should gradually drain over the cycle');
 const exp = collector.triggerExpand();
 assert.ok(exp && exp.boost > 0);
-assert.equal(collector.completed, true, 'Sand Collector completes its 1-tile limit until repositioned');
-assert.equal(collector.triggerExpand(), false, 'Cannot expand twice without picking up and repositioning');
+assert.equal(collector.completed, true, 'Sand Collector completes its 1-tile cycle until restarted or relocated');
+assert.equal(collector.triggerExpand(), false, 'Cannot expand twice without restarting or picking up');
 const rBefore = getCoastRadius(1.05, GAME_SETTINGS.world.islandRadius, []);
 const rAfter = getCoastRadius(1.05, GAME_SETTINGS.world.islandRadius, [exp]);
 assert.ok(rAfter > rBefore + 4.5, 'Island radius should expand significantly near Sand Collector');
@@ -332,7 +332,7 @@ assert.ok(islandMesh.geometry.attributes.position.count > 2000);
 
 const expectedGlbs = [
   'player.glb', 'pine_tree.glb', 'rock.glb', 'gold_rock.glb', 'rifle.glb', 'pistol.glb',
-  'axe.glb', 'pickaxe.glb', 'store_house.glb', 'vehicle.glb', 'tank.glb', 'water_pool.glb',
+  'axe.glb', 'pickaxe.glb', 'hammer.glb', 'store_house.glb', 'vehicle.glb', 'tank.glb', 'water_pool.glb',
   'zombie.glb', 'tractor.glb', 'tractor_plow.glb', 'tractor_seeder.glb', 'tractor_pump.glb',
   'tractor_trailer.glb', 'storage_silo.glb', 'sand_collector.glb', 'wooden_fence.glb',
   'volcano_island.glb', 'pirate_boat_small.glb', 'pirate_ship_medium.glb',

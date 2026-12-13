@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { Inventory, ITEMS } from '../../src/entities/Inventory.js';
+import { getDifficultyShopPrice, getDifficultySpec, getDifficultyUpgradeCost } from '../../src/config/difficulty.js';
 import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES, STORE_LEVELS } from '../../src/entities/ShopCatalog.js';
 import { MarketSystem } from '../../src/entities/MarketSystem.js';
 import { FarmStorage, STORAGE_SPOT } from '../../src/entities/FarmStorage.js';
@@ -10,16 +11,23 @@ import { ResourceDrop, ResourceNode } from '../../src/entities/ResourceNode.js';
 // 1. Inventory & DataRegistry-backed ITEMS
 const inv = new Inventory();
 assert.equal(ITEMS.rifle.weaponId, 'rifle');
-assert.equal(ITEMS.wood.maxStack, 64);
+assert.equal(ITEMS.wood.maxStack, 5);
+assert.equal(ITEMS.crop.maxStack, 5);
+assert.equal(ITEMS.stone.maxStack, 5);
+assert.equal(ITEMS.gold.maxStack, 5);
+assert.equal(ITEMS.wheatseed.maxStack, 5);
 const leftover = inv.addItem('wood', 70);
 assert.equal(leftover, 0);
-assert.equal(inv.slots[0].count, 64);
-assert.equal(inv.slots[1].count, 6);
+assert.equal(inv.slots[0].count, 5);
+assert.equal(inv.slots[1].count, 5);
 assert.equal(inv.consumeItem('wood', 10), 10);
 assert.equal(inv.getItemCount('wood'), 60);
 
+inv.addItem('stone', 2);
 inv.addItem('bandage', 2);
-inv.swapSlots(0, 2);
+const bandageSlot = inv.slots.findIndex((s) => s?.id === 'bandage');
+assert.equal(bandageSlot, 1);
+inv.swapSlots(0, bandageSlot);
 assert.equal(inv.slots[0].id, 'bandage');
 const mockPlayer = {
   health: 50,
@@ -36,16 +44,30 @@ assert.equal(used.used, true);
 assert.equal(mockPlayer.health, 60);
 
 // 2. ShopCatalog & MarketSystem
-assert.equal(SELL_VALUES.wood, 6);
-assert.equal(SELL_VALUES.stone, 8);
-assert.equal(SELL_VALUES.gold, 20);
-assert.equal(SELL_VALUES.crop, 3);
+assert.equal(SELL_VALUES.wood, 4);
+assert.equal(SELL_VALUES.stone, 6);
+assert.equal(SELL_VALUES.gold, 16);
+assert.equal(SELL_VALUES.crop, 6);
+const seedShopItem = SHOP_CATALOG.find((i) => i.id === 'wheatseed');
+assert.equal(seedShopItem?.price, 2);
+assert.equal(SELL_VALUES.crop, seedShopItem.price * 3, 'Normal wheat sell price must be 3x seed bag price');
 assert.equal(SHOP_CATEGORIES.length, 8);
-assert.equal(SHOP_CATALOG.length, 31);
+assert.equal(SHOP_CATALOG.length, 40);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'hammer')?.unlockLevel, 1);
 assert.equal(STORE_LEVELS.length, 3);
+assert.equal(STORE_LEVELS[1].upgradeCost, 500);
+assert.equal(STORE_LEVELS[2].upgradeCost, 1100);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'hoe')?.unlockLevel, 1);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'wateringcan')?.unlockLevel, 1);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'sickle')?.unlockLevel, 1);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'plow2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'seeder2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'pump2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'trailer2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'plow3')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'seeder3')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'pump3')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'trailer3')?.unlockLevel, 3);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor')?.unlockLevel, 2);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor2')?.unlockLevel, 2);
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor3')?.unlockLevel, 3);
@@ -74,10 +96,28 @@ assert.equal(canInv.consumeSelectedWater(1).consumed, false, 'Watering Can must 
 assert.equal(canInv.refillSelectedWater().water, 6, 'Refill must restore Watering Can back to 6 tiles');
 
 const market = new MarketSystem();
-assert.equal(market.getPrice('crop'), 3);
+assert.equal(market.getPrice('crop'), 6);
 const shift = market.advanceMarket();
 assert.equal(shift.changed, true);
 assert.ok(['boom', 'high', 'low', 'normal'].includes(market.getTrend('crop')));
+assert.ok(market.getPrice('crop') > 6, 'Shift 1 wheat surge must go above normal price');
+let sawDown = false;
+for (let i = 0; i < 8; i += 1) {
+  market.advanceMarket();
+  if (market.getPrice('crop') < 6) sawDown = true;
+}
+assert.equal(sawDown, true, 'Market fluctuations must also allow wheat price to go below normal');
+
+// 2d. Difficulty / Game Level price & market scaling
+const tractorShop = SHOP_CATALOG.find((i) => i.id === 'tractor');
+assert.equal(getDifficultyShopPrice(tractorShop, 'normal'), tractorShop.price);
+assert.equal(getDifficultyShopPrice(tractorShop, 'medium'), Math.round(tractorShop.price * 1.25));
+assert.equal(getDifficultyShopPrice(tractorShop, 'high'), Math.round(tractorShop.price * 1.5));
+assert.equal(getDifficultyUpgradeCost(500, 'medium'), 625);
+assert.equal(getDifficultyUpgradeCost(1100, 'high'), 1650);
+market.reset();
+market.setDifficultyMultiplier(getDifficultySpec('high').sellPriceMult);
+assert.ok(market.getPrice('gold') < SELL_VALUES.gold, 'High difficulty should tighten market sell prices');
 
 // 3. FarmStorage
 const storage = new FarmStorage();

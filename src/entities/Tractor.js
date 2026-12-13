@@ -217,8 +217,10 @@ export class Tractor extends BaseVehicle {
       return { x: this.mesh.position.x, z: this.mesh.position.z };
     }
     const workYaw = this.yaw + this.implementSway * 0.7;
-    const backX = Math.sin(workYaw) * 2.15;
-    const backZ = Math.cos(workYaw) * 2.15;
+    const backOffset =
+      this.attachedEquipment.tier === 'high' ? 2.55 : this.attachedEquipment.tier === 'medium' ? 2.35 : 2.15;
+    const backX = Math.sin(workYaw) * backOffset;
+    const backZ = Math.cos(workYaw) * backOffset;
     return {
       x: this.mesh.position.x + backX,
       z: this.mesh.position.z + backZ,
@@ -229,20 +231,22 @@ export class Tractor extends BaseVehicle {
     const { forward, right } = input.getMoveAxes();
     const creep = Boolean(input.isSprinting?.());
     const limpFactor = Math.min(this.fuel <= 0 ? 0.35 : 1.0, this.health <= 0 ? 0.38 : 1.0);
+    const eqHeavy = this.attachedEquipment?.heavySpeedFactor ?? 1.0;
     const maxForward =
       (creep
-        ? this.maxRoadSpeed * 0.40
+        ? this.maxRoadSpeed * 0.40 * eqHeavy
         : this.attachedEquipment
-          ? this.maxRoadSpeed * this.workSpeedFactor
+          ? this.maxRoadSpeed * this.workSpeedFactor * eqHeavy
           : this.maxRoadSpeed) * limpFactor;
-    const maxReverse = (creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46) * limpFactor;
+    const maxReverse = (creep ? -this.maxRoadSpeed * 0.30 : -this.maxRoadSpeed * 0.46 * eqHeavy) * limpFactor;
     const accel = Math.max(2.5, this.maxRoadSpeed);
     const reverseAccel = Math.max(2.0, this.maxRoadSpeed * 0.78);
     const drag = 3.8;
 
     const prevSpeed = this.speed;
     if (Math.abs(this.speed) > 0.25) {
-      const workLoad = this.toolActive ? 1.25 : 1.0;
+      const eqFuelLoad = this.attachedEquipment?.fuelLoadMultiplier ?? 1.0;
+      const workLoad = (this.toolActive ? 1.25 : 1.0) * eqFuelLoad;
       const moveRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, this.maxRoadSpeed));
       this.fuel = Math.max(0, this.fuel - 0.55 * workLoad * (0.4 + 0.6 * moveRatio) * dt);
     }

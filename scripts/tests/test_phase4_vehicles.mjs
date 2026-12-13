@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Vehicle } from '../../src/entities/Vehicle.js';
 import { Tank } from '../../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../../src/entities/Tractor.js';
-import { Harvester } from '../../src/entities/Harvester.js';
+import { Harvester, transferHarvesterToTrailer } from '../../src/entities/Harvester.js';
 import { FarmEquipment as ExtractedFarmEquipment } from '../../src/systems/vehicles/FarmEquipment.js';
 import { BaseVehicle } from '../../src/systems/vehicles/BaseVehicle.js';
 import { FarmSystem } from '../../src/world/FarmSystem.js';
@@ -99,5 +99,55 @@ assert.equal(harvester1.addGrain(harvestedByCombine), 1);
 assert.equal(harvester1.hopper, 1);
 assert.equal(harvester1.unloadGrain(1), 1);
 assert.equal(harvester1.hopper, 0);
+
+// Medium-tier Tractor Tools (wider coverage, larger storage, heavier draft)
+const plow2 = new FarmEquipment('plow2', 'Heavy 5-Share Plow', 0, 0, 0);
+const seeder2 = new FarmEquipment('seeder2', 'Twin-Hopper Seed Drill', 0, 0, 0);
+const pump2 = new FarmEquipment('pump2', 'Twin-Tank Boom Sprayer', 0, 0, 0);
+const trailer2 = new FarmEquipment('trailer2', 'Heavy Tandem Grain Wagon', 0, 0, 0);
+assert.equal(plow2.areaTiles, 3);
+assert.equal(seeder2.areaTiles, 3);
+assert.equal(pump2.areaTiles, 3);
+assert.equal(seeder2.maxSupply, 150);
+assert.equal(pump2.maxSupply, 150);
+assert.equal(trailer2.maxSupply, 64);
+assert.ok(trailer2.harvestRadius > trailer.harvestRadius);
+assert.ok(plow2.heavySpeedFactor < 1 && seeder2.heavySpeedFactor < 1 && pump2.heavySpeedFactor < 1 && trailer2.heavySpeedFactor < 1);
+assert.ok(plow2.fuelLoadMultiplier > 1 && trailer2.fuelLoadMultiplier > 1);
+assert.equal(tractor.attach(trailer2), true);
+assert.equal(trailer2.loadCargo(40), 40);
+assert.equal(trailer2.unloadAllCargo(), 40);
+tractor.detach(scene, () => 0);
+
+// High-tier Level 3 Tractor Tools (5-tile swath, 320/128 storage, heaviest draft)
+const plow3 = new FarmEquipment('plow3', 'Titan 7-Share Plow', 0, 0, 0);
+const seeder3 = new FarmEquipment('seeder3', 'Titan Pneumatic Seed Drill', 0, 0, 0);
+const pump3 = new FarmEquipment('pump3', 'Titan Wide-Boom Sprayer', 0, 0, 0);
+const trailer3 = new FarmEquipment('trailer3', 'Titan Tri-Axle Grain Hopper', 0, 0, 0);
+assert.equal(plow3.areaTiles, 5);
+assert.equal(seeder3.areaTiles, 5);
+assert.equal(pump3.areaTiles, 5);
+assert.equal(seeder3.maxSupply, 320);
+assert.equal(pump3.maxSupply, 320);
+assert.equal(trailer3.maxSupply, 128);
+assert.ok(trailer3.harvestRadius > trailer2.harvestRadius);
+assert.ok(plow3.heavySpeedFactor < plow2.heavySpeedFactor && trailer3.heavySpeedFactor < trailer2.heavySpeedFactor);
+assert.ok(plow3.fuelLoadMultiplier > plow2.fuelLoadMultiplier && trailer3.fuelLoadMultiplier > trailer2.fuelLoadMultiplier);
+assert.equal(tractor.attach(trailer3), true);
+assert.equal(trailer3.loadCargo(100), 100);
+assert.equal(trailer3.unloadAllCargo(), 100);
+tractor.detach(scene, () => 0);
+
+// Harvester -> Crop Trolley wheat transfer
+harvester1.addGrain(20);
+trailer.unloadAllCargo();
+assert.equal(transferHarvesterToTrailer(harvester1, plow2), 0);
+assert.equal(transferHarvesterToTrailer(harvester1, trailer, 8), 8);
+assert.equal(harvester1.hopper, 12);
+assert.equal(trailer.supply, 8);
+assert.equal(transferHarvesterToTrailer(harvester1, trailer), 12);
+assert.equal(harvester1.hopper, 0);
+assert.equal(trailer.supply, 20);
+assert.equal(trailer.unloadAllCargo(), 20);
 
 console.log('ALL PHASE 4 STEP 6 (BASE VEHICLE & MACHINERY) TESTS PASSED');

@@ -288,8 +288,22 @@ export class World {
   }
 
   expandIsland(expansion) {
+    if (expansion?.key) {
+      const existing = this.expansions.find((e) => e.key && e.key === expansion.key);
+      if (existing) {
+        existing.boost = Number(expansion.boost) || existing.boost;
+        existing.width = Number(expansion.width || existing.width || 0.48);
+        existing.level = Number(expansion.level || existing.level || 1);
+        this._rebuildTerrainMeshes();
+        return;
+      }
+    }
     this.expansions.push(expansion);
     this._rebuildTerrainMeshes();
+  }
+
+  applyProgressiveExpansion(expansion) {
+    return this.expandIsland(expansion);
   }
 
   _populateProps() {
@@ -1635,6 +1649,7 @@ export class World {
       x,
       z,
       yaw,
+      tier: 'wood',
       mesh,
       colliders,
       meshChildren,
@@ -1647,6 +1662,51 @@ export class World {
     };
     this.fences.push(fence);
     return fence;
+  }
+
+  upgradeFenceToStone(fenceId) {
+    const fence = this.fences.find((f) => f.id === fenceId);
+    if (!fence || fence.tier === 'stone') return false;
+    fence.tier = 'stone';
+    fence.maxHealth = 360;
+    fence.health = 360;
+
+    for (const child of fence.meshChildren) {
+      if (child.material?.color) {
+        child.material.color.setHex(0x64748b);
+        child.material.roughness = 0.88;
+      }
+    }
+    const stoneCap = new THREE.Mesh(
+      new THREE.BoxGeometry(2.38, 0.24, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82 })
+    );
+    stoneCap.position.set(0, 1.32, 0);
+    stoneCap.castShadow = true;
+    stoneCap.userData = { ...(stoneCap.userData || {}), fenceId: fence.id };
+    fence.mesh.add(stoneCap);
+    fence.meshChildren.push(stoneCap);
+    this.obstacleMeshes.push(stoneCap);
+
+    fence.hpWidget.setVisible(true);
+    fence.hpWidget.setProgress(1);
+    fence.hpWidget.setColor(0x38bdf8);
+    return true;
+  }
+
+  repairFence(fenceId, healAmount = 100) {
+    const fence = this.fences.find((f) => f.id === fenceId);
+    if (!fence || fence.health >= fence.maxHealth || healAmount <= 0) return false;
+    fence.health = Math.min(fence.maxHealth, fence.health + healAmount);
+    const ratio = fence.health / fence.maxHealth;
+    if (ratio >= 1) {
+      fence.hpWidget.setVisible(false);
+    } else {
+      fence.hpWidget.setVisible(true);
+      fence.hpWidget.setProgress(ratio);
+      fence.hpWidget.setColor(ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xf59e0b : 0xef4444);
+    }
+    return true;
   }
 
   _removeFenceByIndex(idx) {
@@ -1718,6 +1778,36 @@ export class World {
 
   canPlacePropAt(x, z) {
     return this.canPlaceFenceAt(x, z);
+  }
+
+  canPlaceBuilding(kind, x, z) {
+    if (!this.canPlaceFenceAt(x, z)) return { valid: false, reason: 'Stay on island land away from water and parking.' };
+    for (const node of this.resourceNodes) {
+      if (node.depleted) continue;
+      if (Math.hypot(node.x - x, node.z - z) < 1.25) {
+        return { valid: false, reason: 'Blocked by a Tree or Boulder!' };
+      }
+    }
+    if (kind === 'fence') {
+      for (const f of this.fences) {
+        if (Math.hypot(f.x - x, f.z - z) < 0.85) {
+          return { valid: false, reason: 'Blocked: another Wall/Fence is already here!' };
+        }
+      }
+    } else if (kind === 'silo') {
+      for (const s of this.silos) {
+        if (Math.hypot(s.x - x, s.z - z) < 2.6) {
+          return { valid: false, reason: 'Blocked: too close to another Grain Silo!' };
+        }
+      }
+    } else if (kind === 'decostone') {
+      for (const d of this.decoStones) {
+        if (Math.hypot(d.x - x, d.z - z) < 1.1) {
+          return { valid: false, reason: 'Blocked: Decorative Stone already here!' };
+        }
+      }
+    }
+    return { valid: true, reason: '' };
   }
 
   setTreeGrowthDuration(seconds) {
@@ -2027,6 +2117,7 @@ export class World {
     }
     return {
       expansions: this.expansions.map((e) => ({
+        key: e.key || null,
         angle: Number(e.angle),
         boost: Number(e.boost),
         width: Number(e.width || 0.48),
@@ -2035,7 +2126,7 @@ export class World {
       starterNodes,
       plantedTrees,
       saplings: this.saplings.map((s) => ({ x: s.x, z: s.z, age: s.age, duration: s.duration })),
-      fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health })),
+      fences: this.fences.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, health: f.health, tier: f.tier || 'wood' })),
       decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
       silos: this.silos.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw })),
       drops: this.drops
@@ -2054,6 +2145,7 @@ export class World {
 
     if (Array.isArray(state.expansions) && state.expansions.length > 0) {
       this.expansions = state.expansions.map((e) => ({
+        key: e.key || null,
         angle: Number(e.angle) || 0,
         boost: Number(e.boost) || 6.0,
         width: Number(e.width) || 0.48,
@@ -2114,8 +2206,13 @@ export class World {
     if (Array.isArray(state.fences)) {
       for (const f of state.fences) {
         const placed = this.placeFence(Number(f.x), Number(f.z), Number(f.yaw) || 0);
-        if (placed && f.health !== undefined && f.health < placed.maxHealth) {
-          this.damageFence(placed.id, placed.maxHealth - Math.max(1, Number(f.health)));
+        if (placed) {
+          if (f.tier === 'stone') {
+            this.upgradeFenceToStone(placed.id);
+          }
+          if (f.health !== undefined && f.health < placed.maxHealth) {
+            this.damageFence(placed.id, placed.maxHealth - Math.max(1, Number(f.health)));
+          }
         }
       }
     }

@@ -1,7 +1,17 @@
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import {
+  ADMIN_CONFIG_FILES,
+  isAllowedConfigPath,
+  normalizeConfigPath,
+  prettyJson,
+} from './src/admin/adminConfigRegistry.js';
+
+const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Lightweight zero-dependency room relay for Vite dev/LAN testing (same Wi-Fi devices).
@@ -119,6 +129,91 @@ function wildlandMpRelayPlugin() {
   };
 }
 
+function wildlandAdminConfigPlugin() {
+  const attachAdminApi = (middlewares) => {
+    middlewares.use('/__wildland_admin/configs', (req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+      if (req.method === 'GET') {
+        Promise.all(
+          ADMIN_CONFIG_FILES.map(async (meta) => {
+            const absPath = path.resolve(ROOT_DIR, meta.path);
+            const rawText = await fs.readFile(absPath, 'utf-8');
+            const parsed = JSON.parse(rawText);
+            return {
+              ...meta,
+              content: parsed,
+              rawText,
+            };
+          })
+        )
+          .then((files) => {
+            res.end(JSON.stringify({ ok: true, files }));
+          })
+          .catch((err) => {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ ok: false, error: err?.message || 'Failed to read config files.' }));
+          });
+        return;
+      }
+
+      if (req.method === 'POST') {
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 4 * 1024 * 1024) req.destroy();
+        });
+        req.on('end', async () => {
+          try {
+            const payload = JSON.parse(body || '{}');
+            const relPath = normalizeConfigPath(payload.file);
+            if (!isAllowedConfigPath(relPath)) {
+              res.statusCode = 403;
+              res.end(JSON.stringify({ ok: false, error: `Config file not editable: ${relPath}` }));
+              return;
+            }
+            const parsedContent =
+              typeof payload.content === 'string' ? JSON.parse(payload.content) : payload.content;
+            if (!parsedContent || typeof parsedContent !== 'object') {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: 'Config content must be a JSON object or array.' }));
+              return;
+            }
+            const absPath = path.resolve(ROOT_DIR, relPath);
+            const formatted = prettyJson(parsedContent);
+            await fs.writeFile(absPath, formatted, 'utf-8');
+            res.end(
+              JSON.stringify({
+                ok: true,
+                file: relPath,
+                savedAt: new Date().toISOString(),
+                rawText: formatted,
+              })
+            );
+          } catch (err) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, error: err?.message || 'Invalid JSON payload.' }));
+          }
+        });
+        return;
+      }
+
+      next();
+    });
+  };
+
+  return {
+    name: 'wildland-admin-config',
+    configureServer(server) {
+      attachAdminApi(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachAdminApi(server.middlewares);
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   cacheDir: path.join(os.tmpdir(), 'wildland-vite-cache'),
@@ -127,6 +222,7 @@ export default defineConfig({
       exclude: [/[\\/]node_modules[\\/]/, /[\\/]wildland-vite-cache[\\/]/],
     }),
     wildlandMpRelayPlugin(),
+    wildlandAdminConfigPlugin(),
   ],
   server: {
     host: true,
@@ -136,5 +232,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(ROOT_DIR, 'index.html'),
+        admin: path.resolve(ROOT_DIR, 'admin.html'),
+      },
+    },
   },
 });

@@ -40,6 +40,11 @@ export class PirateManager {
     this.raidsCleared = 0;
     this.pirateKills = 0;
     this._nextNetIdRef = { value: 1 };
+    this.difficultySpec = options.difficulty || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+    };
 
     this.activeFaction = null;
     this.ship = null;
@@ -142,6 +147,14 @@ export class PirateManager {
     this.cannonballs = [];
   }
 
+  setDifficulty(spec) {
+    this.difficultySpec = spec || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+    };
+  }
+
   _spawnLandingCrew(world) {
     spawnLandingCrew({
       scene: this.scene,
@@ -151,6 +164,7 @@ export class PirateManager {
       world,
       piratesOut: this.pirates,
       nextNetIdRef: this._nextNetIdRef,
+      difficulty: this.difficultySpec,
     });
   }
 

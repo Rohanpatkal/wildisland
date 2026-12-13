@@ -10,11 +10,16 @@ export function SlotButton({
   keyHint = '',
   selected = false,
   picked = false,
+  dragSource = false,
+  dragTarget = false,
   onClick,
+  onPointerDown,
 }) {
   const classNames = ['inv-slot'];
   if (selected) classNames.push('is-selected');
   if (picked) classNames.push('is-picked');
+  if (dragSource) classNames.push('is-drag-source');
+  if (dragTarget) classNames.push('is-drop-target');
 
   const hasWaterLimit = Boolean(entry?.meta?.maxWater);
   const waterCur = hasWaterLimit ? (entry.water ?? entry.meta.maxWater) : 0;
@@ -27,10 +32,12 @@ export function SlotButton({
   return (
     <button
       type="button"
+      data-slot-index={index}
       className={classNames.join(' ')}
       title={slotLabel}
       aria-label={slotLabel}
-      onClick={() => onClick?.(index)}
+      onPointerDown={(e) => onPointerDown?.(index, e)}
+      onClick={(e) => onClick?.(index, e)}
     >
       {keyHint ? <span className="slot-key">{keyHint}</span> : null}
       {entry?.meta ? (

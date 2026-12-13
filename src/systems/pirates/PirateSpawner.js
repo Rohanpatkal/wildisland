@@ -19,7 +19,7 @@ export function pickApproachAngle(world) {
 /**
  * Spawns landing pirate crew along the shoreline with faction tiers, cutlasses, and Captain role.
  */
-export function spawnLandingCrew({ scene, assets, ship, faction, world, piratesOut, nextNetIdRef }) {
+export function spawnLandingCrew({ scene, assets, ship, faction, world, piratesOut, nextNetIdRef, difficulty = null }) {
   if (!ship || !faction) return;
   const count = randInt(faction.crewCount[0], faction.crewCount[1]);
   const origin = ship.getLandingPoint();
@@ -47,6 +47,7 @@ export function spawnLandingCrew({ scene, assets, ship, faction, world, piratesO
       role,
       faction,
       cutlassModel: cutlass,
+      difficulty,
     });
     scene?.add?.(pirate.mesh);
     piratesOut.push(pirate);

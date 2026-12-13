@@ -87,7 +87,7 @@ export class CharacterWeaponPose {
       this.weaponMount.position.set(0, 0.06, 0.01);
     } else if (equippedId === 'pistol') {
       this.weaponMount.position.set(0, 0.055, 0.0);
-    } else if (equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle') {
+    } else if (equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle' || equippedId === 'hammer') {
       this.weaponMount.position.set(0, 0.02, -0.02);
     } else {
       this.weaponMount.position.set(0, 0, 0);
@@ -155,7 +155,7 @@ export class CharacterWeaponPose {
     celebrating = false,
   } = {}) {
     const isGun = equippedId === 'rifle' || equippedId === 'pistol';
-    const isTool = equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle';
+    const isTool = equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle' || equippedId === 'hammer';
     const isPunch = !isGun && !isTool && swingTimer > 0;
     const active = !celebrating && (isGun || isTool || isPunch);
 

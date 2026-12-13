@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
+import { Inventory } from '../../src/entities/Inventory.js';
 import { Player } from '../../src/entities/Player.js';
-import { SurvivalSystem } from '../../src/systems/player/SurvivalSystem.js';
+import { applyRespawnPenalties, SurvivalSystem } from '../../src/systems/player/SurvivalSystem.js';
 import { CameraController } from '../../src/core/CameraController.js';
 import { ConfigManager } from '../../src/core/ConfigManager.js';
 import { EventManager } from '../../src/core/EventManager.js';
@@ -97,5 +98,26 @@ const viewRes = camCtrl.updateView(0.1, {
 assert.equal(viewRes.camUnderwater, false);
 assert.ok(camCtrl.currentFov < 60 && camCtrl.currentFov >= 42);
 assert.ok(Number.isFinite(cam.position.x) && cam.position.y >= 0.34);
+
+// 7. Respawn penalties: Half Health (50%), Zombie (-5% -> 45%), Pirate (-10% items)
+const invPenalty = new Inventory();
+invPenalty.addItem('wood', 20);
+invPenalty.addItem('crop', 10);
+
+player.reset();
+const otherRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'oxygen' });
+assert.equal(otherRespawn.health, 50, 'Default death must respawn with half health (50/100)');
+assert.equal(otherRespawn.lostItems, 0);
+
+player.reset();
+const zombieRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'zombie' });
+assert.equal(zombieRespawn.health, 45, 'Zombie death must lose extra 5% health (45/100)');
+assert.equal(zombieRespawn.lostItems, 0);
+
+player.reset();
+const pirateRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'pirate' });
+assert.equal(pirateRespawn.health, 50, 'Pirate death must respawn with half health (50/100)');
+assert.equal(pirateRespawn.lostItems, 3, 'Pirate death must remove 10% of 30 items (3 lost)');
+assert.equal(invPenalty.getItemCount('wood') + invPenalty.getItemCount('crop'), 27);
 
 console.log('ALL PHASE 4 STEP 1 (PLAYER / SURVIVAL / CAMERA) TESTS PASSED');

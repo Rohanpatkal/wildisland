@@ -19,6 +19,12 @@ export class ZombieWaveManager {
     this.blasts = [];
     this.kills = 0;
     this.nextNetId = 1;
+    this.difficultySpec = options.difficulty || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+      waveCountMult: 1.0,
+    };
 
     const gameCfg = this.configManager.getDomain('game');
     this.minDelayMinutes = Number(gameCfg.zombieMinDelayMin ?? 5);
@@ -384,7 +390,8 @@ export class ZombieWaveManager {
         waveStarted = true;
       }
     } else {
-      const maxAlive = Math.min(12, 5 + this.waveNumber * 2);
+      const countMult = Math.max(0.5, Number(this.difficultySpec?.waveCountMult ?? 1.0));
+      const maxAlive = Math.min(18, Math.round((5 + this.waveNumber * 2) * countMult));
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.zombies.filter((z) => !z.dead).length < maxAlive && targets.length > 0) {
         const chosen = targets[this.spawnIndex % targets.length].pos;
@@ -594,11 +601,29 @@ export class ZombieWaveManager {
 
       const { model, animations } = this.assets.createInstance('zombie');
       const floorY = world.getFloorY(x, z);
-      const zombie = new Zombie(x, z, model, animations, floorY, variant, this.nextNetId++);
+      const zombie = new Zombie(
+        x,
+        z,
+        model,
+        animations,
+        floorY,
+        variant,
+        this.nextNetId++,
+        this.difficultySpec
+      );
       this.scene?.add?.(zombie.mesh);
       this.zombies.push(zombie);
       return;
     }
+  }
+
+  setDifficulty(spec) {
+    this.difficultySpec = spec || {
+      enemyHealthMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemySpeedMult: 1.0,
+      waveCountMult: 1.0,
+    };
   }
 
   dispose() {

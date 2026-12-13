@@ -65,7 +65,7 @@ export class Player {
     this.reset();
   }
 
-  attachWeaponModels({ rifle = null, pistol = null, axe = null, pickaxe = null, hoe = null, wateringcan = null, sickle = null } = {}) {
+  attachWeaponModels({ rifle = null, pistol = null, axe = null, pickaxe = null, hoe = null, wateringcan = null, sickle = null, hammer = null } = {}) {
     this.weaponModels.rifle = rifle || this._createFallbackGun(true);
     this.weaponModels.pistol = pistol || this._createFallbackGun(false);
     this.weaponModels.axe = axe || this._createFallbackTool(0x94a3b8);
@@ -73,6 +73,7 @@ export class Player {
     this.weaponModels.hoe = hoe || this._createFallbackTool(0xa16207);
     this.weaponModels.wateringcan = wateringcan || this._createFallbackTool(0x14b8a6);
     this.weaponModels.sickle = sickle || this._createFallbackTool(0xcbd5e1);
+    this.weaponModels.hammer = hammer || this._createFallbackTool(0xd97706);
 
     for (const model of Object.values(this.weaponModels)) {
       model.visible = false;

@@ -7,8 +7,8 @@ export const SHOP_CATEGORIES = shopData.categories || [];
 export const SHOP_CATALOG = shopData.catalog || [];
 export const STORE_LEVELS = shopData.storeLevels || [
   { level: 1, name: 'Starter Outpost', upgradeCost: 0 },
-  { level: 2, name: 'Farm & Sidearms', upgradeCost: 250 },
-  { level: 3, name: 'Heavy Vehicles & Military', upgradeCost: 550 },
+  { level: 2, name: 'Farm & Sidearms', upgradeCost: 500 },
+  { level: 3, name: 'Heavy Vehicles & Military', upgradeCost: 1100 },
 ];
 
 export function getStoreLevelInfo(level = 1) {

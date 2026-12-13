@@ -107,3 +107,23 @@ export class SurvivalSystem {
     return { kind: 'none', damaged: false, died: false, healed: 0 };
   }
 }
+
+/**
+ * Applies post-death respawn penalties:
+ * - Default: player respawns with half health (50% maxHealth).
+ * - Death by Zombies: loses an extra 5% health (respawns at 45% maxHealth).
+ * - Death by Pirates: respawns at 50% maxHealth and loses 10% of inventory items.
+ */
+export function applyRespawnPenalties({ player, inventory = null, deathCause = 'other' } = {}) {
+  if (!player) return { health: 0, lostItems: 0, deathCause };
+  const maxHp = Math.max(1, Number(player.maxHealth) || 100);
+  const cause = String(deathCause || 'other').toLowerCase();
+  const healthRatio = cause === 'zombie' ? 0.45 : 0.5;
+  player.health = Math.max(1, Math.round(maxHp * healthRatio));
+
+  let lostItems = 0;
+  if (cause === 'pirate' && inventory?.removePercentageOfItems) {
+    lostItems = inventory.removePercentageOfItems(0.1).lostCount;
+  }
+  return { health: player.health, healthRatio, lostItems, deathCause: cause };
+}

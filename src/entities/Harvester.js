@@ -268,3 +268,24 @@ export class Harvester extends BaseVehicle {
     }
   }
 }
+
+/**
+ * Transfers harvested wheat directly from a Harvester hopper into a Crop Trolley implement.
+ * @param {Harvester|null|undefined} harvester
+ * @param {{ baseType?: string, type?: string, supply?: number, maxSupply?: number, loadCargo?: Function }|null|undefined} trailer
+ * @param {number} [maxAmount=Infinity]
+ * @returns {number}
+ */
+export function transferHarvesterToTrailer(harvester, trailer, maxAmount = Infinity) {
+  if (!harvester || !trailer) return 0;
+  const trailerType = trailer.baseType || trailer.type;
+  if (trailerType !== 'trailer' || typeof trailer.loadCargo !== 'function') return 0;
+  const hopper = Math.max(0, Math.floor(Number(harvester.hopper) || 0));
+  const freeSpace = Math.max(0, Math.floor((Number(trailer.maxSupply) || 0) - (Number(trailer.supply) || 0)));
+  const limit = Math.min(hopper, freeSpace, Math.max(0, Math.floor(Number(maxAmount) || 0)));
+  if (limit <= 0) return 0;
+  const loaded = trailer.loadCargo(limit);
+  if (loaded <= 0) return 0;
+  harvester.unloadGrain(loaded);
+  return loaded;
+}

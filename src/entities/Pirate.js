@@ -23,10 +23,15 @@ export class Pirate {
     this.mesh.scale.setScalar(this.roleSpec.scale || 1.0);
 
     const tierScale = 1 + Math.max(0, (this.faction.tier || 1) - 1) * 0.18;
-    this.maxHealth = Math.round(this.roleSpec.maxHealth * tierScale);
+    const diffHp = Math.max(0.25, Number(options.difficulty?.enemyHealthMult ?? 1.0));
+    const diffDmg = Math.max(0.25, Number(options.difficulty?.enemyDamageMult ?? 1.0));
+    const diffSpd = Math.max(0.25, Number(options.difficulty?.enemySpeedMult ?? 1.0));
+    this.maxHealth = Math.round(this.roleSpec.maxHealth * tierScale * diffHp);
     this.health = this.maxHealth;
-    this.damage = Math.round(this.roleSpec.damage * (1 + Math.max(0, (this.faction.tier || 1) - 1) * 0.14));
-    this.speed = this.roleSpec.speed;
+    this.damage = Math.round(
+      this.roleSpec.damage * (1 + Math.max(0, (this.faction.tier || 1) - 1) * 0.14) * diffDmg
+    );
+    this.speed = this.roleSpec.speed * diffSpd;
     this.attackRange = this.roleSpec.attackRange;
     this.detectRange = this.roleSpec.detectRange;
 
@@ -48,6 +53,8 @@ export class Pirate {
     this.hitMeshes = [];
     this.fenceAttackEvent = null;
     this.aiState = 'Invasion';
+    this.inSwimWater = false;
+    this._swimClock = Math.random() * Math.PI * 2;
     this._localDisposables = [];
 
     this.animRig = { mixer: null, actions: {}, currentState: null };
@@ -205,9 +212,10 @@ export class Pirate {
       }
     }
 
-    const step = this.speed * speedMult * dt;
-    let nextX = this.mesh.position.x + (nx * this.speed * speedMult + sepX) * dt;
-    let nextZ = this.mesh.position.z + (nz * this.speed * speedMult + sepZ) * dt;
+    const effMult = this.inSwimWater ? speedMult * 0.72 : speedMult;
+    const step = this.speed * effMult * dt;
+    let nextX = this.mesh.position.x + (nx * this.speed * effMult + sepX) * dt;
+    let nextZ = this.mesh.position.z + (nz * this.speed * effMult + sepZ) * dt;
     if (!Number.isFinite(nextX)) nextX = this.mesh.position.x + nx * step;
     if (!Number.isFinite(nextZ)) nextZ = this.mesh.position.z + nz * step;
 
@@ -233,7 +241,11 @@ export class Pirate {
     const targetYaw = Math.atan2(-nx, -nz);
     this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
     this.mesh.rotation.y = this.yaw;
-    this._playState('Walk', 0.16);
+    const moveState = this.inSwimWater && this.actions.Swim ? 'Swim' : 'Walk';
+    this._playState(moveState, 0.16);
+    if (moveState === 'Swim' && this.actions.Swim) {
+      this.actions.Swim.timeScale = 1.1;
+    }
     return blockedFenceId;
   }
 

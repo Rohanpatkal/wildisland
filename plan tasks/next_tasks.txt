@@ -125,7 +125,7 @@ game features or adjestments fix store ui --done
     reduce cell price of items like wood and manage game economy like this
 
 
-future farm --progress
+future farm --done
     2) add second tracotr with advance improve and third tractor for more advance speed and hp
     3) add 2 harwesters
 
@@ -145,8 +145,34 @@ future farm --progress
     2)add building hammer so user can select item from hammer and upgrade wood walls to stone 
     3) using crafting table user can genarate stone walls 
 
-6. levels (pirates / zombi / player / mony)
+6. levels (pirates / zombi / player / mony) -- done
     1) starting must have only hand tools and level 1 store need to upgrade by mony to unlook
     2) 
 
+
+new tasks and bugs --
+   -- 1)  make wheet price then wheet seed bag's price then 3x 
+        for normal price then market can go up or down see and 
+        fix this types of economy bugs i want you to see full game
+        tools may more expensive and store upgrade also
+    -- 2) add high level tractor tools for 3 level shop 
+    -- 3) befor starting game user can select game level normal midium or high deside prices , enemy power's, like that
+    -- 4) player death player spon with half health
+    -- 5) player death by pirates player span with 10% less items he loose some of items or  by zombie  he loose 5 % of health
+    -- 6) player can hold only 5 items in one store like 5 wood 5 wheet like that so here harwesters can store more than player and improve importance of harwesters
+    -- 7) harwesters have its owen storage and whene harwesters near shop user can sell directly
+    -- 8) crop Trolley use for get items from harwesters to sell
+    -- 9) make saparate admin ui there run scrept is diffrent we cac managa all game config
+    -- 10) imporve building logic like minecraft or raft game take refernce
+    -- 11) imporve sand collector logics
+    -- 12) genarate new working sand collector model using blender with animations and replace with currunt sand collector make sand collector available in store level 1 but its more expensive
+            take ref from image of new sand collector model shulde low poly  
+            The machine uses:
+            - Wood fuel to power its furnace.
+            - A rotating underwater scoop to collect ocean sand.
+            - A conveyor belt to transport sand.
+            - An output chute to deposit sand onto the island.
+            For gameplay, we can animate the gears, scoop, conveyor, smoke, water splashes and falling sand particles--
     
+    
+    13) sand collector's main work is to expand world size where we place collector not to get stones

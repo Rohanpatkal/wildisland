@@ -79,7 +79,7 @@ function createInitialState() {
       coins: 100,
       ownership: {},
       inventorySnapshot: null,
-      sellPrices: { wood: 6, stone: 8, gold: 20, crop: 3 },
+      sellPrices: { wood: 4, stone: 6, gold: 16, crop: 6 },
       trendLabels: { wood: '—', stone: '—', gold: '—', crop: '—' },
     },
     storage: {
@@ -89,7 +89,7 @@ function createInitialState() {
       remainingCapacity: 200,
       counts: { crop: 0, wood: 0, stone: 0, gold: 0 },
       bagCounts: { crop: 0, wood: 0, stone: 0, gold: 0 },
-      sellPrices: { crop: 3, wood: 6, stone: 8, gold: 20 },
+      sellPrices: { crop: 6, wood: 4, stone: 6, gold: 16 },
       trendLabels: { crop: '—', wood: '—', stone: '—', gold: '—' },
     },
     pause: {
@@ -157,6 +157,7 @@ function createInitialState() {
       activeWorldId: null,
       selectedWorldId: null,
       worldNameInput: 'My WildLand Farm',
+      worldDifficulty: 'normal',
       worlds: [],
     },
     mp: {

@@ -5,7 +5,14 @@ import { UIStore } from '../../src/ui/UIStore.js';
 
 const store = new UIStore();
 let purchaseCount = 0;
-const hud = new HUD({ onPurchaseItem: () => { purchaseCount += 1; } }, store);
+let swappedPair = null;
+const hud = new HUD(
+  {
+    onPurchaseItem: () => { purchaseCount += 1; },
+    onSwapInventorySlots: (from, to) => { swappedPair = [from, to]; },
+  },
+  store
+);
 
 // 1. Slice subscription isolation
 let topHudCalls = 0;
@@ -73,4 +80,17 @@ assert.equal(invSlice.slots.length, 18);
 assert.equal(invSlice.slots[0]?.meta?.id, 'wood', 'HUD.renderInventory must attach item meta so icons show');
 assert.equal(invSlice.slots[1]?.meta?.icon, '🏛️', 'Silo icon meta must render in hotbar/backpack');
 
-console.log('ALL REACT UISTORE & HUD BRIDGE TESTS PASSED (6 suites)');
+// 7. World Difficulty selector state & pointer drag-move slot bridge
+assert.equal(store.getSlice('save').worldDifficulty, 'normal');
+store.actions.onSetWorldDifficulty('high');
+assert.equal(store.getSlice('save').worldDifficulty, 'high');
+
+store.actions.onModalSlotClick(5); // empty slot click should not set pickedSlotIndex
+assert.equal(store.getSlice('inventory').pickedSlotIndex, null);
+store.actions.onModalSlotClick(0);
+assert.equal(store.getSlice('inventory').pickedSlotIndex, 0);
+store.actions.onMoveInventorySlot(0, 9);
+assert.equal(store.getSlice('inventory').pickedSlotIndex, null);
+assert.deepEqual(swappedPair, [0, 9]);
+
+console.log('ALL REACT UISTORE & HUD BRIDGE TESTS PASSED (7 suites)');

@@ -315,6 +315,37 @@ input:focus-visible {
   background: rgba(74, 222, 128, 0.2);
 }
 
+.inventory-grid .inv-slot {
+  touch-action: none;
+}
+
+.inv-slot.is-drag-source {
+  opacity: 0.42;
+  border-style: dashed;
+  border-color: rgba(250, 204, 21, 0.8);
+}
+
+.inv-slot.is-drop-target {
+  border: 3px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.24);
+  transform: scale(1.05);
+}
+
+.inv-drag-ghost {
+  position: fixed;
+  width: 54px;
+  height: 54px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 2px solid #facc15;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.65);
+}
+
 .slot-key {
   position: absolute;
   top: 2px;
@@ -2595,6 +2626,95 @@ body.is-driving .pirate-radar-box {
   background: rgba(8, 12, 18, 0.85);
   color: #f8fafc;
   font-size: 0.9rem;
+}
+
+.mc-difficulty-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.mc-difficulty-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mc-difficulty-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-right: 4px;
+}
+
+.mc-diff-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.78);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.mc-diff-btn:hover {
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.mc-diff-btn.is-active.is-normal {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: #4ade80;
+  color: #dcfce7;
+}
+
+.mc-diff-btn.is-active.is-medium {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.mc-diff-btn.is-active.is-high {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  color: #fee2e2;
+}
+
+.mc-difficulty-desc {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.mc-diff-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+}
+
+.mc-diff-badge.is-normal {
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+
+.mc-diff-badge.is-medium {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
+.mc-diff-badge.is-high {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
 }
 
 .mc-bar-btn {

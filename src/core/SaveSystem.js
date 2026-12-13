@@ -226,6 +226,7 @@ export class SaveSystem {
         day,
         clockStr: `${hh}:${mm}`,
         coins: Math.floor(game.coins || 0),
+        difficulty: game.difficulty || 'normal',
         kills: game.zombies?.kills || 0,
         waveNumber: zStatus.waveNumber || 0,
         plotsTotal: fStats.total,
@@ -234,6 +235,7 @@ export class SaveSystem {
       },
       economy: {
         coins: Math.floor(game.coins || 0),
+        difficulty: game.difficulty || 'normal',
         storeLevel: Math.max(1, Math.min(3, Math.floor(Number(game.storeLevel) || 1))),
         worldClockMinutes: Number(game.worldClockMinutes || 480),
         driveSeconds: Number(game.driveSeconds || 0),
@@ -299,9 +301,13 @@ export class SaveSystem {
       })),
       sandCollectors: (game.sandCollectors || []).map((sc) => ({
         angle: Number(sc.angle || 0),
+        level: Number(sc.level || 1),
         fuel: Number(sc.fuel || 0),
         sandProgress: Number(sc.sandProgress || 0),
         completed: Boolean(sc.completed),
+        expansionsDone: Number(sc.expansionsDone || 0),
+        appliedSteps: Number(sc.appliedSteps || 0),
+        activeExpansionKey: sc.activeExpansionKey || null,
       })),
       farm: game.farm?.exportPlots ? game.farm.exportPlots() : [],
       world: game.world?.exportState ? game.world.exportState() : { expansions: [] },
@@ -414,7 +420,13 @@ export class SaveSystem {
       target.farm.importPlots(data.farm, target.world);
     }
 
-    // 3. Economy clock, store level, market & Farm Grain Silo (keep personal coins if sharedWorldOnly)
+    // 3. Economy clock, difficulty, store level, market & Farm Grain Silo (keep personal coins if sharedWorldOnly)
+    const savedDiff = data.economy?.difficulty || data.summary?.difficulty || 'normal';
+    if (typeof target.setDifficulty === 'function') {
+      target.setDifficulty(savedDiff);
+    } else {
+      target.difficulty = savedDiff;
+    }
     if (data.economy) {
       if (!sharedWorldOnly) {
         target.coins = Math.max(0, Math.floor(Number(data.economy.coins) || 0));

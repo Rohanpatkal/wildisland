@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as THREE from 'three';
 
 import {
@@ -58,6 +59,33 @@ const duelRes = manager.update(0.1, 1.0, {
 });
 assert.ok(duelZombie.health < duelZombie.maxHealth, 'Pirate must attack nearby Zombie');
 assert.equal(duelRes.playerDamage, 0);
+
+// 4. Pirate swimming animation when entering ocean water + GLB clip export check
+const swimClip = new THREE.AnimationClip('Swim', 1, [new THREE.NumberKeyframeTrack('.rotation[x]', [0, 1], [0, 0.5])]);
+const walkClip = new THREE.AnimationClip('Walk', 1, [new THREE.NumberKeyframeTrack('.rotation[x]', [0, 1], [0, -0.5])]);
+duelPirate.actions = {
+  ...duelPirate.actions,
+  Swim: (duelPirate.mixer || (duelPirate.mixer = new THREE.AnimationMixer(duelPirate.mesh))).clipAction(swimClip),
+  Walk: duelPirate.mixer.clipAction(walkClip),
+};
+duelPirate.animRig = { mixer: duelPirate.mixer, actions: duelPirate.actions, currentState: duelPirate.currentState };
+duelPirate.mesh.position.set(35, 0, 0);
+manager.update(0.1, 1.0, {
+  world: {
+    getFloorY: () => -1.8,
+    queryNearbyObstacles: () => [],
+  },
+  playerPos: new THREE.Vector3(45, -1.5, 0),
+  zombies: [],
+});
+assert.equal(duelPirate.inSwimWater, true, 'Pirate in deep ocean should enter swim state');
+assert.equal(duelPirate.currentState, 'Swim', 'Swimming Pirate should play Swim animation clip');
+assert.ok(duelPirate.mesh.position.y < -1.0, 'Swimming Pirate should float at waterline rather than standing on top of ocean');
+
+const pGlb = fs.readFileSync('public/assets/models/pirate.glb');
+const pJsonLen = pGlb.readUInt32LE(12);
+const pGltf = JSON.parse(pGlb.subarray(20, 20 + pJsonLen).toString('utf-8'));
+assert.ok((pGltf.animations || []).some((a) => a.name === 'Swim'), 'pirate.glb must export Swim animation');
 
 manager.raidsCleared = 4;
 manager.pirateKills = 19;

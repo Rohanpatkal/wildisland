@@ -1,3 +1,5 @@
+import { getDifficultyShopPrice } from '../../config/difficulty.js';
+
 /**
  * 5 Master Store Menus: clicking any master menu drills into its dedicated Store section.
  */
@@ -22,6 +24,14 @@ export const STORE_MASTER_MENUS = [
       'seeder',
       'pump',
       'trailer',
+      'plow2',
+      'seeder2',
+      'pump2',
+      'trailer2',
+      'plow3',
+      'seeder3',
+      'pump3',
+      'trailer3',
     ],
   },
   {
@@ -36,7 +46,7 @@ export const STORE_MASTER_MENUS = [
     icon: '🔧',
     label: 'Tools',
     subtitle: 'Harvesting Axes, Pickaxes & Dredger',
-    itemIds: ['axe', 'pickaxe', 'sandcollector'],
+    itemIds: ['axe', 'pickaxe', 'hammer', 'sandcollector'],
   },
   {
     id: 'health',
@@ -50,7 +60,7 @@ export const STORE_MASTER_MENUS = [
     icon: '🏗️',
     label: 'Building',
     subtitle: 'Fences, Boulders & Grain Silo',
-    itemIds: ['fence', 'decostone', 'silo'],
+    itemIds: ['hammer', 'fence', 'decostone', 'silo'],
   },
 ];
 
@@ -67,9 +77,9 @@ export function filterByMasterMenu(catalog, masterId, query = '') {
  * @param {object} item
  * @returns {number}
  */
-export function getOwnedSellValue(item) {
+export function getOwnedSellValue(item, difficulty = 'normal') {
   if (!item) return 0;
-  const price = Math.max(0, Number(item.price) || 0);
+  const price = getDifficultyShopPrice(item, difficulty);
   const packAmount = Math.max(1, Number(item.amount) || 1);
   return Math.max(1, Math.round((price / packAmount) * 0.8));
 }
@@ -157,7 +167,8 @@ export function buildFarmingSubcategories(subTab, catalog) {
   if (subTab === 'farm_equipment') {
     return list.filter(
       (item) =>
-        (item.type === 'equipment' && ['plow', 'seeder', 'pump', 'trailer'].includes(item.id)) ||
+        (item.type === 'equipment' &&
+          ['plow', 'seeder', 'pump', 'trailer', 'plow2', 'seeder2', 'pump2', 'trailer2', 'plow3', 'seeder3', 'pump3', 'trailer3'].includes(item.id)) ||
         ['hoe', 'wateringcan', 'sickle'].includes(item.id)
     );
   }
@@ -220,10 +231,12 @@ export function evaluatePurchaseAction({
   storeLevel = 1,
   parkingFull = false,
   confirmMinCoins = 200,
+  difficulty = 'normal',
 }) {
   if (!item) {
     return { allowed: false, needsConfirm: false, buttonText: 'Select Item', hintText: '' };
   }
+  const itemPrice = getDifficultyShopPrice(item, difficulty);
   if (ownedUnique) {
     return {
       allowed: false,
@@ -261,20 +274,20 @@ export function evaluatePurchaseAction({
       hintText: 'Browse mode: walk to the Supply Store counter (West) [G] to buy.',
     };
   }
-  if (coins < item.price) {
-    const deficit = item.price - coins;
+  if (coins < itemPrice) {
+    const deficit = itemPrice - coins;
     return {
       allowed: false,
       needsConfirm: false,
-      buttonText: `🔒 Need 🪙 ${item.price}`,
+      buttonText: `🔒 Need 🪙 ${itemPrice}`,
       hintText: `Insufficient coins: earn 🪙 ${deficit} more to buy ${item.name}.`,
     };
   }
   return {
     allowed: true,
-    needsConfirm: item.price >= confirmMinCoins,
-    buttonText: `🛒 Buy Now · 🪙 ${item.price}`,
-    hintText: item.price >= confirmMinCoins ? 'Tap Buy Now to confirm major purchase.' : '',
+    needsConfirm: itemPrice >= confirmMinCoins,
+    buttonText: `🛒 Buy Now · 🪙 ${itemPrice}`,
+    hintText: itemPrice >= confirmMinCoins ? 'Tap Buy Now to confirm major purchase.' : '',
   };
 }
 
@@ -597,6 +610,7 @@ export class StoreAndFarmingUI {
     } else if (this.activeTopTab === 'garage') {
       items = filterCatalogItems(
         this.catalog.filter((item) => {
+          if (item.category === 'seeds') return false;
           if (this.isItemOwnedUnique(item, ownership)) return true;
           return item.type === 'item' && inventory && inventory.getItemCount(item.id) > 0;
         }),

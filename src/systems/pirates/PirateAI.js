@@ -1,3 +1,4 @@
+import { defaultConfigManager } from '../../core/ConfigManager.js';
 import { shortestAngleDiff } from '../../lib/MathUtils.js';
 
 /**
@@ -50,8 +51,15 @@ export function stepPirateAI(
   if (pirate.attackCooldown > 0) pirate.attackCooldown = Math.max(0, pirate.attackCooldown - dt);
   if (pirate.lootCooldown > 0) pirate.lootCooldown = Math.max(0, pirate.lootCooldown - dt);
 
+  const oceanLevel = Number(defaultConfigManager.get('world', 'oceanLevel', -0.26));
   const floorY = getFloorY ? getFloorY(pirate.mesh.position.x, pirate.mesh.position.z) : 0;
-  pirate.mesh.position.y = Math.max(-0.26, floorY);
+  pirate.inSwimWater = floorY < oceanLevel - 0.68;
+  pirate._swimClock = (pirate._swimClock || 0) + dt;
+  if (pirate.inSwimWater) {
+    pirate.mesh.position.y = oceanLevel - 0.92 + Math.sin(pirate._swimClock * 3.2) * 0.035;
+  } else {
+    pirate.mesh.position.y = Math.max(oceanLevel - 0.68, floorY);
+  }
 
   // Escape back to home boat cleanly
   if (raidPhase === 'Escape' || pirate.returningLoot) {
@@ -151,7 +159,10 @@ export function stepPirateAI(
       }
     }
     if (bestDistSq <= 2.4 * 2.4) {
-      pirate._playState('Idle', 0.15);
+      pirate._playState(pirate.inSwimWater && pirate.actions?.Swim ? 'Swim' : 'Idle', 0.15);
+      if (pirate.inSwimWater && pirate.actions?.Swim) {
+        pirate.actions.Swim.timeScale = 0.55;
+      }
       if (pirate.lootCooldown <= 0 && onStealLoot) {
         pirate.lootCooldown = 2.6;
         const stolen = onStealLoot(pirate, best);
@@ -185,7 +196,10 @@ export function stepPirateAI(
       if (dLooter > 3.2) {
         pirate._moveTowardPoint(activeLooter.mesh.position.x, activeLooter.mesh.position.z, dt, obstacles, peers, 0.95);
       } else {
-        pirate._playState('Idle', 0.2);
+        pirate._playState(pirate.inSwimWater && pirate.actions?.Swim ? 'Swim' : 'Idle', 0.2);
+        if (pirate.inSwimWater && pirate.actions?.Swim) {
+          pirate.actions.Swim.timeScale = 0.55;
+        }
       }
       return { playerDamage: 0 };
     }

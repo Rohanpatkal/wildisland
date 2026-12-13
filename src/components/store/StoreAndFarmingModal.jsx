@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { getDifficultyShopPrice } from '../../config/difficulty.js';
 import { SHOP_CATALOG, SHOP_CATEGORIES } from '../../entities/ShopCatalog.js';
 import {
   buildFarmingSubcategories,
@@ -33,6 +34,7 @@ export function StoreAndFarmingModal() {
 
   const storePreview = defaultUIStore.domRefs.storePreview;
   const ownership = shop.ownership || {};
+  const difficulty = ownership.difficulty || 'normal';
   const canBuyHere = ownership.canBuyHere !== false;
   const bagCounts = shop.inventorySnapshot?.bagCounts || {};
   const itemCounts = shop.inventorySnapshot?.itemCounts || {};
@@ -99,6 +101,9 @@ export function StoreAndFarmingModal() {
     (sum, spec) => sum + (bagCounts[spec.id] || 0) * (shop.sellPrices[spec.id] || 0),
     0
   );
+  const harvestersNearStore = Array.isArray(ownership.harvestersNearStore) ? ownership.harvestersNearStore : [];
+  const cropUnitPrice = shop.sellPrices.crop || 0;
+  const cropTrend = shop.trendLabels.crop || '';
 
   const ownedUniqueActive = activeItem ? isOwnedUnique(activeItem, ownership) : false;
   const maxStoreLevel = Math.max(storeLevel, Math.floor(Number(ownership.maxStoreLevel) || 3));
@@ -119,8 +124,10 @@ export function StoreAndFarmingModal() {
     storeLevel,
     parkingFull,
     confirmMinCoins,
+    difficulty,
   });
-  const activeSellValue = activeItem ? getOwnedSellValue(activeItem) : 0;
+  const activePrice = activeItem ? getDifficultyShopPrice(activeItem, difficulty) : 0;
+  const activeSellValue = activeItem ? getOwnedSellValue(activeItem, difficulty) : 0;
   const showingConfirm = Boolean(activeItem && shop.pendingConfirmItemId === activeItem.id);
 
   const showSidebar = shop.activeTopTab === 'store' || shop.activeTopTab === 'farming';
@@ -305,6 +312,28 @@ export function StoreAndFarmingModal() {
                 </button>
               </div>
               <div className="fs-sell-list">
+                {harvestersNearStore.map((hv) => (
+                  <div key={`harvester-${hv.id}`} className="fs-sell-row">
+                    <div className="fs-sell-row-left">
+                      <span className="fs-sell-row-icon">🚜</span>
+                      <div>
+                        <div className="fs-sell-row-name">{hv.name} Hopper (Near Store)</div>
+                        <div className="fs-sell-row-sub">
+                          Stored: <strong>{hv.hopper}/{hv.capacity} Wheat</strong> · Rate: <strong>🪙 {cropUnitPrice}</strong>{' '}
+                          {cropTrend ? <span className="fs-trend-tag">{cropTrend}</span> : null}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="primary-button fs-sell-row-btn"
+                      disabled={hv.hopper <= 0 || !canBuyHere}
+                      onClick={() => actions.onSellHarvesterGrain?.(hv.id)}
+                    >
+                      {!canBuyHere ? 'At Store Only' : `Sell All (+🪙 ${hv.hopper * cropUnitPrice})`}
+                    </button>
+                  </div>
+                ))}
                 {SELL_SPECS.map((spec) => {
                   const count = bagCounts[spec.id] || 0;
                   const unit = shop.sellPrices[spec.id] || 0;
@@ -354,7 +383,8 @@ export function StoreAndFarmingModal() {
                 const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
                 const isLevelLocked = !isGarageTab && !ownedUnique && reqLevel > storeLevel;
                 const isSelected = activeItem?.id === item.id;
-                const cardSellPrice = getOwnedSellValue(item);
+                const cardPrice = getDifficultyShopPrice(item, difficulty);
+                const cardSellPrice = getOwnedSellValue(item, difficulty);
                 return (
                   <div
                     key={item.id}
@@ -401,7 +431,7 @@ export function StoreAndFarmingModal() {
                         </>
                       ) : (
                         <>
-                          <span className="fs-card-price">{isLevelLocked ? 'Locked' : `🪙 ${item.price}`}</span>
+                          <span className="fs-card-price">{isLevelLocked ? 'Locked' : `🪙 ${cardPrice}`}</span>
                           <button
                             type="button"
                             className="fs-quick-buy"
@@ -409,7 +439,7 @@ export function StoreAndFarmingModal() {
                               ownedUnique ||
                               isLevelLocked ||
                               (parkingFull && PARKING_SPAWN_TYPES.has(item.type)) ||
-                              shop.coins < item.price ||
+                              shop.coins < cardPrice ||
                               !canBuyHere
                             }
                             title={
@@ -421,8 +451,8 @@ export function StoreAndFarmingModal() {
                                     ? 'Parking full (2/2) — remove an item from Parking first'
                                     : !canBuyHere
                                       ? 'Visit Store to buy'
-                                      : shop.coins < item.price
-                                        ? `Need ${item.price - shop.coins} more`
+                                      : shop.coins < cardPrice
+                                        ? `Need ${cardPrice - shop.coins} more`
                                         : `Buy ${item.name}`
                             }
                             onClick={(e) => {
@@ -435,7 +465,7 @@ export function StoreAndFarmingModal() {
                               ? '✓'
                               : parkingFull && PARKING_SPAWN_TYPES.has(item.type)
                                 ? '🅿️'
-                                : isLevelLocked || shop.coins < item.price
+                                : isLevelLocked || shop.coins < cardPrice
                                   ? '🔒'
                                   : '🛒'}
                           </button>
@@ -511,12 +541,12 @@ export function StoreAndFarmingModal() {
                 <div className="fs-insp-price-row">
                   <span>Price</span>
                   <strong id="shop-insp-price">
-                    {reqLevelLocked ? '🔒 Locked' : `🪙 ${activeItem?.price ?? 0}`}
+                    {reqLevelLocked ? '🔒 Locked' : `🪙 ${activePrice}`}
                   </strong>
                 </div>
                 {purchaseEval.hintText ? (
                   <p
-                    className={`fs-insp-hint${!ownedUniqueActive && activeItem && (reqLevelLocked || (canBuyHere && shop.coins < activeItem.price)) ? ' is-error' : ''}`}
+                    className={`fs-insp-hint${!ownedUniqueActive && activeItem && (reqLevelLocked || (canBuyHere && shop.coins < activePrice)) ? ' is-error' : ''}`}
                     id="shop-insp-hint"
                   >
                     {purchaseEval.hintText}
@@ -543,7 +573,7 @@ export function StoreAndFarmingModal() {
                 type="button"
                 onClick={() => actions.onConfirmShopBuy?.(activeItem)}
               >
-                ✅ Confirm 🪙 {activeItem?.price ?? 0}
+                ✅ Confirm 🪙 {activePrice}
               </button>
               <button
                 id="shop-confirm-no"

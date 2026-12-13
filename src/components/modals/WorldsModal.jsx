@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { DIFFICULTY_OPTIONS, getDifficultySpec } from '../../config/difficulty.js';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 import { Modal } from '../common/Modal.jsx';
 
@@ -21,8 +22,10 @@ export function WorldsModal() {
   const handleCreate = () => {
     if (touch.enabled) actions.onRequestFullscreen?.();
     const name = save.worldNameInput?.trim() || 'WildLand Farm';
-    actions.onCreateWorld?.(name);
+    actions.onCreateWorld?.(name, save.worldDifficulty || 'normal');
   };
+
+  const selectedDiff = getDifficultySpec(save.worldDifficulty || 'normal');
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -100,6 +103,31 @@ export function WorldsModal() {
         />
       </div>
 
+      <div className="mc-difficulty-bar" role="radiogroup" aria-label="Game Difficulty Level">
+        <div className="mc-difficulty-pills">
+          <span className="mc-difficulty-label">Game Level:</span>
+          {DIFFICULTY_OPTIONS.map((opt) => {
+            const active = selectedDiff.id === opt.id;
+            return (
+              <button
+                key={opt.id}
+                id={`world-diff-${opt.id}`}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`mc-diff-btn is-${opt.id}${active ? ' is-active' : ''}`}
+                onClick={() => actions.onSetWorldDifficulty?.(opt.id)}
+              >
+                {opt.icon} {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mc-difficulty-desc" id="world-diff-desc">
+          {selectedDiff.summary}
+        </div>
+      </div>
+
       <div id="save-slots-grid" className="mc-worlds-list" role="listbox" aria-label="Saved Worlds">
         {save.worlds.length === 0 ? (
           <div className="mc-worlds-empty">No worlds yet — enter a name above and tap + New World.</div>
@@ -124,10 +152,13 @@ export function WorldsModal() {
                 <div className="mc-world-info">
                   <div className="mc-world-title-row">
                     <span className="mc-world-name">{w.name}</span>
+                    <span className={`mc-diff-badge is-${getDifficultySpec(s.difficulty).id}`}>
+                      {getDifficultySpec(s.difficulty).icon} {getDifficultySpec(s.difficulty).label}
+                    </span>
                     {w.id === save.activeWorldId ? <span className="mc-active-pill">PLAYING</span> : null}
                   </div>
                   <div className="mc-world-sub">
-                    Day {s.day || 1} · 🪙 {s.coins ?? 150} · {s.plotsTotal ?? 0} plots
+                    Day {s.day || 1} · 🪙 {s.coins ?? 100} · {s.plotsTotal ?? 0} plots
                   </div>
                 </div>
               </button>
