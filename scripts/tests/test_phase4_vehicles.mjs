@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { Vehicle } from '../../src/entities/Vehicle.js';
 import { Tank } from '../../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../../src/entities/Tractor.js';
+import { Harvester } from '../../src/entities/Harvester.js';
 import { FarmEquipment as ExtractedFarmEquipment } from '../../src/systems/vehicles/FarmEquipment.js';
 import { BaseVehicle } from '../../src/systems/vehicles/BaseVehicle.js';
+import { FarmSystem } from '../../src/world/FarmSystem.js';
 
 assert.equal(FarmEquipment, ExtractedFarmEquipment);
 
@@ -65,5 +67,37 @@ for (let i = 0; i < 15; i += 1) {
   buggy.update(0.1, driveForwardInput, [], (_x, z) => (z < -2.0 ? -0.35 : 0.2), () => 40);
 }
 assert.ok(buggy.mesh.position.z >= -2.05, 'Vehicles must be blocked from entering ocean water (floorY < oceanLevel + 0.08)');
+
+// Multi-tier Tractors (2nd improved, 3rd faster + higher HP) & 2 Combine Harvesters
+const tractor2 = new Tractor(null, { variant: 'tractor2' });
+const tractor3 = new Tractor(null, { variant: 'tractor3' });
+assert.ok(tractor2 instanceof BaseVehicle && tractor3 instanceof BaseVehicle);
+assert.ok(tractor2.maxRoadSpeed > tractor.maxRoadSpeed, 'Pro Utility Tractor must be faster than Vintage Tractor');
+assert.ok(tractor2.maxHealth > tractor.maxHealth && tractor2.maxFuel > tractor.maxFuel, 'Pro Utility Tractor must have upgraded HP and fuel');
+assert.ok(tractor3.maxRoadSpeed > tractor2.maxRoadSpeed, 'Turbo Titan Tractor must be faster than Pro Utility Tractor');
+assert.ok(tractor3.maxHealth > tractor2.maxHealth && tractor3.maxFuel > tractor2.maxFuel, 'Turbo Titan Tractor must have highest HP and fuel');
+
+const harvester1 = new Harvester(null, { variant: 'harvester' });
+const harvester2 = new Harvester(null, { variant: 'harvester2' });
+assert.ok(harvester1 instanceof BaseVehicle && harvester2 instanceof BaseVehicle);
+assert.equal(harvester1.hopperCapacity, 32);
+assert.equal(harvester2.hopperCapacity, 64);
+assert.ok(harvester2.cutRadius > harvester1.cutRadius && harvester2.maxForwardSpeed > harvester1.maxForwardSpeed);
+assert.ok(harvester2.maxHealth > harvester1.maxHealth);
+
+// Harvester grain collection capped by hopper capacity
+const farm = new FarmSystem(new THREE.Scene());
+const mockWorld = { canFarmAt: () => true, getFloorY: () => 0.1 };
+farm.applyEquipment('plow', 0, 0, mockWorld, 0);
+farm.applyEquipment('seeder', 0, 0, mockWorld, 0);
+farm.applyEquipment('pump', 0, 0, mockWorld, 0);
+farm.setGrowthDuration(1);
+farm.update(5, { x: 0, y: 0, z: 0 }, true);
+const harvestedByCombine = farm.harvestRipeAt(0, 0, harvester1.cutRadius, harvester1.hopperCapacity - harvester1.hopper);
+assert.equal(harvestedByCombine, 1);
+assert.equal(harvester1.addGrain(harvestedByCombine), 1);
+assert.equal(harvester1.hopper, 1);
+assert.equal(harvester1.unloadGrain(1), 1);
+assert.equal(harvester1.hopper, 0);
 
 console.log('ALL PHASE 4 STEP 6 (BASE VEHICLE & MACHINERY) TESTS PASSED');

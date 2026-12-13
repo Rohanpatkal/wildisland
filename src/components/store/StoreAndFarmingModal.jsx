@@ -4,54 +4,22 @@ import {
   buildFarmingSubcategories,
   evaluatePurchaseAction,
   filterCatalogItems,
+  getOwnedSellValue,
+  isCatalogItemOwned,
+  PARKING_SPAWN_TYPES,
 } from '../../ui/panels/StoreAndFarmingUI.js';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
 import { Modal } from '../common/Modal.jsx';
 
 const SELL_SPECS = [
-  {
-    id: 'wood',
-    icon: '🪵',
-    label: 'Wood',
-    longLabel: 'Wood Logs',
-    desc: 'Chopped timber (also used as Sand Collector fuel).',
-  },
-  {
-    id: 'stone',
-    icon: '🪨',
-    label: 'Stone',
-    longLabel: 'Stone Chunks',
-    desc: 'Mined rock harvested using Mining Pickaxe.',
-  },
-  {
-    id: 'gold',
-    icon: '✨',
-    label: 'Gold',
-    longLabel: 'Gold Ore',
-    desc: 'High-value ore from golden island boulders & zombies.',
-  },
-  {
-    id: 'crop',
-    icon: '🌾',
-    label: 'Wheat',
-    longLabel: 'Wheat Harvest',
-    desc: 'Grown via Tractor farming loop (Plow -> Seed -> Water).',
-  },
+  { id: 'wood', icon: '🪵', label: 'Wood' },
+  { id: 'stone', icon: '🪨', label: 'Stone' },
+  { id: 'gold', icon: '✨', label: 'Gold' },
+  { id: 'crop', icon: '🌾', label: 'Wheat' },
 ];
 
 function isOwnedUnique(item, ownership = {}) {
-  const {
-    tractorOwned = false,
-    vehicleOwned = false,
-    tankOwned = false,
-    equipmentsOwned = {},
-  } = ownership;
-  return (
-    (item.type === 'tractor' && tractorOwned) ||
-    (item.type === 'vehicle' && vehicleOwned) ||
-    (item.type === 'tank' && tankOwned) ||
-    (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
-  );
+  return isCatalogItemOwned(item, ownership);
 }
 
 /**
@@ -77,35 +45,45 @@ export function StoreAndFarmingModal() {
     { id: 'farm_seeds', icon: '🌱', label: 'Seeds & Trees' },
   ];
 
+  const isSellTab = shop.activeTopTab === 'sell';
+  const isGarageTab = shop.activeTopTab === 'garage';
+
   const visibleItems = useMemo(() => {
-    if (shop.activeTopTab === 'sell') return [];
+    if (isSellTab) return [];
+    let list;
     if (shop.activeTopTab === 'farming') {
-      return filterCatalogItems(
+      list = filterCatalogItems(
         buildFarmingSubcategories(shop.activeFarmSubTab, SHOP_CATALOG),
         'all',
         shop.searchQuery
       );
-    }
-    if (shop.activeTopTab === 'garage') {
-      return filterCatalogItems(
+    } else if (isGarageTab) {
+      list = filterCatalogItems(
         SHOP_CATALOG.filter(
           (item) => isOwnedUnique(item, ownership) || (item.type === 'item' && (itemCounts[item.id] || 0) > 0)
         ),
         'all',
         shop.searchQuery
       );
+    } else {
+      list = filterCatalogItems(SHOP_CATALOG, shop.activeCategory, shop.searchQuery);
     }
-    return filterCatalogItems(SHOP_CATALOG, shop.activeCategory, shop.searchQuery);
-  }, [shop.activeTopTab, shop.activeFarmSubTab, shop.activeCategory, shop.searchQuery, ownership, itemCounts]);
+    return [...list].sort((a, b) => (Number(a.unlockLevel) || 1) - (Number(b.unlockLevel) || 1));
+  }, [isSellTab, isGarageTab, shop.activeTopTab, shop.activeFarmSubTab, shop.activeCategory, shop.searchQuery, ownership, itemCounts]);
 
+  const storeLevel = Math.max(1, Math.floor(Number(ownership.storeLevel) || 1));
   const activeItem = useMemo(
-    () => visibleItems.find((i) => i.id === shop.selectedItemId) || visibleItems[0] || null,
-    [visibleItems, shop.selectedItemId]
+    () =>
+      visibleItems.find((i) => i.id === shop.selectedItemId) ||
+      visibleItems.find((i) => (Number(i.unlockLevel) || 1) <= storeLevel) ||
+      visibleItems[0] ||
+      null,
+    [visibleItems, shop.selectedItemId, storeLevel]
   );
 
   useEffect(() => {
     if (!storePreview) return;
-    if (shop.open && activeItem && stageRef.current) {
+    if (shop.open && activeItem && stageRef.current && !isSellTab) {
       storePreview.showInspector(stageRef.current, activeItem);
     } else {
       storePreview.stopInspectorLoop();
@@ -113,7 +91,7 @@ export function StoreAndFarmingModal() {
     return () => {
       if (!shop.open) storePreview.stopInspectorLoop();
     };
-  }, [shop.open, activeItem?.id, storePreview]);
+  }, [shop.open, activeItem?.id, isSellTab, storePreview]);
 
   if (!shop.open) return null;
 
@@ -123,16 +101,30 @@ export function StoreAndFarmingModal() {
   );
 
   const ownedUniqueActive = activeItem ? isOwnedUnique(activeItem, ownership) : false;
-  const inBagActive = activeItem && activeItem.type === 'item' ? itemCounts[activeItem.id] || 0 : 0;
+  const maxStoreLevel = Math.max(storeLevel, Math.floor(Number(ownership.maxStoreLevel) || 3));
+  const nextStoreUpgrade = ownership.nextStoreUpgrade || null;
+  const canAffordUpgrade = Boolean(nextStoreUpgrade && shop.coins >= nextStoreUpgrade.cost);
+  const parkingFull = Boolean(ownership.parkingStatus?.isFull);
+  const reqLevelLocked = Boolean(
+    !isGarageTab &&
+      !ownedUniqueActive &&
+      activeItem &&
+      Math.max(1, Number(activeItem.unlockLevel) || 1) > storeLevel
+  );
   const purchaseEval = evaluatePurchaseAction({
     item: activeItem,
     coins: shop.coins,
     ownedUnique: ownedUniqueActive,
     canBuyHere,
+    storeLevel,
+    parkingFull,
     confirmMinCoins,
   });
+  const activeSellValue = activeItem ? getOwnedSellValue(activeItem) : 0;
   const showingConfirm = Boolean(activeItem && shop.pendingConfirmItemId === activeItem.id);
 
+  const showSidebar = shop.activeTopTab === 'store' || shop.activeTopTab === 'farming';
+  const showInspector = !isSellTab;
   const fStats = ownership.farmStats || { total: 0, tilled: 0, growing: 0, ripe: 0 };
   const tr = ownership.tractorStatus || {};
   const progressPct =
@@ -148,18 +140,18 @@ export function StoreAndFarmingModal() {
     >
       <header className="fs-store-header">
         <div className="fs-brand">
-          <span className="fs-brand-main">🌾 WILDLAND</span>
+          <span className="fs-brand-main">🌾 STORE</span>
           <span className="fs-brand-sub" id="shop-title">
-            ISLAND STORE
+            WILDLAND
           </span>
         </div>
 
-        <nav className="fs-top-tabs" id="shop-top-tabs" aria-label="Store and Farming views">
+        <nav className="fs-top-tabs" id="shop-top-tabs" aria-label="Store, Farming, Garage and Sell Market">
           {[
-            ['store', '🛒 STORE'],
-            ['farming', '🌾 FARMING'],
-            ['garage', '🏠 GARAGE'],
-            ['sell', '💰 SELL MARKET'],
+            ['store', '🛒 Store'],
+            ['farming', '🌾 Farming'],
+            ['garage', '🏠 Garage'],
+            ['sell', '💰 Sell Market'],
           ].map(([tabId, label]) => (
             <button
               key={tabId}
@@ -173,384 +165,398 @@ export function StoreAndFarmingModal() {
           ))}
         </nav>
 
-        <div className="fs-wallet">
-          <span className="fs-wallet-icon">🪙</span>
-          <strong id="shop-coins">{shop.coins}</strong>
+        <div className="fs-header-right">
+          <div className="fs-store-level-box" id="shop-level-box">
+            <span className="fs-store-level-pill" id="shop-store-level">
+              LV {storeLevel}/{maxStoreLevel}
+            </span>
+            {nextStoreUpgrade ? (
+              <button
+                id="shop-upgrade-btn"
+                type="button"
+                className="fs-upgrade-btn"
+                disabled={!canBuyHere || !canAffordUpgrade}
+                title={
+                  !canBuyHere
+                    ? 'Visit Supply Store counter to upgrade'
+                    : `${nextStoreUpgrade.summary} (🪙 ${nextStoreUpgrade.cost})`
+                }
+                onClick={() => actions.onUpgradeStore?.()}
+              >
+                ⬆ Lv {nextStoreUpgrade.level} · 🪙 {nextStoreUpgrade.cost}
+              </button>
+            ) : (
+              <span className="fs-upgrade-max" id="shop-upgrade-btn">
+                MAX
+              </span>
+            )}
+          </div>
+          <div className="fs-wallet">
+            <span className="fs-wallet-icon">🪙</span>
+            <strong id="shop-coins">{shop.coins}</strong>
+          </div>
           <button
+            id="shop-close"
+            className="fs-close-x"
             type="button"
-            id="shop-quick-sell-btn"
-            className="fs-wallet-plus"
-            title="Open Sell Market to sell Wood, Stone, Gold & Wheat"
-            onClick={() => actions.onSelectShopTopTab?.('sell')}
+            aria-label="Close Store (Esc / G)"
+            onClick={() => actions.onToggleShop?.()}
           >
-            +$
+            ✕
           </button>
         </div>
       </header>
 
-      <div className="fs-store-body">
-        <aside className="fs-sidebar">
-          <div className="fs-cat-list" id="shop-tabs" role="tablist" aria-label="Store categories">
-            {shop.activeTopTab === 'farming'
-              ? farmTabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    className={`fs-cat-btn${shop.activeFarmSubTab === tab.id ? ' is-active' : ''}`}
-                    onClick={() => actions.onSelectFarmSubTab?.(tab.id)}
-                  >
-                    <span className="fs-cat-icon">{tab.icon}</span>
-                    <span>{tab.label}</span>
-                  </button>
-                ))
-              : SHOP_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`fs-cat-btn${shop.activeTopTab === 'store' && shop.activeCategory === cat.id ? ' is-active' : ''}`}
-                    onClick={() => actions.onSelectShopCategory?.(cat.id)}
-                  >
-                    <span className="fs-cat-icon">{cat.icon}</span>
-                    <span>{cat.label}</span>
-                  </button>
-                ))}
-          </div>
-
-          <div className="fs-promo-card">
-            <div className="fs-promo-title">🚜 Farm &amp; Defend</div>
-            <div className="fs-promo-sub">Grow wheat, build fences &amp; expand your island!</div>
-          </div>
-        </aside>
+      <div
+        className={`fs-store-body${!showSidebar ? ' no-sidebar' : ''}${!showInspector ? ' no-inspector' : ''}`}
+      >
+        {showSidebar ? (
+          <aside className="fs-sidebar">
+            <div className="fs-cat-list" id="shop-tabs" role="tablist" aria-label="Store categories">
+              {shop.activeTopTab === 'farming'
+                ? farmTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      className={`fs-cat-btn${shop.activeFarmSubTab === tab.id ? ' is-active' : ''}`}
+                      onClick={() => actions.onSelectFarmSubTab?.(tab.id)}
+                    >
+                      <span className="fs-cat-icon">{tab.icon}</span>
+                      <span>{tab.label}</span>
+                    </button>
+                  ))
+                : SHOP_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`fs-cat-btn${shop.activeTopTab === 'store' && shop.activeCategory === cat.id ? ' is-active' : ''}`}
+                      onClick={() => actions.onSelectShopCategory?.(cat.id)}
+                    >
+                      <span className="fs-cat-icon">{cat.icon}</span>
+                      <span>{cat.label}</span>
+                    </button>
+                  ))}
+            </div>
+          </aside>
+        ) : null}
 
         <main className="fs-main-area">
           <div className="fs-toolbar">
+            {isGarageTab ? (
+              <span className="fs-area-title" id="shop-area-title">
+                🏠 Owned Garage · Sell for 80% Coins
+              </span>
+            ) : null}
             <input
               id="shop-search-input"
               className="fs-search-input"
               type="search"
               value={shop.searchQuery}
               hidden={
-                shop.activeTopTab === 'sell' ||
+                isSellTab ||
                 (shop.activeTopTab === 'farming' && shop.activeFarmSubTab === 'farm_overview')
               }
-              placeholder="🔍 Search vehicles, tools, seeds, weapons..."
+              placeholder="🔍 Search items..."
               aria-label="Search store and farming items"
               onChange={(e) => actions.onSetShopSearch?.(e.target.value)}
             />
-            {!canBuyHere ? (
-              <span className="fs-store-notice" id="shop-location-notice">
-                📍 Farm Hub Browse Mode — Walk to Supply Store (West) [G] to buy
-              </span>
-            ) : null}
+            <span className="fs-store-notice" id="shop-location-notice" hidden={canBuyHere}>
+              📍 Browse only — visit Supply Store [G] to buy or sell
+            </span>
           </div>
 
-          {(shop.activeTopTab === 'store' || shop.activeTopTab === 'sell') ? (
-            <div className="fs-sell-strip" id="shop-sell-bar">
-              {shop.activeTopTab === 'store'
-                ? SELL_SPECS.map((spec) => {
-                    const count = bagCounts[spec.id] || 0;
-                    const val = count * (shop.sellPrices[spec.id] || 0);
-                    return (
-                      <button
-                        key={spec.id}
-                        type="button"
-                        className="sell-btn"
-                        disabled={count <= 0}
-                        onClick={() => actions.onSellResource?.(spec.id)}
-                      >
-                        {spec.icon} {count} (+🪙 {val}) {shop.trendLabels[spec.id]}
-                      </button>
-                    );
-                  })
-                : null}
-              <button
-                type="button"
-                className="sell-btn"
-                disabled={totalSellValue <= 0}
-                onClick={() => actions.onSellAll?.()}
-              >
-                💰 Sell All (+🪙 {totalSellValue})
-              </button>
+          {shop.activeTopTab === 'farming' && shop.activeFarmSubTab === 'farm_overview' ? (
+            <div className="fs-farm-summary-bar" id="shop-farm-summary">
+              <div className="fs-summary-chip">
+                <span className="fs-summary-k">🌱 Field</span>
+                <strong>
+                  {fStats.total} plots · {fStats.ripe} ripe ({progressPct}%)
+                </strong>
+              </div>
+              <div className="fs-summary-chip">
+                <span className="fs-summary-k">🚜 Tractor</span>
+                <strong>
+                  {ownership.tractorOwned
+                    ? `${tr.attachedName || 'Ready'} · ${Math.round(tr.fuel || 0)}L`
+                    : 'Not owned'}
+                </strong>
+              </div>
+              <div className="fs-summary-chip">
+                <span className="fs-summary-k">🌾 Harvest</span>
+                <strong>
+                  Bag {bagCounts.crop || 0} · Silo {ownership.siloCropCount ?? 0} · 🪙{' '}
+                  {ownership.cropMarketPrice ?? 3}
+                </strong>
+              </div>
             </div>
           ) : null}
 
-          <div className="fs-item-grid" id="shop-grid">
-            {shop.activeTopTab === 'sell'
-              ? SELL_SPECS.map((spec) => {
+          {isSellTab ? (
+            <div className="fs-sell-simple" id="shop-grid">
+              <div className="fs-sell-header-bar" id="shop-sell-bar">
+                <span>Sell harvested resources for coins</span>
+                <button
+                  type="button"
+                  className="primary-button fs-sell-all-btn"
+                  disabled={totalSellValue <= 0 || !canBuyHere}
+                  onClick={() => actions.onSellAll?.()}
+                >
+                  💰 Sell All (+🪙 {totalSellValue})
+                </button>
+              </div>
+              <div className="fs-sell-list">
+                {SELL_SPECS.map((spec) => {
                   const count = bagCounts[spec.id] || 0;
                   const unit = shop.sellPrices[spec.id] || 0;
-                  const trend = shop.trendLabels[spec.id] || '—';
+                  const trend = shop.trendLabels[spec.id] || '';
                   return (
-                    <div key={spec.id} className="fs-sell-card">
-                      <h4>
-                        {spec.icon} {spec.longLabel}
-                      </h4>
-                      <p>{spec.desc}</p>
-                      <div className="fs-spec-row">
-                        <span>In Inventory:</span>
-                        <strong>{count}</strong>
-                      </div>
-                      <div className="fs-spec-row">
-                        <span>Live Market:</span>
-                        <strong>
-                          🪙 {unit} · {trend}
-                        </strong>
+                    <div key={spec.id} className="fs-sell-row">
+                      <div className="fs-sell-row-left">
+                        <span className="fs-sell-row-icon">{spec.icon}</span>
+                        <div>
+                          <div className="fs-sell-row-name">{spec.label}</div>
+                          <div className="fs-sell-row-sub">
+                            In Bag: <strong>{count}</strong> · Rate: <strong>🪙 {unit}</strong>{' '}
+                            {trend ? <span className="fs-trend-tag">{trend}</span> : null}
+                          </div>
+                        </div>
                       </div>
                       <button
                         type="button"
-                        className="fs-buy-now"
+                        className="primary-button fs-sell-row-btn"
                         disabled={count <= 0 || !canBuyHere}
                         onClick={() => actions.onSellResource?.(spec.id)}
                       >
                         {!canBuyHere
-                          ? '📍 Sell at Store Counter'
+                          ? 'At Store Only'
                           : count > 0
-                            ? `Sell All x${count} · +🪙 ${count * unit}`
-                            : 'None in Bag'}
+                            ? `Sell (+🪙 ${count * unit})`
+                            : 'Empty'}
                       </button>
                     </div>
                   );
-                })
-              : null}
-
-            {shop.activeTopTab === 'farming' && shop.activeFarmSubTab === 'farm_overview' ? (
-              <>
-                <div className="fs-sell-card fs-farm-info-card">
-                  <h4>🌱 Field Plot Status</h4>
-                  <div className="fs-spec-row">
-                    <span>Total Furrow Plots</span>
-                    <strong>{fStats.total} plots</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Tilled (Need Seed)</span>
-                    <strong>{fStats.tilled}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Growing (Seeded/Watered)</span>
-                    <strong>{fStats.growing}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Ready to Harvest</span>
-                    <strong>{fStats.ripe} ripe</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Field Completion</span>
-                    <strong>{progressPct}%</strong>
-                  </div>
-                </div>
-
-                <div className="fs-sell-card fs-farm-info-card">
-                  <h4>🚜 Tractor &amp; Equipment Status</h4>
-                  <div className="fs-spec-row">
-                    <span>Vintage Tractor</span>
-                    <strong>{ownership.tractorOwned ? 'Owned ✅' : 'Buy at Store (🪙 260)'}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Attached Tool</span>
-                    <strong>{tr.attachedName || 'None'}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Diesel Fuel</span>
-                    <strong>{ownership.tractorOwned ? `${tr.fuel}/${tr.maxFuel} L` : '—'}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Chassis Durability</span>
-                    <strong>{ownership.tractorOwned ? `${tr.health}/${tr.maxHealth}` : '—'}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Tool Charge / Cargo</span>
-                    <strong>{tr.attachedType ? `${tr.supply}/${tr.maxSupply}` : 'No implement hitched'}</strong>
-                  </div>
-                </div>
-
-                <div className="fs-sell-card fs-farm-info-card">
-                  <h4>🌾 Seeds, Harvest &amp; Silo</h4>
-                  <div className="fs-spec-row">
-                    <span>Wheat Seed Bags (Bag)</span>
-                    <strong>{bagCounts.wheatseed || 0}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Pine Saplings (Bag)</span>
-                    <strong>{bagCounts.sapling || 0}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Wheat in Backpack</span>
-                    <strong>{bagCounts.crop || 0}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Wheat in Grain Silo</span>
-                    <strong>{ownership.siloCropCount ?? 0}</strong>
-                  </div>
-                  <div className="fs-spec-row">
-                    <span>Live Market Price</span>
-                    <strong>🪙 {ownership.cropMarketPrice ?? 22} / wheat (+10% Trolley)</strong>
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {shop.activeTopTab !== 'sell' && visibleItems.length === 0 ? (
-              <div className="fs-garage-empty">
-                {shop.activeTopTab === 'garage'
-                  ? 'Your Garage & Shed is empty! Switch to STORE to buy Tractor, Tools & Vehicles.'
-                  : `No items matched "${shop.searchQuery}". Clear search or switch category.`}
+                })}
               </div>
-            ) : null}
-
-            {visibleItems.map((item) => {
-              const ownedUnique = isOwnedUnique(item, ownership);
-              const inBag = item.type === 'item' ? itemCounts[item.id] || 0 : 0;
-              const isSelected = activeItem?.id === item.id;
-              return (
-                <div
-                  key={item.id}
-                  className={`fs-card${isSelected ? ' is-selected' : ''}`}
-                  onClick={() => actions.onSelectShopItem?.(item.id)}
-                >
-                  {ownedUnique ? (
-                    <span className="fs-card-tag is-owned">OWNED</span>
-                  ) : inBag > 0 ? (
-                    <span className="fs-card-tag is-owned">x{inBag}</span>
-                  ) : item.badge ? (
-                    <span className="fs-card-tag">{item.badge}</span>
-                  ) : null}
-
-                  <img
-                    className="fs-card-thumb"
-                    src={storePreview?.getThumbnailUrl(item) || ''}
-                    alt={item.name}
-                  />
-                  <div className="fs-card-name">{item.name}</div>
-                  <div className="fs-card-bottom">
-                    <span className="fs-card-price">🪙 {item.price}</span>
-                    <button
-                      type="button"
-                      className="fs-quick-buy"
-                      disabled={ownedUnique || shop.coins < item.price || !canBuyHere}
-                      title={
-                        ownedUnique
-                          ? 'Already Owned'
-                          : !canBuyHere
-                            ? 'Visit Supply Store (West) to buy'
-                            : shop.coins < item.price
-                              ? `Need 🪙 ${item.price - shop.coins} more`
-                              : `Buy ${item.name}`
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        actions.onSelectShopItem?.(item.id);
-                        actions.onRequestShopBuy?.(item);
-                      }}
-                    >
-                      {ownedUnique ? '✓' : shop.coins < item.price ? '🔒' : '🛒'}
-                    </button>
-                  </div>
+            </div>
+          ) : (
+            <div className="fs-item-grid" id="shop-grid">
+              {visibleItems.length === 0 ? (
+                <div className="fs-garage-empty">
+                  {shop.activeTopTab === 'garage'
+                    ? 'Nothing owned yet — check the Store tab to buy gear.'
+                    : `No items found matching "${shop.searchQuery}".`}
                 </div>
-              );
-            })}
-          </div>
+              ) : null}
+
+              {visibleItems.map((item) => {
+                const ownedUnique = isOwnedUnique(item, ownership);
+                const inBag = item.type === 'item' ? itemCounts[item.id] || 0 : 0;
+                const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
+                const isLevelLocked = !isGarageTab && !ownedUnique && reqLevel > storeLevel;
+                const isSelected = activeItem?.id === item.id;
+                const cardSellPrice = getOwnedSellValue(item);
+                return (
+                  <div
+                    key={item.id}
+                    data-item-id={item.id}
+                    data-unlock-level={reqLevel}
+                    className={`fs-card${isSelected ? ' is-selected' : ''}${isLevelLocked ? ' is-locked' : ''}`}
+                    onClick={() => actions.onSelectShopItem?.(item.id)}
+                  >
+                    {ownedUnique ? (
+                      <span className="fs-card-tag is-owned">OWNED</span>
+                    ) : isLevelLocked ? (
+                      <span className="fs-card-tag is-locked">🔒 LV {reqLevel}</span>
+                    ) : inBag > 0 ? (
+                      <span className="fs-card-tag is-owned">x{inBag}</span>
+                    ) : item.badge ? (
+                      <span className="fs-card-tag">{item.badge}</span>
+                    ) : null}
+
+                    <img
+                      className="fs-card-thumb"
+                      src={storePreview?.getThumbnailUrl(item) || ''}
+                      alt={isLevelLocked ? `Locked Level ${reqLevel}` : item.name}
+                    />
+                    <div className="fs-card-name">
+                      {isLevelLocked ? `🔒 Store Lv ${reqLevel}` : item.name}
+                    </div>
+                    <div className="fs-card-bottom">
+                      {isGarageTab ? (
+                        <>
+                          <span className="fs-card-price is-sell">+🪙 {cardSellPrice}</span>
+                          <button
+                            type="button"
+                            className="fs-quick-buy is-sell"
+                            disabled={!canBuyHere}
+                            title={canBuyHere ? `Sell ${item.name} (+🪙 ${cardSellPrice})` : 'Visit Store to sell'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              actions.onSelectShopItem?.(item.id);
+                              actions.onSellOwnedItem?.(item);
+                            }}
+                          >
+                            💰
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="fs-card-price">{isLevelLocked ? 'Locked' : `🪙 ${item.price}`}</span>
+                          <button
+                            type="button"
+                            className="fs-quick-buy"
+                            disabled={
+                              ownedUnique ||
+                              isLevelLocked ||
+                              (parkingFull && PARKING_SPAWN_TYPES.has(item.type)) ||
+                              shop.coins < item.price ||
+                              !canBuyHere
+                            }
+                            title={
+                              ownedUnique
+                                ? 'Owned'
+                                : isLevelLocked
+                                  ? `Requires Store Level ${reqLevel}`
+                                  : parkingFull && PARKING_SPAWN_TYPES.has(item.type)
+                                    ? 'Parking full (2/2) — remove an item from Parking first'
+                                    : !canBuyHere
+                                      ? 'Visit Store to buy'
+                                      : shop.coins < item.price
+                                        ? `Need ${item.price - shop.coins} more`
+                                        : `Buy ${item.name}`
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              actions.onSelectShopItem?.(item.id);
+                              actions.onRequestShopBuy?.(item);
+                            }}
+                          >
+                            {ownedUnique
+                              ? '✓'
+                              : parkingFull && PARKING_SPAWN_TYPES.has(item.type)
+                                ? '🅿️'
+                                : isLevelLocked || shop.coins < item.price
+                                  ? '🔒'
+                                  : '🛒'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </main>
 
-        <aside className="fs-inspector" id="shop-inspector">
-          <div className="fs-insp-top">
-            {activeItem ? (
-              ownedUniqueActive ? (
-                <span className="fs-insp-badge" id="shop-insp-badge">
-                  IN BAY ✅
-                </span>
-              ) : inBagActive > 0 ? (
-                <span className="fs-insp-badge" id="shop-insp-badge">
-                  IN BAG: {inBagActive}
-                </span>
-              ) : activeItem.badge ? (
-                <span className="fs-insp-badge" id="shop-insp-badge">
-                  {activeItem.badge}
-                </span>
-              ) : null
-            ) : null}
-          </div>
-
-          <div ref={stageRef} className="fs-insp-stage" id="shop-insp-stage" title="Drag to rotate 3D preview" />
-          <h3 className="fs-insp-name" id="shop-insp-name">
-            {activeItem ? `${activeItem.icon} ${activeItem.name}` : 'Select an Item'}
-          </h3>
-          {activeItem?.compatibility ? (
-            <p className="fs-insp-compat" id="shop-insp-compat">
-              🔗 {activeItem.compatibility}
+        {showInspector ? (
+          <aside className={`fs-inspector${reqLevelLocked ? ' is-locked' : ''}`} id="shop-inspector">
+            <div
+              ref={stageRef}
+              className={`fs-insp-stage${reqLevelLocked ? ' is-locked' : ''}`}
+              id="shop-insp-stage"
+              title={reqLevelLocked ? `Upgrade Store to Lv ${activeItem?.unlockLevel}` : 'Drag to rotate 3D preview'}
+            />
+            <h3 className="fs-insp-name" id="shop-insp-name">
+              {reqLevelLocked
+                ? `🔒 Locked · Store Lv ${activeItem?.unlockLevel}`
+                : activeItem
+                  ? `${activeItem.icon} ${activeItem.name}`
+                  : 'Select an Item'}
+            </h3>
+            <p className="fs-insp-desc" id="shop-insp-desc">
+              {reqLevelLocked
+                ? `Upgrade your Store to Level ${activeItem?.unlockLevel} to reveal & unlock this item.`
+                : activeItem?.description || 'Select an item to inspect details.'}
             </p>
-          ) : null}
-          <p className="fs-insp-desc" id="shop-insp-desc">
-            {activeItem?.description ||
-              'Click any vehicle, farming tool, weapon, or supply item to inspect specs.'}
-          </p>
-          <div className="fs-insp-specs" id="shop-insp-specs">
-            {(activeItem?.stats || []).map(([k, v], i) => (
-              <div key={i} className="fs-spec-row">
-                <span>{k}</span>
-                <strong>{v}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="fs-insp-price-row">
-            <span>Price:</span>
-            <strong id="shop-insp-price">🪙 {activeItem?.price ?? 0}</strong>
-          </div>
-          {purchaseEval.hintText ? (
-            <p
-              className={`fs-insp-hint${canBuyHere && !ownedUniqueActive && activeItem && shop.coins < activeItem.price ? ' is-error' : ''}`}
-              id="shop-insp-hint"
-            >
-              {purchaseEval.hintText}
-            </p>
-          ) : null}
+            <div className="fs-insp-specs" id="shop-insp-specs">
+              {reqLevelLocked
+                ? [
+                    ['Required Store', `Level ${activeItem?.unlockLevel}`],
+                    ['Current Store', `Level ${storeLevel}`],
+                  ].map(([k, v], i) => (
+                    <div key={i} className="fs-spec-row">
+                      <span>{k}</span>
+                      <strong>{v}</strong>
+                    </div>
+                  ))
+                : (activeItem?.stats || []).slice(0, 3).map(([k, v], i) => (
+                    <div key={i} className="fs-spec-row">
+                      <span>{k}</span>
+                      <strong>{v}</strong>
+                    </div>
+                  ))}
+            </div>
 
-          <button
-            id="shop-insp-buy"
-            className="fs-buy-now"
-            type="button"
-            hidden={showingConfirm}
-            disabled={!purchaseEval.allowed}
-            onClick={() => actions.onRequestShopBuy?.(activeItem)}
-          >
-            {purchaseEval.buttonText}
-          </button>
+            {isGarageTab ? (
+              <>
+                <div className="fs-insp-price-row">
+                  <span>Sell (80%)</span>
+                  <strong id="shop-insp-price" className="is-sell">
+                    +🪙 {activeSellValue}
+                  </strong>
+                </div>
+                <button
+                  id="shop-garage-sell"
+                  className="fs-buy-now is-sell"
+                  type="button"
+                  disabled={!canBuyHere}
+                  onClick={() => actions.onSellOwnedItem?.(activeItem)}
+                >
+                  {canBuyHere ? `💰 Sell Owned · +🪙 ${activeSellValue}` : '📍 Store Counter Only'}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="fs-insp-price-row">
+                  <span>Price</span>
+                  <strong id="shop-insp-price">
+                    {reqLevelLocked ? '🔒 Locked' : `🪙 ${activeItem?.price ?? 0}`}
+                  </strong>
+                </div>
+                {purchaseEval.hintText ? (
+                  <p
+                    className={`fs-insp-hint${!ownedUniqueActive && activeItem && (reqLevelLocked || (canBuyHere && shop.coins < activeItem.price)) ? ' is-error' : ''}`}
+                    id="shop-insp-hint"
+                  >
+                    {purchaseEval.hintText}
+                  </p>
+                ) : null}
 
-          <div id="shop-confirm-row" className="fs-confirm-row" hidden={!showingConfirm}>
-            <button
-              id="shop-confirm-yes"
-              className="fs-buy-now is-confirm"
-              type="button"
-              onClick={() => actions.onConfirmShopBuy?.(activeItem)}
-            >
-              ✅ Confirm 🪙 {activeItem?.price ?? 0}
-            </button>
-            <button
-              id="shop-confirm-no"
-              className="fs-back-btn"
-              type="button"
-              onClick={() => actions.onCancelShopBuy?.()}
-            >
-              Cancel
-            </button>
-          </div>
-        </aside>
+                <button
+                  id="shop-insp-buy"
+                  className="fs-buy-now"
+                  type="button"
+                  hidden={showingConfirm}
+                  disabled={!purchaseEval.allowed}
+                  onClick={() => actions.onRequestShopBuy?.(activeItem)}
+                >
+                  {purchaseEval.buttonText}
+                </button>
+              </>
+            )}
+
+            <div id="shop-confirm-row" className="fs-confirm-row" hidden={!showingConfirm}>
+              <button
+                id="shop-confirm-yes"
+                className="fs-buy-now is-confirm"
+                type="button"
+                onClick={() => actions.onConfirmShopBuy?.(activeItem)}
+              >
+                ✅ Confirm 🪙 {activeItem?.price ?? 0}
+              </button>
+              <button
+                id="shop-confirm-no"
+                className="fs-back-btn"
+                type="button"
+                onClick={() => actions.onCancelShopBuy?.()}
+              >
+                Cancel
+              </button>
+            </div>
+          </aside>
+        ) : null}
       </div>
-
-      <footer className="fs-store-footer">
-        <div className="fs-footer-hints">
-          <button
-            id="shop-close"
-            className="fs-back-btn"
-            type="button"
-            onClick={() => actions.onToggleShop?.()}
-          >
-            <kbd>Esc</kbd> / <kbd>G</kbd> Back
-          </button>
-          <span>🖱️ Click Select</span>
-          <span>🔄 Drag 3D Preview Rotate</span>
-        </div>
-        <div className="fs-slogan">Build · Farm · Survive</div>
-      </footer>
     </Modal>
   );
 }

@@ -107,32 +107,36 @@ game overall isues 0.2.1 -- done
     11) if player wants to drive wheecle so he need to press f not v 
 
 
-game features or adjestments fix store ui
+game features or adjestments fix store ui --done
     1) store - player can sell item's from garage if he want's but selling price is 20 percent low of buying price
     2) store - remove sell ui from store he only sell from  sell market all and own items he can sell from garage
     3) store - fix right side details component has some issues 3d rotating itme is show half only and 
     extra details like "🔗 Supports Plow, Seed Drill, Water Sprayer & Crop Trolley"
      of item show only when user click on i icon other wise less text only show hp speed fuel storage price like details working and use of item must show only user click on i icon
     4) and store has only master menu's like farming , defence, tools, health and building like that and user click farming then move to farming store area where only farming sell
-    5) game quite and save option shuld be outside in menu
 
 
 
+1. farm --done
+    1) not look like farm just looks tiles fix this 
+    4)if player want's to cut crops he need to buy one 
+    user can use this crop cutter by hand he cutt crops and collect in inventory 
+    5) making mony is more eays and user progress is very fast make it little slow 
+    reduce cell price of items like wood and manage game economy like this
 
 
-1. farm
-    1) not look like farm just looks tiles
+future farm --progress
     2) add second tracotr with advance improve and third tractor for more advance speed and hp
     3) add 2 harwesters
 
+2. store --done
+    2) buying tools and wheecle if they are farm they spone in parking if parking full when 2 item's in there user get message remove from parking if you want buy more
 
+3. enemy (zombis / pirates) --done
+    1) player can kill zombies by hand 
+    2) pirats must attack on zombis and pirates are little more powerfull then zombies
+    
 
-
-2. store
-    1) improve overall ui remove unessesory things and leveles of storage
-
-
-3. enemy (zombis / pirates)
 
 4. economy and servival
 
@@ -144,3 +148,5 @@ game features or adjestments fix store ui
 6. levels (pirates / zombi / player / mony)
     1) starting must have only hand tools and level 1 store need to upgrade by mony to unlook
     2) 
+
+    

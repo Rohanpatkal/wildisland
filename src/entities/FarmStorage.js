@@ -83,6 +83,14 @@ export class FarmStorage {
     return qty;
   }
 
+  depositDirect(id, requested = 1) {
+    if (!(id in this.stored) || requested <= 0) return 0;
+    const qty = Math.min(this.getRemainingCapacity(), Math.floor(requested));
+    if (qty <= 0) return 0;
+    this.stored[id] += qty;
+    return qty;
+  }
+
   reset() {
     this.stored = { crop: 0, wood: 0, stone: 0, gold: 0 };
   }

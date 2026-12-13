@@ -31,6 +31,31 @@
     "toolId": "pickaxe",
     "description": "Mine boulders to collect Stone & Gold (Left Click / J)"
   },
+  "hoe": {
+    "id": "hoe",
+    "name": "Farming Hoe",
+    "icon": "⚒️",
+    "maxStack": 1,
+    "toolId": "hoe",
+    "description": "Till grass into farm soil (LMB) · Right Click to restore grass"
+  },
+  "wateringcan": {
+    "id": "wateringcan",
+    "name": "Watering Can",
+    "icon": "🚿",
+    "maxStack": 1,
+    "maxWater": 6,
+    "toolId": "wateringcan",
+    "description": "Water seeded soil plots (6 tiles per fill · Press R near Pool or Ocean to refill)"
+  },
+  "sickle": {
+    "id": "sickle",
+    "name": "Crop Sickle",
+    "icon": "🪝",
+    "maxStack": 1,
+    "toolId": "sickle",
+    "description": "Cut ripe golden wheat by hand and collect crops into your bag (Left Click / J)"
+  },
   "ammo556": {
     "id": "ammo556",
     "name": "5.56mm Ammo",
@@ -50,21 +75,21 @@
     "name": "Wood Log",
     "icon": "🪵",
     "maxStack": 64,
-    "description": "Harvested timber (sell for 🪙 5 or fuel Sand Collector)"
+    "description": "Harvested timber (sell at Market for 🪙 6 or fuel Sand Collector)"
   },
   "stone": {
     "id": "stone",
     "name": "Stone",
     "icon": "🪨",
     "maxStack": 64,
-    "description": "Mined stone (sell at Store for 🪙 7)"
+    "description": "Mined stone (sell at Market for 🪙 8)"
   },
   "gold": {
     "id": "gold",
     "name": "Gold Ore",
     "icon": "✨",
     "maxStack": 64,
-    "description": "Precious gold ore (sell at Store for 🪙 18)"
+    "description": "Precious gold ore (sell at Market for 🪙 20)"
   },
   "crop": {
     "id": "crop",
@@ -73,14 +98,14 @@
     "maxStack": 64,
     "heal": 8,
     "healCap": 100,
-    "description": "Fresh farm crop (sell for 🪙 22 or eat for +8 HP)"
+    "description": "Fresh farm crop (sell at Market for 🪙 3 or eat for +8 HP)"
   },
   "wheatseed": {
     "id": "wheatseed",
     "name": "Wheat Seed Bag",
     "icon": "🌰",
     "maxStack": 20,
-    "description": "Refills Tractor Seed Drill hopper (press R inside Tractor)"
+    "description": "Plant directly on tilled soil (LMB) or refill Tractor Seeder (R)"
   },
   "sapling": {
     "id": "sapling",

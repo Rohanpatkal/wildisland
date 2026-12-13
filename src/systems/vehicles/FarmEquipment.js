@@ -159,19 +159,23 @@ export class FarmEquipment {
     return true;
   }
 
-  reset(scene, getFloorY) {
-    if (this.mesh.parent !== scene) {
+  spawnAt(scene, x, z, yaw = 0, getFloorY = null) {
+    if (scene && this.mesh.parent !== scene) {
       this.mesh.parent?.remove(this.mesh);
       scene.add(this.mesh);
     }
     this.attached = false;
     this.supply = this.type === 'trailer' ? 0 : this.maxSupply;
     this._syncCargoVisual();
-    this.x = this.startX;
-    this.z = this.startZ;
-    this.yaw = this.startYaw;
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
     const y = getFloorY ? getFloorY(this.x, this.z) : 0;
     this.mesh.position.set(this.x, y, this.z);
     this.mesh.rotation.set(0, this.yaw, 0);
+  }
+
+  reset(scene, getFloorY) {
+    this.spawnAt(scene, this.startX, this.startZ, this.startYaw, getFloorY);
   }
 }

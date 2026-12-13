@@ -2281,6 +2281,244 @@ def build_pickaxe():
     export_asset("pickaxe")
 
 
+def build_hoe():
+    """Low-poly steel farming hoe for tilling grass into crop plots."""
+    clear_scene()
+    root = create_collection_root("HoeRoot")
+
+    wood_mat = make_material("HoeWoodAsh", srgb_color(0.58, 0.36, 0.18), roughness=0.72)
+    wrap_mat = make_material("HoeLeatherWrap", srgb_color(0.27, 0.16, 0.09), roughness=0.66)
+    iron_mat = make_material("HoeIronNeck", srgb_color(0.24, 0.27, 0.31), roughness=0.45, metallic=0.82)
+    blade_mat = make_material("HoeSteelBlade", srgb_color(0.74, 0.78, 0.85), roughness=0.22, metallic=0.90)
+
+    shaft_dir = Vector((0.0, 0.76, 0.65)).normalized()
+    shaft_up = Vector((0.0, -0.65, 0.76)).normalized()
+
+    def shaft_pt(s):
+        return shaft_dir * s
+
+    _add_loft_along_axis(
+        "HoeAshShaft",
+        [
+            (shaft_pt(-0.14), 0.022, 0.028, shaft_dir, shaft_up),
+            (shaft_pt(-0.08), 0.018, 0.022, shaft_dir, shaft_up),
+            (shaft_pt(0.24), 0.017, 0.021, shaft_dir, shaft_up),
+            (shaft_pt(0.54), 0.019, 0.024, shaft_dir, shaft_up),
+            (shaft_pt(0.68), 0.021, 0.026, shaft_dir, shaft_up),
+        ],
+        wood_mat,
+        parent_obj=root,
+    )
+
+    _add_loft_along_axis(
+        "HoeLeatherGrip",
+        [
+            (shaft_pt(-0.05), 0.021, 0.025, shaft_dir, shaft_up),
+            (shaft_pt(0.10), 0.020, 0.024, shaft_dir, shaft_up),
+        ],
+        wrap_mat,
+        parent_obj=root,
+    )
+
+    # Forged gooseneck tang projecting downward/forward into wide flat tilling blade
+    neck_fwd = Vector((0.0, 0.62, -0.78)).normalized()
+    head_pos = shaft_pt(0.65)
+    _add_loft_along_axis(
+        "HoeFerruleCollar",
+        [
+            (shaft_pt(0.62), 0.023, 0.028, shaft_dir, shaft_up),
+            (shaft_pt(0.69), 0.020, 0.025, shaft_dir, shaft_up),
+        ],
+        iron_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HoeGooseNeck",
+        [
+            (head_pos, 0.018, 0.016, neck_fwd, shaft_dir),
+            (head_pos + neck_fwd * 0.085, 0.022, 0.012, neck_fwd, shaft_dir),
+        ],
+        iron_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "HoeWideBlade",
+        [
+            (head_pos + neck_fwd * 0.078, 0.072, 0.011, neck_fwd, shaft_dir),
+            (head_pos + neck_fwd * 0.165, 0.092, 0.004, neck_fwd, shaft_dir),
+        ],
+        blade_mat,
+        parent_obj=root,
+    )
+
+    export_asset("hoe")
+
+
+def build_watering_can():
+    """Low-poly garden watering can held by top handle with angled pouring spout."""
+    clear_scene()
+    root = create_collection_root("WateringCanRoot")
+
+    can_mat = make_material("WaterCanPaint", srgb_color(0.16, 0.56, 0.44), roughness=0.42, metallic=0.35)
+    trim_mat = make_material("WaterCanSteelTrim", srgb_color(0.68, 0.72, 0.76), roughness=0.30, metallic=0.80)
+    brass_mat = make_material("WaterCanBrassRose", srgb_color(0.84, 0.66, 0.24), roughness=0.28, metallic=0.86)
+    water_mat = make_material("WaterCanWater", srgb_color(0.18, 0.64, 0.90), roughness=0.14)
+
+    # Top carrying handle centered near hand socket (0, 0, 0)
+    h_fwd = Vector((0.0, 1.0, 0.0))
+    h_up = Vector((0.0, 0.0, 1.0))
+    _add_loft_along_axis(
+        "CanTopHandle",
+        [
+            (Vector((0.0, -0.05, -0.10)), 0.014, 0.014, h_up, h_fwd),
+            (Vector((0.0, -0.04, 0.01)), 0.014, 0.014, h_fwd, h_up),
+            (Vector((0.0, 0.11, 0.01)), 0.014, 0.014, h_fwd, h_up),
+            (Vector((0.0, 0.14, -0.08)), 0.014, 0.014, -h_up, h_fwd),
+        ],
+        trim_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "CanRearHandle",
+        [
+            (Vector((0.0, -0.05, -0.10)), 0.013, 0.013, h_fwd, h_up),
+            (Vector((0.0, -0.06, -0.22)), 0.013, 0.013, -h_up, h_fwd),
+            (Vector((0.0, 0.03, -0.27)), 0.013, 0.013, h_fwd, h_up),
+        ],
+        trim_mat,
+        parent_obj=root,
+    )
+
+    # Main tank slung below and forward of grip
+    tank = _build_loft_part(
+        "CanTankBody",
+        [
+            (-0.34, 0.13, 0.0, 0.135, 0.135, 10, None),
+            (-0.14, 0.13, 0.0, 0.128, 0.128, 10, None),
+            (-0.08, 0.13, 0.0, 0.105, 0.105, 10, None),
+        ],
+        can_mat,
+        cap_bottom=True,
+    )
+    parent_to(tank, root)
+
+    water_surface = _build_loft_part(
+        "CanWaterFill",
+        [
+            (-0.13, 0.13, 0.0, 0.095, 0.095, 10, None),
+            (-0.11, 0.13, 0.0, 0.095, 0.095, 10, None),
+        ],
+        water_mat,
+        cap_bottom=False,
+    )
+    parent_to(water_surface, root)
+
+    # Angled spout + brass sprinkler rose pointing forward (+Y glTF -> -Z)
+    spout_dir = Vector((0.0, 0.78, 0.62)).normalized()
+    spout_up = Vector((0.0, -0.62, 0.78)).normalized()
+    _add_loft_along_axis(
+        "CanSpout",
+        [
+            (Vector((0.0, 0.22, -0.30)), 0.032, 0.036, spout_dir, spout_up),
+            (Vector((0.0, 0.42, -0.14)), 0.020, 0.022, spout_dir, spout_up),
+        ],
+        can_mat,
+        parent_obj=root,
+    )
+    _add_loft_along_axis(
+        "CanSprinklerRose",
+        [
+            (Vector((0.0, 0.42, -0.14)), 0.024, 0.024, spout_dir, spout_up),
+            (Vector((0.0, 0.49, -0.08)), 0.056, 0.056, spout_dir, spout_up),
+        ],
+        brass_mat,
+        parent_obj=root,
+    )
+
+    export_asset("watering_can")
+
+
+def build_sickle():
+    """Low-poly crop harvesting sickle matching the reference image (octagonal wood grip + iron collars + curved crescent silver/slate blade)."""
+    clear_scene()
+    root = create_collection_root("SickleRoot")
+
+    wood_mat = make_material("SickleWoodOrange", srgb_color(0.72, 0.34, 0.08), roughness=0.68)
+    collar_mat = make_material("SickleIronCollar", srgb_color(0.24, 0.27, 0.34), roughness=0.44, metallic=0.84)
+    spine_mat = make_material("SickleBladeSpine", srgb_color(0.30, 0.34, 0.42), roughness=0.38, metallic=0.86)
+    edge_mat = make_material("SickleSilverEdge", srgb_color(0.86, 0.89, 0.94), roughness=0.18, metallic=0.94)
+
+    # Grip centered at origin extending slightly back/forward (+Y -> -Z in glTF)
+    shaft_dir = Vector((0.0, 0.78, 0.62)).normalized()
+    shaft_up = Vector((0.0, -0.62, 0.78)).normalized()
+
+    def g_pt(s):
+        return shaft_dir * s
+
+    _add_loft_along_axis(
+        "SickleWoodHandle",
+        [
+            (g_pt(-0.12), 0.025, 0.028, shaft_dir, shaft_up),
+            (g_pt(-0.08), 0.027, 0.030, shaft_dir, shaft_up),
+            (g_pt(0.02), 0.024, 0.027, shaft_dir, shaft_up),
+            (g_pt(0.14), 0.028, 0.031, shaft_dir, shaft_up),
+        ],
+        wood_mat,
+        parent_obj=root,
+    )
+    # Dark slate pommel band near butt
+    _add_loft_along_axis(
+        "SicklePommelBand",
+        [
+            (g_pt(-0.102), 0.030, 0.033, shaft_dir, shaft_up),
+            (g_pt(-0.072), 0.030, 0.033, shaft_dir, shaft_up),
+        ],
+        collar_mat,
+        parent_obj=root,
+    )
+    # Stepped iron ferrule collar at blade mount
+    _add_loft_along_axis(
+        "SickleFerruleCollar",
+        [
+            (g_pt(0.135), 0.033, 0.037, shaft_dir, shaft_up),
+            (g_pt(0.195), 0.035, 0.039, shaft_dir, shaft_up),
+        ],
+        collar_mat,
+        parent_obj=root,
+    )
+
+    # Crescent blade sweeping forward & hooking inward in the Y/Z plane
+    arc_origin = g_pt(0.195) + Vector((0.0, 0.145, -0.115))
+    arc_radius = 0.195
+    side_vec = Vector((1.0, 0.0, 0.0))
+
+    spine_rings = []
+    edge_rings = []
+    # Sweep from base junction (~138 deg) around top of arc (90 deg) down into inward hook (-28 deg)
+    arc_samples = [
+        (math.radians(138), 0.032, 0.028, 0.008),
+        (math.radians(114), 0.034, 0.034, 0.009),
+        (math.radians(88), 0.032, 0.038, 0.009),
+        (math.radians(58), 0.028, 0.036, 0.008),
+        (math.radians(28), 0.024, 0.032, 0.007),
+        (math.radians(-2), 0.018, 0.026, 0.006),
+        (math.radians(-28), 0.011, 0.017, 0.004),
+        (math.radians(-46), 0.002, 0.004, 0.002),
+    ]
+    for theta, r_spine, r_edge, thick in arc_samples:
+        radial = Vector((0.0, -math.cos(theta), math.sin(theta))).normalized()
+        tangent = Vector((0.0, math.sin(theta), math.cos(theta))).normalized()
+        outer_pt = arc_origin + radial * (arc_radius + r_spine * 0.45)
+        inner_pt = arc_origin + radial * (arc_radius - r_edge * 0.72)
+        spine_rings.append((outer_pt, thick, r_spine * 0.55, tangent, side_vec))
+        edge_rings.append((inner_pt, max(0.0018, thick * 0.42), r_edge * 0.55, tangent, side_vec))
+
+    _add_loft_along_axis("SickleBladeSpine", spine_rings, spine_mat, parent_obj=root)
+    _add_loft_along_axis("SickleBladeEdge", edge_rings, edge_mat, parent_obj=root)
+
+    export_asset("sickle")
+
+
 def build_gold_rock():
     """Dark basalt cliff boulder embedded with faceted crystalline gold ore seams."""
     clear_scene()
@@ -2493,6 +2731,322 @@ def build_tractor():
     hitch.parent = root
 
     export_asset("tractor")
+
+
+def _build_tractor_base_parts(root, *, paint_main, paint_accent, trim_mat, chassis_dark, tire_black, seat_mat, light_mat, scale_body=1.0, rear_r=0.60, front_r=0.36):
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    add_box("Chassis", (0.0, -0.02, 0.56), (0.82 * scale_body, 2.42 * scale_body, 0.34), chassis_dark, bevel=0.02)
+    add_box("FrontAxle", (0.0, 0.98 * scale_body, 0.38), (1.28 * scale_body, 0.16, 0.14), chassis_dark, bevel=0.015)
+    add_box("FrontWeight", (0.0, 1.32 * scale_body, 0.60), (0.68 * scale_body, 0.24, 0.30), trim_mat, bevel=0.02)
+
+    hood = _build_loft_part(
+        "EngineHood",
+        [
+            (0.76, 0.0, 0.42, 0.38 * scale_body, 0.74, 12, 0.95),
+            (1.16, 0.0, 0.46, 0.38 * scale_body, 0.74, 12, 0.95),
+            (1.34, 0.0, 0.46, 0.30 * scale_body, 0.68, 12, 0.94),
+        ],
+        paint_main,
+    )
+    parent_to(hood, root)
+    add_box("HoodSpineStrip", (0.0, 0.46, 1.33), (0.12, 1.36, 0.035), paint_accent, bevel=0.008)
+    add_box("RadiatorGrille", (0.0, 1.22, 0.98), (0.64 * scale_body, 0.09, 0.48), chassis_dark, bevel=0.015)
+    for g_idx in range(4):
+        add_box(f"GrilleLouver_{g_idx}", (0.0, 1.26, 0.82 + g_idx * 0.10), (0.52 * scale_body, 0.03, 0.04), paint_accent)
+
+    add_box("Footrest", (0.0, -0.48, 0.66), (1.22 * scale_body, 0.66, 0.09), chassis_dark, bevel=0.01)
+    add_box("DashConsole", (0.0, -0.22, 1.08), (0.60, 0.24, 0.36), trim_mat, rot=(-0.22, 0.0, 0.0), bevel=0.02)
+    add_box("SeatPedestal", (0.0, -0.80, 0.88), (0.28, 0.28, 0.30), chassis_dark)
+    add_box("SeatBase", (0.0, -0.80, 1.08), (0.56, 0.48, 0.14), seat_mat, bevel=0.03)
+    add_box("SeatBack", (0.0, -1.02, 1.30), (0.52, 0.12, 0.38), seat_mat, bevel=0.03)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.042, depth=0.64, location=(0.0, -0.34, 1.18), rotation=(-0.45, 0.0, 0.0))
+    col = bpy.context.active_object
+    col.name = "SteeringColumn"
+    assign_material(col, chassis_dark)
+    parent_to(col, root)
+
+    bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=8, major_radius=0.22, minor_radius=0.03, location=(0.0, -0.47, 1.42), rotation=(-0.45, 0.0, 0.0))
+    wheel = bpy.context.active_object
+    wheel.name = "SteeringWheel"
+    assign_material(wheel, tire_black)
+    set_flat_shading(wheel)
+    parent_to(wheel, root)
+
+    for s_idx, s_rot in enumerate(((-0.45, 0.0, 0.0), (-0.45, 0.0, math.pi / 2))):
+        spoke = _add_box_part(f"SteeringSpoke_{s_idx}", (0.0, -0.47, 1.42), (0.40, 0.035, 0.025), chassis_dark, rot=s_rot)
+        parent_to(spoke, root)
+
+    for side in (-1, 1):
+        add_box(f"FenderTop_{side}", (side * 0.76 * scale_body, -0.70, 1.28), (0.44, 0.78, 0.10), paint_main, bevel=0.015)
+        add_box(f"FenderFrontSlope_{side}", (side * 0.76 * scale_body, -0.22, 1.12), (0.44, 0.38, 0.09), paint_main, rot=(0.68, 0.0, 0.0))
+        add_box(f"FenderBackSlope_{side}", (side * 0.76 * scale_body, -1.16, 1.10), (0.44, 0.40, 0.09), paint_main, rot=(-0.68, 0.0, 0.0))
+        add_box(f"Headlight_{side}", (side * 0.44, 1.16, 1.04), (0.16, 0.12, 0.15), light_mat, bevel=0.02)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=rear_r, depth=0.40, location=(side * 0.78 * scale_body, -0.72, rear_r), rotation=(0.0, math.pi / 2, 0.0))
+        rt = bpy.context.active_object
+        rt.name = f"RearTire_{side}"
+        assign_material(rt, tire_black)
+        set_flat_shading(rt)
+        parent_to(rt, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=rear_r * 0.58, depth=0.42, location=(side * 0.78 * scale_body, -0.72, rear_r), rotation=(0.0, math.pi / 2, 0.0))
+        rr = bpy.context.active_object
+        rr.name = f"RearRim_{side}"
+        assign_material(rr, paint_accent)
+        set_flat_shading(rr)
+        parent_to(rr, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=front_r, depth=0.25, location=(side * 0.66 * scale_body, 0.98 * scale_body, front_r), rotation=(0.0, math.pi / 2, 0.0))
+        ft = bpy.context.active_object
+        ft.name = f"FrontTire_{side}"
+        assign_material(ft, tire_black)
+        set_flat_shading(ft)
+        parent_to(ft, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=front_r * 0.56, depth=0.27, location=(side * 0.66 * scale_body, 0.98 * scale_body, front_r), rotation=(0.0, math.pi / 2, 0.0))
+        fr = bpy.context.active_object
+        fr.name = f"FrontRim_{side}"
+        assign_material(fr, paint_accent)
+        set_flat_shading(fr)
+        parent_to(fr, root)
+
+    add_box("TowBar", (0.0, -1.34, 0.42), (0.34, 0.48, 0.09), chassis_dark, bevel=0.015)
+    hitch = bpy.data.objects.new("TractorHitch", None)
+    hitch.location = (0.0, -1.58, 0.42)
+    bpy.context.scene.collection.objects.link(hitch)
+    hitch.parent = root
+    return add_box
+
+
+def build_tractor_pro():
+    """Second tier Pro Utility Tractor (green/yellow livery, ROPS canopy, wide tires, work lights)."""
+    clear_scene()
+    root = create_collection_root("TractorProRoot")
+
+    paint_green = make_material("ProGreen", srgb_color(0.11, 0.48, 0.21), roughness=0.38, metallic=0.22)
+    paint_yellow = make_material("ProYellow", srgb_color(0.95, 0.76, 0.12), roughness=0.36, metallic=0.14)
+    chassis_dark = make_material("ProIron", srgb_color(0.14, 0.16, 0.19), roughness=0.50, metallic=0.70)
+    tire_black = make_material("ProTire", srgb_color(0.08, 0.08, 0.09), roughness=0.90)
+    seat_charcoal = make_material("ProSeat", srgb_color(0.18, 0.20, 0.23), roughness=0.72)
+    light_mat = make_material("ProLight", srgb_color(1.0, 0.96, 0.78), roughness=0.12, emission=srgb_color(1.0, 0.92, 0.65), emission_strength=1.2)
+    amber_mat = make_material("ProBeacon", srgb_color(1.0, 0.56, 0.08), roughness=0.15, emission=srgb_color(1.0, 0.52, 0.05), emission_strength=1.4)
+
+    add_box = _build_tractor_base_parts(
+        root,
+        paint_main=paint_green,
+        paint_accent=paint_yellow,
+        trim_mat=chassis_dark,
+        chassis_dark=chassis_dark,
+        tire_black=tire_black,
+        seat_mat=seat_charcoal,
+        light_mat=light_mat,
+        scale_body=1.04,
+        rear_r=0.61,
+        front_r=0.36,
+    )
+
+    # ROPS Roll-Bar & Sun Canopy Roof + Beacon
+    for side in (-1, 1):
+        add_box(f"ROPSPost_{side}", (side * 0.56, -1.04, 1.66), (0.08, 0.08, 0.92), chassis_dark)
+    add_box("CanopyRoof", (0.0, -0.78, 2.14), (1.32, 1.06, 0.10), paint_green, bevel=0.02)
+    add_box("CanopyStripe", (0.0, -0.78, 2.19), (1.26, 0.22, 0.03), paint_yellow)
+    add_box("RoofBeacon", (0.0, -1.16, 2.25), (0.14, 0.14, 0.14), amber_mat, bevel=0.02)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.048, depth=0.92, location=(0.30, 0.74, 1.62))
+    st = bpy.context.active_object
+    st.name = "ExhaustPipe"
+    assign_material(st, chassis_dark)
+    parent_to(st, root)
+
+    export_asset("tractor_pro")
+
+
+def build_tractor_turbo():
+    """Third tier Heavy Turbo Titan Tractor (sapphire blue, enclosed glass cab, dual stacks, heavy bumper)."""
+    clear_scene()
+    root = create_collection_root("TractorTurboRoot")
+
+    paint_blue = make_material("TurboBlue", srgb_color(0.09, 0.32, 0.72), roughness=0.32, metallic=0.36)
+    paint_silver = make_material("TurboSilver", srgb_color(0.76, 0.80, 0.86), roughness=0.28, metallic=0.62)
+    chassis_dark = make_material("TurboSteel", srgb_color(0.12, 0.14, 0.18), roughness=0.45, metallic=0.76)
+    tire_black = make_material("TurboTire", srgb_color(0.07, 0.07, 0.08), roughness=0.90)
+    seat_mat = make_material("TurboSeat", srgb_color(0.22, 0.24, 0.28), roughness=0.70)
+    glass_mat = make_material("TurboGlass", srgb_color(0.45, 0.74, 0.92), roughness=0.14, metallic=0.25)
+    light_mat = make_material("TurboLED", srgb_color(0.92, 0.98, 1.0), roughness=0.10, emission=srgb_color(0.85, 0.96, 1.0), emission_strength=1.5)
+    amber_mat = make_material("TurboBeacon", srgb_color(1.0, 0.62, 0.10), roughness=0.12, emission=srgb_color(1.0, 0.58, 0.06), emission_strength=1.6)
+
+    add_box = _build_tractor_base_parts(
+        root,
+        paint_main=paint_blue,
+        paint_accent=paint_silver,
+        trim_mat=paint_silver,
+        chassis_dark=chassis_dark,
+        tire_black=tire_black,
+        seat_mat=seat_mat,
+        light_mat=light_mat,
+        scale_body=1.09,
+        rear_r=0.64,
+        front_r=0.39,
+    )
+
+    # Heavy Front Bull-Bar Bumper & Enclosed Cab Frame with Tinted Glass
+    add_box("TurboBullBar", (0.0, 1.48, 0.68), (0.98, 0.14, 0.34), paint_silver, bevel=0.02)
+    for sx in (-1, 1):
+        for sy in (-1.08, -0.32):
+            add_box(f"CabPillar_{sx}_{sy}", (sx * 0.58, sy, 1.66), (0.08, 0.08, 0.96), chassis_dark)
+        add_box(f"ExhaustStack_{sx}", (sx * 0.38, 0.58, 1.68), (0.09, 0.09, 0.96), paint_silver, bevel=0.01)
+    add_box("CabWindshield", (0.0, -0.32, 1.70), (1.06, 0.04, 0.76), glass_mat)
+    add_box("CabRearGlass", (0.0, -1.08, 1.72), (1.06, 0.04, 0.72), glass_mat)
+    add_box("CabRoof", (0.0, -0.70, 2.18), (1.34, 0.98, 0.14), paint_blue, bevel=0.025)
+    add_box("CabRoofLightBar", (0.0, -0.22, 2.20), (0.86, 0.08, 0.08), light_mat)
+    add_box("CabRoofBeacon", (0.0, -0.96, 2.28), (0.34, 0.12, 0.10), amber_mat, bevel=0.015)
+
+    export_asset("tractor_turbo")
+
+
+def _build_combine_harvester(asset_name, *, body_color, accent_color, wide_mode=False):
+    """Low-poly drivable Combine Harvester (+Y forward -> -Z in glTF) with front HeaderReel."""
+    clear_scene()
+    root = create_collection_root("HarvesterRoot")
+
+    paint_main = make_material("HarvMain", body_color, roughness=0.38, metallic=0.22)
+    paint_accent = make_material("HarvAccent", accent_color, roughness=0.40, metallic=0.28)
+    chassis_dark = make_material("HarvChassis", srgb_color(0.14, 0.16, 0.19), roughness=0.52, metallic=0.68)
+    tire_black = make_material("HarvTire", srgb_color(0.08, 0.08, 0.09), roughness=0.90)
+    seat_mat = make_material("HarvSeat", srgb_color(0.22, 0.24, 0.28), roughness=0.72)
+    glass_mat = make_material("HarvGlass", srgb_color(0.42, 0.72, 0.90), roughness=0.14, metallic=0.24)
+    steel_mat = make_material("HarvSteel", srgb_color(0.68, 0.72, 0.78), roughness=0.32, metallic=0.72)
+    light_mat = make_material("HarvLight", srgb_color(1.0, 0.95, 0.72), roughness=0.12, emission=srgb_color(1.0, 0.90, 0.60), emission_strength=1.3)
+    amber_mat = make_material("HarvBeacon", srgb_color(1.0, 0.56, 0.08), roughness=0.14, emission=srgb_color(1.0, 0.52, 0.05), emission_strength=1.5)
+
+    def add_box(name, loc, scale, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = _add_box_part(name, loc, scale, mat, rot=rot, bevel=bevel)
+        parent_to(obj, root)
+        return obj
+
+    bw = 1.64 if wide_mode else 1.42
+    hw = 3.20 if wide_mode else 2.28
+    # Main combine body & grain hopper
+    add_box("Chassis", (0.0, -0.18, 0.62), (bw * 0.85, 2.55, 0.42), chassis_dark, bevel=0.02)
+    add_box("EngineHood", (0.0, -0.45, 1.38), (bw, 1.85, 1.12), paint_main, bevel=0.03)
+    add_box("HopperTop", (0.0, -0.35, 2.08), (bw * 1.06, 1.42, 0.40 if wide_mode else 0.28), paint_accent, bevel=0.025)
+    add_box("RearRadiator", (0.0, -1.40, 1.36), (bw * 0.92, 0.14, 0.98), chassis_dark, bevel=0.02)
+    add_box("SideStripe", (0.0, -0.45, 1.46), (bw + 0.04, 1.72, 0.16), paint_accent)
+
+    # Elevated Front Glass Operator Cab + SeatBase + SteeringWheel
+    add_box("CabFloor", (0.0, 0.72, 1.26), (1.12, 0.92, 0.10), chassis_dark, bevel=0.015)
+    add_box("SeatBase", (0.0, 0.66, 1.40), (0.48, 0.44, 0.12), seat_mat, bevel=0.02)
+    add_box("SeatBack", (0.0, 0.44, 1.62), (0.46, 0.12, 0.36), seat_mat, bevel=0.02)
+    for sx in (-1, 1):
+        add_box(f"CabFrontPillar_{sx}", (sx * 0.52, 1.14, 1.76), (0.07, 0.07, 0.96), chassis_dark)
+        add_box(f"CabRearPillar_{sx}", (sx * 0.52, 0.32, 1.76), (0.07, 0.07, 0.96), chassis_dark)
+        add_box(f"Headlight_{sx}", (sx * 0.48, 1.16, 1.42), (0.14, 0.08, 0.12), light_mat)
+    add_box("CabGlassFront", (0.0, 1.14, 1.76), (0.96, 0.04, 0.76), glass_mat, rot=(-0.10, 0.0, 0.0))
+    add_box("CabRoof", (0.0, 0.72, 2.26), (1.22, 0.98, 0.12), paint_main, bevel=0.02)
+    add_box("BeaconLight", (0.0, 0.56, 2.36), (0.18, 0.18, 0.14), amber_mat, bevel=0.02)
+
+    bpy.ops.mesh.primitive_torus_add(major_segments=14, minor_segments=8, major_radius=0.18, minor_radius=0.025, location=(0.0, 0.88, 1.66), rotation=(-0.42, 0.0, 0.0))
+    sw = bpy.context.active_object
+    sw.name = "SteeringWheel"
+    assign_material(sw, tire_black)
+    set_flat_shading(sw)
+    parent_to(sw, root)
+    for s_idx, s_rot in enumerate(((-0.42, 0.0, 0.0), (-0.42, 0.0, math.pi / 2))):
+        parent_to(_add_box_part(f"SteeringSpoke_{s_idx}", (0.0, 0.88, 1.66), (0.34, 0.03, 0.02), chassis_dark, rot=s_rot), root)
+
+    # Unloading Auger Pipe (folded along left side)
+    add_box("AugerPipe", (-bw * 0.56, -0.58, 1.98), (0.20, 2.25 if wide_mode else 1.85, 0.20), steel_mat, rot=(0.08, 0.0, 0.18), bevel=0.02)
+
+    # Exhaust Stack(s)
+    stacks = (-0.36, 0.36) if wide_mode else (0.34,)
+    for idx, sx in enumerate(stacks):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.055, depth=0.72, location=(sx, -1.02, 2.18))
+        st = bpy.context.active_object
+        st.name = f"ExhaustPipe_{idx}"
+        assign_material(st, chassis_dark)
+        parent_to(st, root)
+
+    # Front Cutter Header Deck & Spinning Reel (HeaderReel)
+    add_box("FeederHouse", (0.0, 1.28, 0.64), (0.86, 0.72, 0.42), chassis_dark, rot=(0.35, 0.0, 0.0), bevel=0.02)
+    add_box("HeaderDeck", (0.0, 1.84, 0.34), (hw, 0.62, 0.34), paint_main, bevel=0.02)
+    for sx in (-1, 1):
+        add_box(f"HeaderDivider_{sx}", (sx * (hw * 0.50), 2.16, 0.32), (0.12, 0.56, 0.22), paint_accent, bevel=0.01)
+
+    reel_root = bpy.data.objects.new("HeaderReel", None)
+    reel_root.location = (0.0, 2.02, 0.58)
+    bpy.context.scene.collection.objects.link(reel_root)
+    reel_root.parent = root
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.065, depth=hw * 0.94, location=(0.0, 0.0, 0.0), rotation=(0.0, math.pi / 2, 0.0))
+    axle = bpy.context.active_object
+    axle.name = "HeaderReelAxle"
+    assign_material(axle, steel_mat)
+    parent_to(axle, reel_root)
+
+    bar_count = 6
+    reel_r = 0.25 if wide_mode else 0.21
+    for b_idx in range(bar_count):
+        ang = (b_idx / bar_count) * math.pi * 2
+        by = math.cos(ang) * reel_r
+        bz = math.sin(ang) * reel_r
+        bar = _add_box_part(f"HeaderReelBar_{b_idx}", (0.0, by, bz), (hw * 0.92, 0.04, 0.04), paint_accent, rot=(ang, 0.0, 0.0))
+        parent_to(bar, reel_root)
+
+    # Heavy Front Drive Tires + Smaller Rear Steering Tires
+    front_x = bw * 0.58
+    rear_x = bw * 0.48
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.56, depth=0.44 if wide_mode else 0.36, location=(side * front_x, 0.62, 0.56), rotation=(0.0, math.pi / 2, 0.0))
+        ft = bpy.context.active_object
+        ft.name = f"FrontTire_{side}"
+        assign_material(ft, tire_black)
+        set_flat_shading(ft)
+        parent_to(ft, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.31, depth=0.46 if wide_mode else 0.38, location=(side * front_x, 0.62, 0.56), rotation=(0.0, math.pi / 2, 0.0))
+        fr = bpy.context.active_object
+        fr.name = f"FrontRim_{side}"
+        assign_material(fr, paint_accent)
+        set_flat_shading(fr)
+        parent_to(fr, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.36, depth=0.24, location=(side * rear_x, -1.06, 0.36), rotation=(0.0, math.pi / 2, 0.0))
+        rt = bpy.context.active_object
+        rt.name = f"RearTire_{side}"
+        assign_material(rt, tire_black)
+        set_flat_shading(rt)
+        parent_to(rt, root)
+
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.20, depth=0.26, location=(side * rear_x, -1.06, 0.36), rotation=(0.0, math.pi / 2, 0.0))
+        rr = bpy.context.active_object
+        rr.name = f"RearRim_{side}"
+        assign_material(rr, paint_accent)
+        set_flat_shading(rr)
+        parent_to(rr, root)
+
+    export_asset(asset_name)
+
+
+def build_harvester_compact():
+    _build_combine_harvester(
+        "harvester_compact",
+        body_color=srgb_color(0.92, 0.64, 0.10),
+        accent_color=srgb_color(0.18, 0.22, 0.26),
+        wide_mode=False,
+    )
+
+
+def build_harvester_mega():
+    _build_combine_harvester(
+        "harvester_mega",
+        body_color=srgb_color(0.76, 0.14, 0.16),
+        accent_color=srgb_color(0.95, 0.78, 0.18),
+        wide_mode=True,
+    )
 
 
 def build_tractor_plow():
@@ -4200,8 +4754,15 @@ def main():
         "zombie": build_zombie,
         "axe": build_axe,
         "pickaxe": build_pickaxe,
+        "hoe": build_hoe,
+        "watering_can": build_watering_can,
+        "sickle": build_sickle,
         "gold_rock": build_gold_rock,
         "tractor": build_tractor,
+        "tractor_pro": build_tractor_pro,
+        "tractor_turbo": build_tractor_turbo,
+        "harvester_compact": build_harvester_compact,
+        "harvester_mega": build_harvester_mega,
         "tractor_plow": build_tractor_plow,
         "tractor_seeder": build_tractor_seeder,
         "tractor_pump": build_tractor_pump,

@@ -351,7 +351,7 @@ export class ZombieWaveManager {
     }
   }
 
-  update(dt, playerPos, cameraPos, world, reducedMotion = false, attackRangeOverride = null, remoteTargets = []) {
+  update(dt, playerPos, cameraPos, world, reducedMotion = false, attackRangeOverride = null, remoteTargets = [], pirateTargets = []) {
     let waveStarted = false;
     let waveEnded = false;
     let fuseStarted = false;
@@ -400,11 +400,20 @@ export class ZombieWaveManager {
     let playerDamage = 0;
     const remotePlayerHits = [];
 
+    const combatTargets = [...targets];
+    if (Array.isArray(pirateTargets)) {
+      for (const pt of pirateTargets) {
+        if (pt && !pt.dead && pt.pos) {
+          combatTargets.push(pt);
+        }
+      }
+    }
+
     for (let i = this.zombies.length - 1; i >= 0; i -= 1) {
       const z = this.zombies[i];
-      let nearestTarget = targets[0] || { peerId: null, pos: playerPos, reach: attackRangeOverride };
+      let nearestTarget = combatTargets[0] || { peerId: null, pos: playerPos, reach: attackRangeOverride };
       let bestDistSq = Infinity;
-      for (const t of targets) {
+      for (const t of combatTargets) {
         const dSq =
           (t.pos.x - z.mesh.position.x) ** 2 + (t.pos.z - z.mesh.position.z) ** 2;
         if (dSq < bestDistSq) {
@@ -427,7 +436,9 @@ export class ZombieWaveManager {
         nearestTarget.reach
       );
       if (dmg > 0) {
-        if (nearestTarget.peerId) {
+        if (nearestTarget.pirate) {
+          nearestTarget.pirate.takeDamage?.(dmg, false, z.mesh.position);
+        } else if (nearestTarget.peerId) {
           remotePlayerHits.push({
             peerId: nearestTarget.peerId,
             damage: dmg,

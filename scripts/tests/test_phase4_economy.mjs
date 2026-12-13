@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { Inventory, ITEMS } from '../../src/entities/Inventory.js';
-import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../../src/entities/ShopCatalog.js';
+import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES, STORE_LEVELS } from '../../src/entities/ShopCatalog.js';
 import { MarketSystem } from '../../src/entities/MarketSystem.js';
 import { FarmStorage, STORAGE_SPOT } from '../../src/entities/FarmStorage.js';
 import { ResourceDrop, ResourceNode } from '../../src/entities/ResourceNode.js';
@@ -36,9 +36,22 @@ assert.equal(used.used, true);
 assert.equal(mockPlayer.health, 60);
 
 // 2. ShopCatalog & MarketSystem
-assert.equal(SELL_VALUES.crop, 22);
+assert.equal(SELL_VALUES.wood, 6);
+assert.equal(SELL_VALUES.stone, 8);
+assert.equal(SELL_VALUES.gold, 20);
+assert.equal(SELL_VALUES.crop, 3);
 assert.equal(SHOP_CATEGORIES.length, 8);
-assert.equal(SHOP_CATALOG.length, 24);
+assert.equal(SHOP_CATALOG.length, 31);
+assert.equal(STORE_LEVELS.length, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'hoe')?.unlockLevel, 1);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'wateringcan')?.unlockLevel, 1);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'sickle')?.unlockLevel, 1);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor3')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'harvester')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'harvester2')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'vehicle')?.unlockLevel, 3);
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'silo' && i.type === 'item'), 'Grain Silo should be buyable from Store');
 
 // 2b. 0.2.1 Inventory 3x3 backpack size + dropOneFromSelected + custom Silo locations
@@ -48,8 +61,20 @@ const dropRes = inv.dropOneFromSelected();
 assert.equal(dropRes.dropped, true);
 assert.equal(dropRes.id, 'bandage');
 
+// 2c. Watering Can 6-tile capacity & refill
+const canInv = new Inventory();
+canInv.addItem('wateringcan', 1);
+assert.equal(canInv.getSelectedItem()?.water, 6, 'Watering Can must start with 6 water charges');
+for (let i = 0; i < 6; i += 1) {
+  const cRes = canInv.consumeSelectedWater(1);
+  assert.equal(cRes.consumed, true);
+}
+assert.equal(canInv.getSelectedItem()?.water, 0);
+assert.equal(canInv.consumeSelectedWater(1).consumed, false, 'Watering Can must block use once 6 tiles watered');
+assert.equal(canInv.refillSelectedWater().water, 6, 'Refill must restore Watering Can back to 6 tiles');
+
 const market = new MarketSystem();
-assert.equal(market.getPrice('crop'), 22);
+assert.equal(market.getPrice('crop'), 3);
 const shift = market.advanceMarket();
 assert.equal(shift.changed, true);
 assert.ok(['boom', 'high', 'low', 'normal'].includes(market.getTrend('crop')));

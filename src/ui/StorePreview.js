@@ -132,20 +132,31 @@ export class StorePreview {
     this.pivot.clear();
     if (!model) return false;
 
+    model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
+    if (box.isEmpty()) return false;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const center = sphere.center;
+    const radius = Math.max(0.2, sphere.radius);
+    const scale = 0.92 / radius;
 
-    const maxDim = Math.max(0.25, size.x, size.y, size.z);
-    const scale = 2.0 / maxDim;
     model.scale.multiplyScalar(scale);
     model.position.sub(center.multiplyScalar(scale));
 
     this.pivot.add(model);
     this.activeModel = model;
     return true;
+  }
+
+  _frameCameraForSize(width, height, yOffset = 0.72) {
+    const aspect = Math.max(0.65, width / Math.max(1, height));
+    this.camera.aspect = aspect;
+    const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+    const minSpan = Math.min(1, aspect) * Math.sin(halfFovRad);
+    const dist = Math.max(3.6, (1.12 / Math.max(0.18, minSpan)));
+    this.camera.position.set(0, yOffset, dist);
+    this.camera.lookAt(0, 0, 0);
+    this.camera.updateProjectionMatrix();
   }
 
   getThumbnailUrl(item) {
@@ -157,14 +168,11 @@ export class StorePreview {
       const cloned = this.assets.clone(item.modelKey);
       if (cloned && this._mountModelForFrame(cloned)) {
         const w = 220;
-        const h = 150;
+        const h = 155;
         this.renderer.setSize(w, h, false);
-        this.camera.aspect = w / h;
-        this.camera.position.set(0, 0.85, 3.6);
-        this.camera.lookAt(0, -0.05, 0);
-        this.camera.updateProjectionMatrix();
+        this._frameCameraForSize(w, h, 0.78);
 
-        this.pivot.rotation.set(0.18, 0.72, 0);
+        this.pivot.rotation.set(0.16, 0.72, 0);
         this.renderer.render(this.scene, this.camera);
         const url = this.renderer.domElement.toDataURL('image/png');
         this.thumbCache.set(item.id, url);
@@ -199,15 +207,12 @@ export class StorePreview {
     if (item?.modelKey && this.assets && this._ensureRenderer()) {
       const cloned = this.assets.clone(item.modelKey);
       if (cloned && this._mountModelForFrame(cloned)) {
-        const w = 320;
-        const h = 210;
+        const w = Math.max(180, Math.round(containerEl.clientWidth || 250));
+        const h = Math.max(150, Math.round(containerEl.clientHeight || 190));
         this.renderer.setSize(w, h, false);
-        this.camera.aspect = w / h;
-        this.camera.position.set(0, 0.85, 3.65);
-        this.camera.lookAt(0, -0.05, 0);
-        this.camera.updateProjectionMatrix();
+        this._frameCameraForSize(w, h, 0.72);
         this.yaw = 0.65;
-        this.pitch = 0.22;
+        this.pitch = 0.18;
         containerEl.appendChild(this.renderer.domElement);
         this._startLoop();
         return;

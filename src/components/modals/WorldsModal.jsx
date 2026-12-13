@@ -42,32 +42,29 @@ export function WorldsModal() {
       titleId="save-modal-title"
       open={save.open}
     >
-      <div className="inventory-header">
-        <div>
-          <h2 id="save-modal-title">🌍 Select World</h2>
-          <p className="inventory-hint">
-            Every world auto-saves continuously like Minecraft, or export/import portable <code>.json</code> world files.
-          </p>
-        </div>
-        <div className="controls-header-actions">
-          <button
-            id="save-back"
-            className="secondary-button menu-opt-btn"
-            type="button"
-            hidden={!save.hasActiveWorld}
-            onClick={() => actions.onBackToMenuFromSave?.()}
-          >
-            ← Menu
-          </button>
-          <button
-            id="save-close"
-            className="hud-button"
-            type="button"
-            hidden={!save.hasActiveWorld}
-            onClick={() => actions.onToggleSave?.()}
-          >
-            Back to Game
-          </button>
+      <div className="mc-worlds-header">
+        <h2 id="save-modal-title">🌍 Select World</h2>
+        <div className="mc-worlds-header-actions">
+          {save.hasActiveWorld ? (
+            <>
+              <button
+                id="save-back"
+                className="secondary-button mc-mini-btn"
+                type="button"
+                onClick={() => actions.onBackToMenuFromSave?.()}
+              >
+                ← Menu
+              </button>
+              <button
+                id="save-close"
+                className="secondary-button mc-mini-btn"
+                type="button"
+                onClick={() => actions.onToggleSave?.()}
+              >
+                Resume
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -78,28 +75,20 @@ export function WorldsModal() {
           type="text"
           maxLength={36}
           value={save.worldNameInput}
-          placeholder="World name (for Create or Rename)"
+          placeholder="New world name..."
           aria-label="World name"
           onChange={(e) => actions.onSetWorldNameInput?.(e.target.value)}
         />
-        <button id="world-create-btn" className="primary-button menu-opt-btn" type="button" onClick={handleCreate}>
-          + Create New World
-        </button>
-        <button
-          id="save-import-btn"
-          className="secondary-button menu-opt-btn"
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          📂 Import World (.json)
+        <button id="world-create-btn" className="primary-button mc-bar-btn" type="button" onClick={handleCreate}>
+          + New World
         </button>
         <button
           id="worlds-mp-btn"
-          className="secondary-button menu-opt-btn mp-accent-btn"
+          className="secondary-button mc-bar-btn mp-accent-btn"
           type="button"
           onClick={() => actions.onToggleMultiplayer?.()}
         >
-          🌐 Join / Host Multiplayer
+          🌐 Online
         </button>
         <input
           ref={fileInputRef}
@@ -113,13 +102,10 @@ export function WorldsModal() {
 
       <div id="save-slots-grid" className="mc-worlds-list" role="listbox" aria-label="Saved Worlds">
         {save.worlds.length === 0 ? (
-          <div className="mc-worlds-empty">
-            No saved worlds yet! Enter a world name above and click &quot;+ Create New World&quot;, or import a .json save file.
-          </div>
+          <div className="mc-worlds-empty">No worlds yet — enter a name above and tap + New World.</div>
         ) : (
           save.worlds.map((w) => {
             const s = w.summary || {};
-            const dateStr = w.savedAt ? new Date(w.savedAt).toLocaleString() : 'Just created';
             const selected = w.id === save.selectedWorldId;
             return (
               <button
@@ -141,10 +127,8 @@ export function WorldsModal() {
                     {w.id === save.activeWorldId ? <span className="mc-active-pill">PLAYING</span> : null}
                   </div>
                   <div className="mc-world-sub">
-                    Day {s.day || 1} ({s.clockStr || '08:00'}) · 🪙 {s.coins ?? 150} · 🌱 {s.plotsTotal ?? 0} plots · 💀{' '}
-                    {s.kills ?? 0}
+                    Day {s.day || 1} · 🪙 {s.coins ?? 150} · {s.plotsTotal ?? 0} plots
                   </div>
-                  <div className="mc-world-date">Last Saved: {dateStr}</div>
                 </div>
               </button>
             );
@@ -160,41 +144,51 @@ export function WorldsModal() {
           disabled={!hasSel}
           onClick={handlePlay}
         >
-          ▶ Play Selected World
+          ▶ Play World
         </button>
-        <button
-          id="world-rename-btn"
-          className="secondary-button menu-opt-btn"
-          type="button"
-          disabled={!hasSel}
-          onClick={() => {
-            if (save.selectedWorldId) actions.onRenameWorld?.(save.selectedWorldId, save.worldNameInput?.trim() || '');
-          }}
-        >
-          ✏️ Rename
-        </button>
-        <button
-          id="world-export-btn"
-          className="secondary-button menu-opt-btn"
-          type="button"
-          disabled={!hasSel}
-          onClick={() => {
-            if (save.selectedWorldId) actions.onExportSaveFile?.(save.selectedWorldId);
-          }}
-        >
-          ⬇️ Export (.json)
-        </button>
-        <button
-          id="world-delete-btn"
-          className="secondary-button menu-opt-btn mc-del-btn"
-          type="button"
-          disabled={!hasSel}
-          onClick={() => {
-            if (save.selectedWorldId) actions.onDeleteWorld?.(save.selectedWorldId);
-          }}
-        >
-          🗑️ Delete
-        </button>
+        <div className="mc-worlds-tools">
+          <button
+            id="world-rename-btn"
+            className="secondary-button mc-mini-btn"
+            type="button"
+            disabled={!hasSel}
+            onClick={() => {
+              if (save.selectedWorldId) actions.onRenameWorld?.(save.selectedWorldId, save.worldNameInput?.trim() || '');
+            }}
+          >
+            ✏️ Rename
+          </button>
+          <button
+            id="save-import-btn"
+            className="secondary-button mc-mini-btn"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            📂 Import
+          </button>
+          <button
+            id="world-export-btn"
+            className="secondary-button mc-mini-btn"
+            type="button"
+            disabled={!hasSel}
+            onClick={() => {
+              if (save.selectedWorldId) actions.onExportSaveFile?.(save.selectedWorldId);
+            }}
+          >
+            ⬇️ Export
+          </button>
+          <button
+            id="world-delete-btn"
+            className="secondary-button mc-mini-btn mc-del-btn"
+            type="button"
+            disabled={!hasSel}
+            onClick={() => {
+              if (save.selectedWorldId) actions.onDeleteWorld?.(save.selectedWorldId);
+            }}
+          >
+            🗑️ Delete
+          </button>
+        </div>
       </div>
     </Modal>
   );

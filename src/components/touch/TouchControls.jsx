@@ -34,11 +34,19 @@ export function TouchControls() {
   const s = touch.hudState || {};
   const touchActive = Boolean(touch.enabled && !modalOpen && touch.hudState);
   const driving = Boolean(s.drivingMode);
-  const isTractor = s.drivingMode === 'tractor';
+  const isTractor = s.drivingMode === 'tractor' || s.drivingMode === 'harvester';
+  const isHarvester = s.drivingMode === 'harvester';
   const isTank = s.drivingMode === 'tank';
   const showTractorRow =
     isTractor &&
-    Boolean(s.canHitch || s.hasAttached || s.canUndoPlow || s.refillLabel || s.vehInteractLabel);
+    Boolean(
+      s.canHitch ||
+        s.hasAttached ||
+        isHarvester ||
+        s.canUndoPlow ||
+        s.refillLabel ||
+        s.vehInteractLabel
+    );
 
   const refs = {
     rootEl: useRef(null),
@@ -286,10 +294,10 @@ export function TouchControls() {
             id="touch-reload-btn"
             className="touch-btn pubg-circle-btn pubg-arc-reload"
             type="button"
-            aria-label="Reload"
-            hidden={driving || !s.hasGun}
+            aria-label={s.canRefillCan ? 'Refill Water' : 'Reload'}
+            hidden={driving || !(s.hasGun || s.canRefillCan)}
           >
-            🔄
+            {s.canRefillCan ? '💧' : '🔄'}
           </button>
           <button
             ref={refs.fireBtn}
@@ -326,11 +334,11 @@ export function TouchControls() {
             </button>
           </div>
           <div ref={refs.tractorRowEl} id="touch-tractor-row" className="touch-context-row" hidden={!showTractorRow}>
-            <button ref={refs.hitchBtn} id="touch-hitch-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.canHitch}>
+            <button ref={refs.hitchBtn} id="touch-hitch-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || isHarvester || !s.canHitch}>
               {s.hasAttached ? '🔓 Detach' : '🔗 Hitch'}
             </button>
-            <button ref={refs.toolBtn} id="touch-tool-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.hasAttached}>
-              {s.toolActive ? '⏸️ Stop' : '▶️ Start'}
+            <button ref={refs.toolBtn} id="touch-tool-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || (!s.hasAttached && !isHarvester)}>
+              {s.toolActive ? '⏸️ Stop' : isHarvester ? '🌾 Cut ON' : '▶️ Start'}
             </button>
             <button ref={refs.undoBtn} id="touch-undo-btn" className="touch-btn touch-ctx-btn" type="button" hidden={!isTractor || !s.canUndoPlow}>
               ↩ Undo

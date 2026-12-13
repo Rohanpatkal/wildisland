@@ -65,11 +65,14 @@ export class Player {
     this.reset();
   }
 
-  attachWeaponModels({ rifle = null, pistol = null, axe = null, pickaxe = null } = {}) {
+  attachWeaponModels({ rifle = null, pistol = null, axe = null, pickaxe = null, hoe = null, wateringcan = null, sickle = null } = {}) {
     this.weaponModels.rifle = rifle || this._createFallbackGun(true);
     this.weaponModels.pistol = pistol || this._createFallbackGun(false);
     this.weaponModels.axe = axe || this._createFallbackTool(0x94a3b8);
     this.weaponModels.pickaxe = pickaxe || this._createFallbackTool(0x64748b);
+    this.weaponModels.hoe = hoe || this._createFallbackTool(0xa16207);
+    this.weaponModels.wateringcan = wateringcan || this._createFallbackTool(0x14b8a6);
+    this.weaponModels.sickle = sickle || this._createFallbackTool(0xcbd5e1);
 
     for (const model of Object.values(this.weaponModels)) {
       model.visible = false;
@@ -277,7 +280,7 @@ export class Player {
     const prevZ = this.mesh.position.z;
     const curY = this.mesh.position.y;
     const preFloorY = getFloorY ? getFloorY(prevX, prevZ, curY) : 0;
-    this.inDeepWater = preFloorY < oceanLevel - 0.55;
+    this.inDeepWater = preFloorY < oceanLevel - 0.72;
 
     const sprinting = isMoving && input.isSprinting();
     const activeMoveSpeed = this.inDeepWater ? swimSpeed : moveSpeed;
@@ -342,8 +345,8 @@ export class Player {
     this.mesh.position.z = this._clampedPos.z;
 
     const floorY = getFloorY ? getFloorY(this.mesh.position.x, this.mesh.position.z, curY) : 0;
-    this.inDeepWater = floorY < oceanLevel - 0.55;
-    this.inSwimWater = floorY < oceanLevel - 0.14;
+    this.inDeepWater = floorY < oceanLevel - 0.72;
+    this.inSwimWater = floorY < oceanLevel - 0.68;
 
     if (this.inDeepWater) {
       // Swimming & diving: Space swims up toward surface to breathe; otherwise slowly sink along deep ocean floor

@@ -16,7 +16,7 @@ import { MarketSystem } from '../src/entities/MarketSystem.js';
 import { Player } from '../src/entities/Player.js';
 import { ResourceNode } from '../src/entities/ResourceNode.js';
 import { SandCollector } from '../src/entities/SandCollector.js';
-import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES } from '../src/entities/ShopCatalog.js';
+import { SELL_VALUES, SHOP_CATALOG, SHOP_CATEGORIES, STORE_LEVELS } from '../src/entities/ShopCatalog.js';
 import { Tank } from '../src/entities/Tank.js';
 import { FarmEquipment, Tractor } from '../src/entities/Tractor.js';
 import { Vehicle } from '../src/entities/Vehicle.js';
@@ -53,6 +53,13 @@ assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'weapons_ammo'));
 assert.ok(SHOP_CATEGORIES.some((c) => c.id === 'base_harvest'));
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'axe'), 'Store should sell Axe');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'pickaxe'), 'Store should sell Pickaxe');
+assert.ok(SHOP_CATALOG.some((i) => i.id === 'hoe' && i.unlockLevel === 1), 'Store Lv 1 should sell Farming Hoe');
+assert.ok(SHOP_CATALOG.some((i) => i.id === 'wateringcan' && i.unlockLevel === 1), 'Store Lv 1 should sell Watering Can');
+assert.ok(SHOP_CATALOG.some((i) => i.id === 'sickle' && i.unlockLevel === 1), 'Store Lv 1 should sell Crop Sickle');
+assert.equal(STORE_LEVELS.length, 3, 'Store should expose 3 upgradeable levels');
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'tractor')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'vehicle')?.unlockLevel, 3);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'tank')?.unlockLevel, 3);
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'tractor'), 'Store should sell Tractor');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'plow' && i.id), 'Store should sell Plow');
 assert.ok(SHOP_CATALOG.some((i) => i.id === 'seeder'), 'Store should sell Seeder');
@@ -285,8 +292,10 @@ const midPlot = [...farm.plots.values()][0];
 assert.ok(midPlot.growthStage >= 2 && midPlot.growthStage <= 6, 'Wheat should advance through intermediate Minecraft growth stages');
 const growRes = farm.update(6.5, null, true);
 assert.equal(growRes.newlyRipe, 1, 'Watered crop should become ripe after natural variance duration');
-const harvestRes = farm.update(0.1, new THREE.Vector3(4, 0, 4), true);
-assert.equal(harvestRes.harvested, 1, 'Walking over ripe crop should harvest it');
+const walkOverRes = farm.update(0.1, new THREE.Vector3(4, 0, 4), true);
+assert.equal(walkOverRes.harvested, 0, 'Walking over ripe crop must NOT auto-harvest without Crop Sickle');
+const sickleCutCount = farm.harvestRipeAt(4, 4, 1.5);
+assert.equal(sickleCutCount, 1, 'Crop Sickle cut must harvest ripe crop');
 
 // 6. Sand Collector Wood fuel, 1-tile limit & directional island expansion
 const collector = new SandCollector(1.05);
@@ -384,8 +393,8 @@ assert.equal(farm.harvestRipeAt(4, 4), 1, 'Trolley auto-harvest should harvest r
 assert.ok(getFarmRoadWeight(-10, 2.7) > 0.4, 'Dirt farm road lane weight should be painted toward center');
 assert.ok(fenceWorld.getRoadWeightAt(-10, 2.7) > 0.4, 'World road query helper should report lane weight');
 assert.ok(
-  fenceWorld.obstacles.some((o) => Math.hypot(o.x - BARN_SPOT.x, o.z - BARN_SPOT.z) < 0.5),
-  'Countryside Red Barn should register obstacle collider'
+  !fenceWorld.obstacles.some((o) => Math.hypot(o.x - BARN_SPOT.x, o.z - BARN_SPOT.z) < 0.5),
+  'Removed Red Barn house should no longer spawn an obstacle collider'
 );
 assert.ok(
   fenceWorld.obstacles.some((o) => Math.hypot(o.x - FUEL_SPOT.x, o.z - FUEL_SPOT.z) < 0.5),
@@ -902,7 +911,42 @@ for (const p of raidMgr.pirates) {
 }
 const defeatRes = raidMgr.update(0.1, 90, { playerPos: new THREE.Vector3(0, 0, 0), world: volcanoWorld, storage: raidStorage });
 assert.equal(raidMgr.state, 'Defeat');
-assert.ok(defeatRes.rewards && defeatRes.rewards.coins >= 50, 'Defeating raid must award fair Pirate loot & coins');
+assert.ok(defeatRes.rewards && defeatRes.rewards.coins >= 30, 'Defeating raid must award fair Pirate loot & coins');
+
+// Verify Blender GLB assets & SaveSystem storeLevel persistence
+assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/models/hoe.glb')), 'hoe.glb must exist');
+assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/models/watering_can.glb')), 'watering_can.glb must exist');
+assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/models/sickle.glb')), 'sickle.glb must exist');
+const storeSaves = new SaveSystem();
+const lvlTarget = {
+  storeLevel: 2,
+  coins: 300,
+  world: volcanoWorld,
+  farm,
+  inventory: inv,
+  market,
+  storage: raidStorage,
+  zombies: zMgr,
+  player: passPlayer,
+  worldClockMinutes: 500,
+  driveSeconds: 0,
+  elapsed: 10,
+};
+const lvlRaw = storeSaves.buildPayload(lvlTarget, 'StoreLvTest');
+assert.equal(lvlRaw.economy.storeLevel, 2);
+const lvlDst = {
+  storeLevel: 1,
+  coins: 0,
+  world: new World(new THREE.Scene(), null),
+  farm: new FarmSystem(new THREE.Scene()),
+  inventory: new Inventory(),
+  market: new MarketSystem(),
+  storage: new FarmStorage(200),
+  zombies: new ZombieManager(new THREE.Scene(), { createInstance: () => ({ model: null, animations: [] }) }),
+  player: new Player(),
+};
+storeSaves.applyPayload(lvlDst, lvlRaw);
+assert.equal(lvlDst.storeLevel, 2, 'SaveSystem must persist and restore storeLevel');
 
 console.log('ALL 15 TASK VERIFICATIONS PASSED:', {
   glbCount: expectedGlbs.length,

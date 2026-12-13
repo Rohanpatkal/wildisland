@@ -1,4 +1,124 @@
 /**
+ * 5 Master Store Menus: clicking any master menu drills into its dedicated Store section.
+ */
+export const STORE_MASTER_MENUS = [
+  {
+    id: 'farming',
+    icon: '🌾',
+    label: 'Farming',
+    subtitle: 'Hand Tools, Tractors, Harvesters, Implements & Seeds',
+    itemIds: [
+      'hoe',
+      'wateringcan',
+      'sickle',
+      'wheatseed',
+      'sapling',
+      'tractor',
+      'tractor2',
+      'tractor3',
+      'harvester',
+      'harvester2',
+      'plow',
+      'seeder',
+      'pump',
+      'trailer',
+    ],
+  },
+  {
+    id: 'defence',
+    icon: '🛡️',
+    label: 'Defence',
+    subtitle: 'Weapons, Ammo & Combat Vehicles',
+    itemIds: ['pistol', 'ammo9', 'rifle', 'ammo556', 'vehicle', 'tank'],
+  },
+  {
+    id: 'tools',
+    icon: '🔧',
+    label: 'Tools',
+    subtitle: 'Harvesting Axes, Pickaxes & Dredger',
+    itemIds: ['axe', 'pickaxe', 'sandcollector'],
+  },
+  {
+    id: 'health',
+    icon: '🩹',
+    label: 'Health',
+    subtitle: 'Bandages, Med Kits & Boost Drinks',
+    itemIds: ['bandage', 'firstaid', 'energydrink', 'medkit', 'painkiller'],
+  },
+  {
+    id: 'building',
+    icon: '🏗️',
+    label: 'Building',
+    subtitle: 'Fences, Boulders & Grain Silo',
+    itemIds: ['fence', 'decostone', 'silo'],
+  },
+];
+
+export function filterByMasterMenu(catalog, masterId, query = '') {
+  const menu = STORE_MASTER_MENUS.find((m) => m.id === masterId);
+  if (!menu) return filterCatalogItems(catalog, 'all', query);
+  const idSet = new Set(menu.itemIds);
+  const subset = (catalog || []).filter((item) => idSet.has(item.id));
+  return filterCatalogItems(subset, 'all', query);
+}
+
+/**
+ * Returns 80% (20% below buying price) per-unit resell value for an owned item in Garage.
+ * @param {object} item
+ * @returns {number}
+ */
+export function getOwnedSellValue(item) {
+  if (!item) return 0;
+  const price = Math.max(0, Number(item.price) || 0);
+  const packAmount = Math.max(1, Number(item.amount) || 1);
+  return Math.max(1, Math.round((price / packAmount) * 0.8));
+}
+
+const CORE_STAT_KEYS = new Set([
+  'road speed',
+  'work gear',
+  'top speed',
+  'cannon',
+  'work width',
+  'hopper cap',
+  'tank cap',
+  'cargo cap',
+  'sale bonus',
+  'pack qty',
+  'grow time',
+  'yield',
+  'caliber',
+  'damage',
+  'round qty',
+  'durability',
+  'output',
+  'capacity',
+  'heal',
+  'boost',
+  'growth',
+  'fuel',
+]);
+
+/**
+ * Splits item stat rows into compact numeric metrics (always visible) vs extra usage/controls (behind ⓘ).
+ * @param {Array<[string, string]>} stats
+ */
+export function splitInspectorStats(stats = []) {
+  const coreStats = [];
+  const extraStats = [];
+  for (const row of stats || []) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const key = String(row[0] || '').trim().toLowerCase();
+    if (CORE_STAT_KEYS.has(key) || coreStats.length < 2 && /speed|hp|cap|qty|heal|boost|dmg|damage|cannon|durability/i.test(key)) {
+      coreStats.push(row);
+    } else {
+      extraStats.push(row);
+    }
+  }
+  return { coreStats: coreStats.slice(0, 3), extraStats };
+}
+
+/**
  * Filters Store catalog items by category (`'all'` matches all) AND optional case-insensitive search query.
  * @param {Array<object>} catalog
  * @param {string} categoryId
@@ -7,17 +127,19 @@
  */
 export function filterCatalogItems(catalog, categoryId = 'all', query = '') {
   const cleanQuery = String(query || '').trim().toLowerCase();
-  return (catalog || []).filter((item) => {
-    const matchesCategory = categoryId === 'all' || item.category === categoryId;
-    if (!matchesCategory) return false;
-    if (!cleanQuery) return true;
-    return (
-      String(item.name || '').toLowerCase().includes(cleanQuery) ||
-      String(item.description || '').toLowerCase().includes(cleanQuery) ||
-      String(item.badge || '').toLowerCase().includes(cleanQuery) ||
-      String(item.compatibility || '').toLowerCase().includes(cleanQuery)
-    );
-  });
+  return (catalog || [])
+    .filter((item) => {
+      const matchesCategory = categoryId === 'all' || item.category === categoryId;
+      if (!matchesCategory) return false;
+      if (!cleanQuery) return true;
+      return (
+        String(item.name || '').toLowerCase().includes(cleanQuery) ||
+        String(item.description || '').toLowerCase().includes(cleanQuery) ||
+        String(item.badge || '').toLowerCase().includes(cleanQuery) ||
+        String(item.compatibility || '').toLowerCase().includes(cleanQuery)
+      );
+    })
+    .sort((a, b) => (Number(a.unlockLevel) || 1) - (Number(b.unlockLevel) || 1));
 }
 
 /**
@@ -30,11 +152,13 @@ export function filterCatalogItems(catalog, categoryId = 'all', query = '') {
 export function buildFarmingSubcategories(subTab, catalog) {
   const list = catalog || [];
   if (subTab === 'farm_vehicles') {
-    return list.filter((item) => item.id === 'tractor');
+    return list.filter((item) => item.type === 'tractor' || item.type === 'harvester');
   }
   if (subTab === 'farm_equipment') {
     return list.filter(
-      (item) => item.type === 'equipment' && ['plow', 'seeder', 'pump', 'trailer'].includes(item.id)
+      (item) =>
+        (item.type === 'equipment' && ['plow', 'seeder', 'pump', 'trailer'].includes(item.id)) ||
+        ['hoe', 'wateringcan', 'sickle'].includes(item.id)
     );
   }
   if (subTab === 'farm_seeds') {
@@ -42,16 +166,50 @@ export function buildFarmingSubcategories(subTab, catalog) {
   }
   return list.filter(
     (item) =>
-      item.id === 'tractor' ||
+      item.type === 'tractor' ||
+      item.type === 'harvester' ||
       item.type === 'equipment' ||
-      item.id === 'wheatseed' ||
-      item.id === 'sapling'
+      ['hoe', 'wateringcan', 'sickle', 'wheatseed', 'sapling'].includes(item.id)
+  );
+}
+
+export const PARKING_SPAWN_TYPES = new Set(['tractor', 'harvester', 'equipment', 'vehicle', 'tank']);
+
+/**
+ * Resolves unique-vehicle/implement ownership flags across multi-tier tractors, harvesters & implements.
+ * @param {object} item
+ * @param {object} ownership
+ * @returns {boolean}
+ */
+export function isCatalogItemOwned(item, ownership = {}) {
+  if (!item) return false;
+  const {
+    tractorOwned = false,
+    tractorsOwned = {},
+    harvestersOwned = {},
+    vehicleOwned = false,
+    tankOwned = false,
+    equipmentsOwned = {},
+  } = ownership;
+  if (item.type === 'tractor') {
+    const key = item.tractorId || item.id || 'tractor';
+    if (key in tractorsOwned) return Boolean(tractorsOwned[key]);
+    return key === 'tractor' ? Boolean(tractorOwned) : false;
+  }
+  if (item.type === 'harvester') {
+    const key = item.harvesterId || item.id || 'harvester';
+    return Boolean(harvestersOwned[key]);
+  }
+  return (
+    (item.type === 'vehicle' && vehicleOwned) ||
+    (item.type === 'tank' && tankOwned) ||
+    (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
   );
 }
 
 /**
  * Evaluates purchase eligibility, confirmation prompt necessity, and user-facing feedback text.
- * @param {{ item: object, coins: number, ownedUnique: boolean, canBuyHere?: boolean, confirmMinCoins?: number }} params
+ * @param {{ item: object, coins: number, ownedUnique: boolean, canBuyHere?: boolean, storeLevel?: number, parkingFull?: boolean, confirmMinCoins?: number }} params
  * @returns {{ allowed: boolean, needsConfirm: boolean, buttonText: string, hintText: string }}
  */
 export function evaluatePurchaseAction({
@@ -59,6 +217,8 @@ export function evaluatePurchaseAction({
   coins,
   ownedUnique,
   canBuyHere = true,
+  storeLevel = 1,
+  parkingFull = false,
   confirmMinCoins = 200,
 }) {
   if (!item) {
@@ -69,10 +229,28 @@ export function evaluatePurchaseAction({
       allowed: false,
       needsConfirm: false,
       buttonText:
-        item.type === 'tractor' || item.type === 'equipment'
-          ? '✅ Owned in Farm Bay'
+        item.type === 'tractor' || item.type === 'harvester' || item.type === 'equipment'
+          ? '✅ Owned in Farm Fleet'
           : '✅ Parked in Bay',
       hintText: 'Already owned and ready on your island.',
+    };
+  }
+  const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
+  const currentLevel = Math.max(1, Math.floor(Number(storeLevel) || 1));
+  if (reqLevel > currentLevel) {
+    return {
+      allowed: false,
+      needsConfirm: false,
+      buttonText: `🔒 Store Lv ${reqLevel} Required`,
+      hintText: `Upgrade Store to Level ${reqLevel} to unlock ${item.name}.`,
+    };
+  }
+  if (parkingFull && PARKING_SPAWN_TYPES.has(item.type)) {
+    return {
+      allowed: false,
+      needsConfirm: false,
+      buttonText: '🅿️ Parking Full (2/2)',
+      hintText: 'Remove an item from Parking if you want to buy more.',
     };
   }
   if (!canBuyHere) {
@@ -202,18 +380,7 @@ export class StoreAndFarmingUI {
   }
 
   isItemOwnedUnique(item, ownership = {}) {
-    const {
-      tractorOwned = false,
-      vehicleOwned = false,
-      tankOwned = false,
-      equipmentsOwned = {},
-    } = ownership;
-    return (
-      (item.type === 'tractor' && tractorOwned) ||
-      (item.type === 'vehicle' && vehicleOwned) ||
-      (item.type === 'tank' && tankOwned) ||
-      (item.type === 'equipment' && Boolean(equipmentsOwned[item.equipmentType]))
-    );
+    return isCatalogItemOwned(item, ownership);
   }
 
   _renderSellStrip(inventory) {

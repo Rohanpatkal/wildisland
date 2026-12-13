@@ -208,7 +208,7 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
   ctx.ellipse(poolX, poolY, 4.6 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Supply Store, Unified Parking, Grain Silo, Red Barn, Diesel Pump, Watchtower & Dock
+  // Supply Store, Unified Parking, Grain Silo, Diesel Pump, Watchtower & Dock
   const [parkX, parkY] = worldToMap(-19.5, 3.0);
   ctx.fillStyle = '#475569';
   ctx.fillRect(parkX - 6, parkY - 8, 12, 16);
@@ -220,10 +220,6 @@ export function renderVehicleMinimap(ctx, data, coordsEl = null) {
   const [fuelX, fuelY] = worldToMap(-15.0, -2.0);
   ctx.fillStyle = '#ef4444';
   ctx.fillRect(fuelX - 2.5, fuelY - 2.5, 5, 5);
-
-  const [barnX, barnY] = worldToMap(-16.0, 12.6);
-  ctx.fillStyle = '#b91c1c';
-  ctx.fillRect(barnX - 4.5, barnY - 4, 9, 8);
 
   for (const silo of data.world.silos || []) {
     const [siloX, siloY] = worldToMap(silo.x, silo.z);

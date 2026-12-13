@@ -32,7 +32,7 @@ export function InventoryModal() {
           type="button"
           onClick={() => actions.onToggleInventory?.()}
         >
-          Close (I / Esc)
+          Close (E / Esc)
         </button>
       </div>
 

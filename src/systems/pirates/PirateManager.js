@@ -201,6 +201,7 @@ export class PirateManager {
     attackRangeOverride = 0,
     cameraPos = null,
     reducedMotion = false,
+    zombies = [],
   }) {
     const result = {
       banners: [],
@@ -209,6 +210,7 @@ export class PirateManager {
       fenceDestroyed: false,
       cannonExplosion: false,
       rewards: null,
+      killedZombies: [],
       stateChanged: false,
     };
 
@@ -299,10 +301,14 @@ export class PirateManager {
           attackRangeOverride,
           cameraPos,
           reducedMotion,
+          zombies,
         });
 
         if (pRes.playerDamage > 0) {
           result.playerDamage += pRes.playerDamage;
+        }
+        if (pRes.killedZombie) {
+          result.killedZombies.push(pRes.killedZombie);
         }
         if (p.fenceAttackEvent && world) {
           const fRes = world.damageFence(p.fenceAttackEvent.fenceId, p.fenceAttackEvent.damage);

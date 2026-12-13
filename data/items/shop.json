@@ -1,10 +1,30 @@
 {
   "sellValues": {
-    "wood": 5,
-    "stone": 7,
-    "gold": 18,
-    "crop": 22
+    "wood": 6,
+    "stone": 8,
+    "gold": 20,
+    "crop": 3
   },
+  "storeLevels": [
+    {
+      "level": 1,
+      "name": "Starter Outpost",
+      "upgradeCost": 0,
+      "summary": "Hand tools for farming, chopping trees, mining & starter supplies"
+    },
+    {
+      "level": 2,
+      "name": "Farm & Sidearms",
+      "upgradeCost": 300,
+      "summary": "Unlocks Vintage & Pro Tractors, Compact Harvester, implements, Sand Collector & Pistol"
+    },
+    {
+      "level": 3,
+      "name": "Heavy Vehicles & Military",
+      "upgradeCost": 650,
+      "summary": "Unlocks Turbo Tractor, Mega Harvester, Off-Road Buggy, Armored Tank & M416 Rifle"
+    }
+  ],
   "categories": [
     { "id": "all", "icon": "🏪", "label": "All Items" },
     { "id": "farming_vehicles", "icon": "🚜", "label": "Farming Vehicles" },
@@ -20,6 +40,7 @@
       "id": "tractor",
       "category": "farming_vehicles",
       "modelKey": "tractor",
+      "unlockLevel": 2,
       "badge": "FARM",
       "compatibility": "Supports Plow, Seed Drill, Water Sprayer & Crop Trolley",
       "name": "Vintage Tractor",
@@ -27,17 +48,104 @@
       "price": 260,
       "amount": 1,
       "type": "tractor",
+      "tractorId": "tractor",
       "description": "Slow diesel farm tractor with front steering & rear hitch for farming tools.",
       "stats": [
         ["Road Speed", "16.5 km/h"],
         ["Work Gear", "10 km/h"],
-        ["Controls", "V Drive · T Hitch · N Work"]
+        ["Health / Fuel", "100 HP · 300 L"],
+        ["Controls", "F Drive · Q Exit · N Work"]
+      ]
+    },
+    {
+      "id": "tractor2",
+      "category": "farming_vehicles",
+      "modelKey": "tractor2",
+      "unlockLevel": 2,
+      "badge": "PRO",
+      "compatibility": "Upgraded torque, ROPS canopy & faster implement speed · All 4 tools",
+      "name": "Pro Utility Tractor",
+      "icon": "🚜",
+      "price": 420,
+      "amount": 1,
+      "type": "tractor",
+      "tractorId": "tractor2",
+      "description": "Upgraded utility tractor with ROPS canopy, higher speed (22.3 km/h), stronger chassis (160 HP) & larger 420 L fuel tank.",
+      "stats": [
+        ["Road Speed", "22.3 km/h"],
+        ["Work Gear", "16.1 km/h"],
+        ["Health / Fuel", "160 HP · 420 L"],
+        ["Controls", "F Drive · Q Exit · N Work"]
+      ]
+    },
+    {
+      "id": "tractor3",
+      "category": "farming_vehicles",
+      "modelKey": "tractor3",
+      "unlockLevel": 3,
+      "badge": "TURBO",
+      "compatibility": "Enclosed Turbo Cab, bull-bar & peak field speed · All 4 tools",
+      "name": "Turbo Titan Tractor",
+      "icon": "🚜",
+      "price": 680,
+      "amount": 1,
+      "type": "tractor",
+      "tractorId": "tractor3",
+      "description": "Heavy flagship tractor with enclosed glass cab, 29.5 km/h top speed, armored 260 HP frame & 560 L tank.",
+      "stats": [
+        ["Road Speed", "29.5 km/h"],
+        ["Work Gear", "25.1 km/h"],
+        ["Health / Fuel", "260 HP · 560 L"],
+        ["Controls", "F Drive · Q Exit · N Work"]
+      ]
+    },
+    {
+      "id": "harvester",
+      "category": "farming_vehicles",
+      "modelKey": "harvester",
+      "unlockLevel": 2,
+      "badge": "HARVEST",
+      "compatibility": "Self-propelled wheat combine · 2.2m Header Reel · 32 Wheat Hopper",
+      "name": "Compact Harvester",
+      "icon": "🌾",
+      "price": 520,
+      "amount": 1,
+      "type": "harvester",
+      "harvesterId": "harvester",
+      "description": "Self-propelled combine harvester with spinning 2.2m front reel. Cut ripe wheat cleanly into a 32-crop hopper.",
+      "stats": [
+        ["Cut Swath", "2.2 m Header"],
+        ["Grain Hopper", "32 Wheat Crops"],
+        ["Speed / HP", "15.1 km/h · 150 HP"],
+        ["Controls", "F Drive · N Cutter · R Bag · G Sell"]
+      ]
+    },
+    {
+      "id": "harvester2",
+      "category": "farming_vehicles",
+      "modelKey": "harvester2",
+      "unlockLevel": 3,
+      "badge": "MEGA",
+      "compatibility": "Twin-rotor wide combine · 3.4m Header · 64 Hopper · +25% Seed Drop",
+      "name": "Mega Twin Harvester",
+      "icon": "🏭",
+      "price": 880,
+      "amount": 1,
+      "type": "harvester",
+      "harvesterId": "harvester2",
+      "description": "Heavy twin-rotor combine with double-wide 3.4m reel, 64-wheat tank, 240 HP armor & +25% bonus seed recovery.",
+      "stats": [
+        ["Cut Swath", "3.4 m Wide Header"],
+        ["Grain Hopper", "64 Wheat (+25% Seeds)"],
+        ["Speed / HP", "20.9 km/h · 240 HP"],
+        ["Controls", "F Drive · N Cutter · R Bag · G Sell"]
       ]
     },
     {
       "id": "vehicle",
       "category": "combat_vehicles",
       "modelKey": "vehicle",
+      "unlockLevel": 3,
       "badge": "FAST",
       "name": "Off-Road Buggy",
       "icon": "🚙",
@@ -55,6 +163,7 @@
       "id": "tank",
       "category": "combat_vehicles",
       "modelKey": "tank",
+      "unlockLevel": 3,
       "badge": "HEAVY",
       "name": "Armored Tank",
       "icon": "🛡️",
@@ -69,9 +178,67 @@
       ]
     },
     {
+      "id": "hoe",
+      "category": "farming_tools",
+      "modelKey": "hoe",
+      "unlockLevel": 1,
+      "badge": "HAND",
+      "compatibility": "Hand tool (equip on foot)",
+      "name": "Farming Hoe",
+      "icon": "🪴",
+      "price": 25,
+      "amount": 1,
+      "type": "item",
+      "description": "Forged hand hoe to till grass into farm soil on foot. Right Click to restore grass.",
+      "stats": [
+        ["Action", "LMB Till Grass -> Soil"],
+        ["Undo", "RMB Restore Grass"],
+        ["Requirement", "Store Lv 1 (On Foot)"]
+      ]
+    },
+    {
+      "id": "wateringcan",
+      "category": "farming_tools",
+      "modelKey": "wateringCan",
+      "unlockLevel": 1,
+      "badge": "HAND",
+      "compatibility": "Hand tool (equip on foot)",
+      "name": "Watering Can",
+      "icon": "🚿",
+      "price": 30,
+      "amount": 1,
+      "type": "item",
+      "description": "Garden watering can holding water for 6 seeded plots — refill at Oasis Pool or Ocean (R).",
+      "stats": [
+        ["Tank Cap", "6 Tiles"],
+        ["Refill At", "Oasis Pool / Ocean (R)"],
+        ["Action", "LMB Water Seeded Plot"]
+      ]
+    },
+    {
+      "id": "sickle",
+      "category": "farming_tools",
+      "modelKey": "sickle",
+      "unlockLevel": 1,
+      "badge": "HAND",
+      "compatibility": "Hand harvest tool (cuts ripe wheat into bag)",
+      "name": "Crop Sickle",
+      "icon": "🪝",
+      "price": 35,
+      "amount": 1,
+      "type": "item",
+      "description": "Curved iron harvesting sickle required to cut ripe golden wheat by hand and collect crops in your bag.",
+      "stats": [
+        ["Action", "LMB Cut Ripe Wheat"],
+        ["Range", "1.6 m Sweep"],
+        ["Requirement", "Store Lv 1 (On Foot)"]
+      ]
+    },
+    {
       "id": "plow",
       "category": "farming_tools",
       "modelKey": "tractorPlow",
+      "unlockLevel": 2,
       "equipmentType": "plow",
       "compatibility": "Hitches to Vintage Tractor (T)",
       "name": "Tractor Plow",
@@ -90,6 +257,7 @@
       "id": "seeder",
       "category": "farming_tools",
       "modelKey": "tractorSeeder",
+      "unlockLevel": 2,
       "equipmentType": "seeder",
       "compatibility": "Hitches to Vintage Tractor (T) · Uses Wheat Seed Bag",
       "name": "Seed Drill",
@@ -108,6 +276,7 @@
       "id": "pump",
       "category": "farming_tools",
       "modelKey": "tractorPump",
+      "unlockLevel": 2,
       "equipmentType": "pump",
       "compatibility": "Hitches to Vintage Tractor (T) · Refills at Pool/Ocean",
       "name": "Water Sprayer",
@@ -126,6 +295,7 @@
       "id": "trailer",
       "category": "farming_tools",
       "modelKey": "tractorTrailer",
+      "unlockLevel": 2,
       "equipmentType": "trailer",
       "badge": "CARGO",
       "compatibility": "Hitches to Vintage Tractor (T) · Hauls Wheat (+10%)",
@@ -144,23 +314,25 @@
     {
       "id": "wheatseed",
       "category": "seeds",
-      "compatibility": "Refills Seed Drill Hopper (R in Tractor)",
+      "unlockLevel": 1,
+      "compatibility": "Plant by hand (LMB on Soil) or refill Tractor Seed Drill (R)",
       "name": "Wheat Seed Bag",
       "icon": "🌰",
-      "price": 18,
-      "amount": 2,
+      "price": 4,
+      "amount": 4,
       "type": "item",
-      "description": "x2 Seed refill sacks used to reload your Seed Drill hopper cleanly via R key.",
+      "description": "x4 Seed packs: Left Click on tilled soil to plant by hand, or press R inside Tractor to refill Seed Drill.",
       "stats": [
-        ["Pack Qty", "2 Bags"],
-        ["Refills", "18 Plots / Bag"],
-        ["Usage", "Press R inside Tractor"]
+        ["Pack Qty", "4 Seed Bags"],
+        ["Hand Plant", "LMB on Tilled Soil"],
+        ["Tractor", "Press R inside Tractor"]
       ]
     },
     {
       "id": "sapling",
       "category": "seeds",
       "modelKey": "pineTree",
+      "unlockLevel": 1,
       "compatibility": "Plants directly on Island Grass",
       "name": "Pine Sapling",
       "icon": "🌲",
@@ -178,6 +350,7 @@
       "id": "pistol",
       "category": "weapons_ammo",
       "modelKey": "pistol",
+      "unlockLevel": 2,
       "name": "P92 Pistol",
       "icon": "🔫",
       "price": 110,
@@ -193,6 +366,7 @@
     {
       "id": "ammo9",
       "category": "weapons_ammo",
+      "unlockLevel": 2,
       "name": "9mm Ammo",
       "icon": "🟧",
       "price": 28,
@@ -209,6 +383,7 @@
       "id": "rifle",
       "category": "weapons_ammo",
       "modelKey": "rifle",
+      "unlockLevel": 3,
       "badge": "AUTO",
       "name": "M416 Rifle",
       "icon": "🔫",
@@ -225,6 +400,7 @@
     {
       "id": "ammo556",
       "category": "weapons_ammo",
+      "unlockLevel": 3,
       "name": "5.56mm Ammo",
       "icon": "🟨",
       "price": 38,
@@ -241,6 +417,7 @@
       "id": "axe",
       "category": "base_harvest",
       "modelKey": "axe",
+      "unlockLevel": 1,
       "name": "Woodcutter Axe",
       "icon": "🪓",
       "price": 35,
@@ -257,6 +434,7 @@
       "id": "pickaxe",
       "category": "base_harvest",
       "modelKey": "pickaxe",
+      "unlockLevel": 1,
       "name": "Mining Pickaxe",
       "icon": "⛏️",
       "price": 45,
@@ -273,6 +451,7 @@
       "id": "fence",
       "category": "base_harvest",
       "modelKey": "woodenFence",
+      "unlockLevel": 1,
       "name": "Wooden Fence",
       "icon": "🪵",
       "price": 30,
@@ -289,6 +468,7 @@
       "id": "decostone",
       "category": "base_harvest",
       "modelKey": "rock",
+      "unlockLevel": 1,
       "name": "Decorative Stone",
       "icon": "🪨",
       "price": 28,
@@ -305,6 +485,7 @@
       "id": "sandcollector",
       "category": "base_harvest",
       "modelKey": "sandCollector",
+      "unlockLevel": 2,
       "badge": "EXPAND",
       "name": "Sand Collector",
       "icon": "🏗️",
@@ -322,6 +503,7 @@
       "id": "silo",
       "category": "base_harvest",
       "modelKey": "storageSilo",
+      "unlockLevel": 1,
       "badge": "STORAGE",
       "name": "Grain Silo",
       "icon": "🏛️",
@@ -338,21 +520,23 @@
     {
       "id": "bandage",
       "category": "supplies",
+      "unlockLevel": 1,
       "name": "Bandage",
       "icon": "🩹",
       "price": 22,
       "amount": 2,
       "type": "item",
-      "description": "x2 Field bandages. Heals +10 HP (up to 75% cap). Press F to apply.",
+      "description": "x2 Field bandages. Heals +10 HP (up to 75% cap). Press V to apply.",
       "stats": [
         ["Heal", "+10 HP (Max 75%)"],
         ["Pack Qty", "2 Rolls"],
-        ["Use Key", "F"]
+        ["Use Key", "V"]
       ]
     },
     {
       "id": "firstaid",
       "category": "supplies",
+      "unlockLevel": 2,
       "name": "First Aid Kit",
       "icon": "🧰",
       "price": 55,
@@ -361,13 +545,14 @@
       "description": "Emergency trauma kit restoring player health cleanly up to 75%.",
       "stats": [
         ["Heal", "Restores to 75 HP"],
-        ["Use Key", "F"],
+        ["Use Key", "V"],
         ["Type", "Medical"]
       ]
     },
     {
       "id": "medkit",
       "category": "supplies",
+      "unlockLevel": 3,
       "name": "Med Kit",
       "icon": "🏥",
       "price": 95,
@@ -376,13 +561,14 @@
       "description": "Full battlefield surgical kit restoring health completely to 100%.",
       "stats": [
         ["Heal", "Full 100% HP"],
-        ["Use Key", "F"],
+        ["Use Key", "V"],
         ["Type", "Medical"]
       ]
     },
     {
       "id": "energydrink",
       "category": "supplies",
+      "unlockLevel": 2,
       "name": "Energy Drink",
       "icon": "🥤",
       "price": 38,
@@ -392,12 +578,13 @@
       "stats": [
         ["Boost", "+40 Energy"],
         ["Pack Qty", "2 Cans"],
-        ["Use Key", "F"]
+        ["Use Key", "V"]
       ]
     },
     {
       "id": "painkiller",
       "category": "supplies",
+      "unlockLevel": 3,
       "name": "Painkiller",
       "icon": "💊",
       "price": 60,
@@ -407,7 +594,7 @@
       "stats": [
         ["Boost", "+60 Energy"],
         ["Bonus", "Speed Boost T3–T4"],
-        ["Use Key", "F"]
+        ["Use Key", "V"]
       ]
     }
   ]

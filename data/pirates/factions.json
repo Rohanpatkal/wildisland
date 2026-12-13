@@ -24,7 +24,7 @@
     "maxLootSteal": 6,
     "raidDuration": 95,
     "rewards": {
-      "coins": [50, 80],
+      "coins": [30, 50],
       "wood": [5, 9],
       "stone": [4, 7],
       "crop": [2, 5],
@@ -56,7 +56,7 @@
     "maxLootSteal": 10,
     "raidDuration": 115,
     "rewards": {
-      "coins": [95, 145],
+      "coins": [60, 95],
       "wood": [8, 14],
       "stone": [7, 12],
       "gold": [2, 4],
@@ -89,7 +89,7 @@
     "maxLootSteal": 14,
     "raidDuration": 130,
     "rewards": {
-      "coins": [165, 240],
+      "coins": [110, 165],
       "wood": [12, 18],
       "stone": [10, 15],
       "gold": [4, 8],
@@ -124,7 +124,7 @@
     "maxLootSteal": 18,
     "raidDuration": 150,
     "rewards": {
-      "coins": [260, 360],
+      "coins": [180, 250],
       "wood": [18, 26],
       "stone": [14, 20],
       "gold": [7, 12],

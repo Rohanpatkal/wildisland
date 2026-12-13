@@ -1,4 +1,5 @@
 import React from 'react';
+import { ItemIcon } from './ItemIcon.jsx';
 
 /**
  * Reusable inventory / hotbar / storage item slot tile.
@@ -15,8 +16,12 @@ export function SlotButton({
   if (selected) classNames.push('is-selected');
   if (picked) classNames.push('is-picked');
 
+  const hasWaterLimit = Boolean(entry?.meta?.maxWater);
+  const waterCur = hasWaterLimit ? (entry.water ?? entry.meta.maxWater) : 0;
   const slotLabel = entry?.meta?.name
-    ? `${entry.meta.name}${entry.count > 1 ? ` x${entry.count}` : ''}`
+    ? hasWaterLimit
+      ? `${entry.meta.name} (${waterCur}/${entry.meta.maxWater} water)`
+      : `${entry.meta.name}${entry.count > 1 ? ` x${entry.count}` : ''}`
     : `Empty slot ${index + 1}`;
 
   return (
@@ -30,8 +35,16 @@ export function SlotButton({
       {keyHint ? <span className="slot-key">{keyHint}</span> : null}
       {entry?.meta ? (
         <>
-          <span className="slot-icon">{entry.meta.icon}</span>
-          {entry.count > 1 ? <span className="slot-count">{entry.count}</span> : null}
+          <span className="slot-icon">
+            <ItemIcon itemId={entry.id || entry.meta.id} icon={entry.meta.icon} />
+          </span>
+          {hasWaterLimit ? (
+            <span className={`slot-count slot-water${waterCur <= 0 ? ' is-empty' : ''}`}>
+              {waterCur}/{entry.meta.maxWater}
+            </span>
+          ) : entry.count > 1 ? (
+            <span className="slot-count">{entry.count}</span>
+          ) : null}
         </>
       ) : null}
     </button>

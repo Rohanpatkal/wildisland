@@ -10,7 +10,12 @@ function cloneSlotEntry(entry) {
   if (!entry || typeof entry !== 'object' || !entry.id) return null;
   const count = Number(entry.count);
   if (!Number.isFinite(count) || count <= 0) return null;
-  return { id: String(entry.id), count: Math.floor(count) };
+  const slot = { id: String(entry.id), count: Math.floor(count) };
+  if (entry.water !== undefined) {
+    const w = Number(entry.water);
+    if (Number.isFinite(w) && w >= 0) slot.water = Math.floor(w);
+  }
+  return slot;
 }
 
 /**
@@ -182,8 +187,33 @@ export class SaveSystem {
     const zStatus = game.zombies ? game.zombies.getSessionStatus() : { waveNumber: 0 };
     const cleanLabel = String(label || '').trim() || `Day ${day} · ${hh}:${mm}`;
 
-    const attachedEq = game.tractor?.attachedEquipment || null;
-    const trPos = game.tractor?.mesh?.position;
+    const serializeTractor = (tr, fallbackX = -7.5, fallbackZ = 8.5) => {
+      const pos = tr?.mesh?.position;
+      const att = tr?.attachedEquipment || null;
+      return {
+        owned: Boolean(tr?.owned),
+        x: Number(pos?.x ?? fallbackX),
+        z: Number(pos?.z ?? fallbackZ),
+        yaw: Number(tr?.yaw ?? Math.PI * 0.5),
+        fuel: Number(tr?.fuel ?? tr?.maxFuel ?? 300),
+        health: Number(tr?.health ?? tr?.maxHealth ?? 100),
+        toolActive: Boolean(tr?.toolActive),
+        attachedType: att?.type || null,
+      };
+    };
+    const serializeHarvester = (hv, fallbackX = -19.5, fallbackZ = 0.4) => {
+      const pos = hv?.mesh?.position;
+      return {
+        owned: Boolean(hv?.owned),
+        x: Number(pos?.x ?? fallbackX),
+        z: Number(pos?.z ?? fallbackZ),
+        yaw: Number(hv?.yaw ?? -Math.PI * 0.5),
+        fuel: Number(hv?.fuel ?? hv?.maxFuel ?? 360),
+        health: Number(hv?.health ?? hv?.maxHealth ?? 150),
+        headerActive: Boolean(hv?.headerActive),
+        hopper: Number(hv?.hopper ?? 0),
+      };
+    };
     const bgPos = game.vehicle?.mesh?.position;
     const tkPos = game.tank?.mesh?.position;
     const pPos = game.player?.mesh?.position;
@@ -204,6 +234,7 @@ export class SaveSystem {
       },
       economy: {
         coins: Math.floor(game.coins || 0),
+        storeLevel: Math.max(1, Math.min(3, Math.floor(Number(game.storeLevel) || 1))),
         worldClockMinutes: Number(game.worldClockMinutes || 480),
         driveSeconds: Number(game.driveSeconds || 0),
         elapsed: Number(game.elapsed || 0),
@@ -232,16 +263,13 @@ export class SaveSystem {
       },
       vehicles: {
         drivingMode: game.drivingMode || null,
-        tractor: {
-          owned: Boolean(game.tractor?.owned),
-          x: Number(trPos?.x ?? -7.5),
-          z: Number(trPos?.z ?? 8.5),
-          yaw: Number(game.tractor?.yaw ?? Math.PI * 0.5),
-          fuel: Number(game.tractor?.fuel ?? game.tractor?.maxFuel ?? 300),
-          health: Number(game.tractor?.health ?? 100),
-          toolActive: Boolean(game.tractor?.toolActive),
-          attachedType: attachedEq?.type || null,
-        },
+        activeTractorId: game.activeTractor?.id || 'tractor',
+        activeHarvesterId: game.activeHarvester?.id || 'harvester',
+        tractor: serializeTractor(game.tractor),
+        tractor2: serializeTractor(game.tractor2, -19.5, 0.4),
+        tractor3: serializeTractor(game.tractor3, -19.5, 5.6),
+        harvester: serializeHarvester(game.harvester, -19.5, 0.4),
+        harvester2: serializeHarvester(game.harvester2, -19.5, 5.6),
         buggy: {
           owned: Boolean(game.vehicle?.owned),
           x: Number(bgPos?.x ?? -19.5),
@@ -386,16 +414,21 @@ export class SaveSystem {
       target.farm.importPlots(data.farm, target.world);
     }
 
-    // 3. Economy clock, market & Farm Grain Silo (keep personal coins if sharedWorldOnly)
+    // 3. Economy clock, store level, market & Farm Grain Silo (keep personal coins if sharedWorldOnly)
     if (data.economy) {
       if (!sharedWorldOnly) {
         target.coins = Math.max(0, Math.floor(Number(data.economy.coins) || 0));
         target.driveSeconds = Math.max(0, Number(data.economy.driveSeconds) || 0);
       }
+      target.storeLevel = Math.max(1, Math.min(3, Math.floor(Number(data.economy.storeLevel) || 1)));
+      target.world?.setStoreLevel?.(target.storeLevel);
       target.worldClockMinutes = Math.max(0, Number(data.economy.worldClockMinutes) || 480);
       if (data.economy.elapsed !== undefined) {
         target.elapsed = Math.max(0, Number(data.economy.elapsed) || 0);
       }
+    } else {
+      target.storeLevel = 1;
+      target.world?.setStoreLevel?.(1);
     }
     if (target.market && data.market) {
       target.market.shiftTimer = Number(data.market.shiftTimer ?? 50);
@@ -444,25 +477,39 @@ export class SaveSystem {
       }
     }
 
-    // 6. Vehicles & Farm Equipments
+    // 6. Vehicles, Tractors, Harvesters & Farm Equipments
     const vData = data.vehicles || {};
-    if (target.tractor) {
-      target.tractor.detach?.(target.engine?.scene, (x, z) => target.world?.getFloorY(x, z) ?? 0);
-      const t = vData.tractor || {};
-      target.tractor.spawnAt(
-        Number(t.x ?? -7.5),
-        Number(t.z ?? 8.5),
-        Number(t.yaw ?? Math.PI * 0.5)
+    const tractorList = Array.isArray(target.tractors) && target.tractors.length > 0
+      ? target.tractors
+      : target.tractor
+        ? [target.tractor]
+        : [];
+    for (const tr of tractorList) {
+      tr.detach?.(target.engine?.scene, (x, z) => target.world?.getFloorY(x, z) ?? 0);
+      const saved = vData[tr.id || 'tractor'] || (tr === target.tractor ? vData.tractor : null) || {};
+      tr.spawnAt(
+        Number(saved.x ?? -7.5),
+        Number(saved.z ?? 8.5),
+        Number(saved.yaw ?? Math.PI * 0.5)
       );
-      target.tractor.fuel = Math.max(
-        0,
-        Math.min(target.tractor.maxFuel, Number(t.fuel ?? target.tractor.maxFuel))
+      tr.fuel = Math.max(0, Math.min(tr.maxFuel, Number(saved.fuel ?? tr.maxFuel)));
+      tr.health = Math.max(0, Math.min(tr.maxHealth, Number(saved.health ?? tr.maxHealth)));
+      tr.setOwned(Boolean(saved.owned));
+    }
+
+    const harvesterList = Array.isArray(target.harvesters) ? target.harvesters : [];
+    for (const hv of harvesterList) {
+      const saved = vData[hv.id] || {};
+      hv.spawnAt(
+        Number(saved.x ?? -19.5),
+        Number(saved.z ?? 0.4),
+        Number(saved.yaw ?? -Math.PI * 0.5)
       );
-      target.tractor.health = Math.max(
-        0,
-        Math.min(target.tractor.maxHealth, Number(t.health ?? target.tractor.maxHealth))
-      );
-      target.tractor.setOwned(Boolean(t.owned));
+      hv.fuel = Math.max(0, Math.min(hv.maxFuel, Number(saved.fuel ?? hv.maxFuel)));
+      hv.health = Math.max(0, Math.min(hv.maxHealth, Number(saved.health ?? hv.maxHealth)));
+      hv.hopper = Math.max(0, Math.min(hv.hopperCapacity, Math.floor(Number(saved.hopper ?? 0))));
+      hv.headerActive = Boolean(saved.headerActive);
+      hv.setOwned(Boolean(saved.owned));
     }
 
     if (target.equipments && Array.isArray(data.equipments)) {
@@ -483,14 +530,23 @@ export class SaveSystem {
           eq.setOwned(false);
         }
       }
-      const attachedType = vData.tractor?.attachedType;
-      if (attachedType && target.tractor) {
-        const hitched = target.equipments.find((e) => e.type === attachedType && e.owned);
-        if (hitched) {
-          target.tractor.attach(hitched);
-          target.tractor.toolActive = Boolean(vData.tractor?.toolActive);
+      for (const tr of tractorList) {
+        const saved = vData[tr.id || 'tractor'] || (tr === target.tractor ? vData.tractor : null) || {};
+        const attachedType = saved.attachedType;
+        if (attachedType) {
+          const hitched = target.equipments.find((e) => e.type === attachedType && e.owned && !e.attached);
+          if (hitched) {
+            tr.attach(hitched);
+            tr.toolActive = Boolean(saved.toolActive);
+          }
         }
       }
+    }
+    if (vData.activeTractorId && tractorList.length > 0) {
+      target.activeTractor = tractorList.find((t) => t.id === vData.activeTractorId) || target.tractor;
+    }
+    if (vData.activeHarvesterId && harvesterList.length > 0) {
+      target.activeHarvester = harvesterList.find((h) => h.id === vData.activeHarvesterId) || harvesterList[0];
     }
 
     if (target.vehicle) {

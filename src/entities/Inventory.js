@@ -75,12 +75,41 @@ export class Inventory {
     for (let i = 0; i < this.totalSize && remaining > 0; i += 1) {
       if (!this.slots[i]) {
         const add = Math.min(remaining, meta.maxStack);
-        this.slots[i] = { id, count: add };
+        const slot = { id, count: add };
+        if (meta.maxWater > 0) {
+          slot.water = meta.maxWater;
+        }
+        this.slots[i] = slot;
         remaining -= add;
       }
     }
 
     return remaining;
+  }
+
+  consumeSelectedWater(amount = 1) {
+    const entry = this.slots[this.selectedSlot];
+    if (!entry) return null;
+    const meta = ITEMS[entry.id];
+    if (!meta?.maxWater) return null;
+    const cur = Number.isFinite(entry.water) ? entry.water : meta.maxWater;
+    if (cur <= 0) {
+      entry.water = 0;
+      return { consumed: false, water: 0, maxWater: meta.maxWater };
+    }
+    entry.water = Math.max(0, cur - Math.max(1, Math.floor(amount)));
+    return { consumed: true, water: entry.water, maxWater: meta.maxWater };
+  }
+
+  refillSelectedWater() {
+    const entry = this.slots[this.selectedSlot];
+    if (!entry) return null;
+    const meta = ITEMS[entry.id];
+    if (!meta?.maxWater) return null;
+    const cur = Number.isFinite(entry.water) ? entry.water : meta.maxWater;
+    const added = Math.max(0, meta.maxWater - cur);
+    entry.water = meta.maxWater;
+    return { added, water: entry.water, maxWater: meta.maxWater };
   }
 
   swapSlots(fromIndex, toIndex) {
