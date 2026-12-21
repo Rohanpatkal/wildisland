@@ -5,6 +5,8 @@ import { renderPirateRadar, renderVehicleMinimap } from '../../src/ui/RadarRende
 import { StorePreview } from '../../src/ui/StorePreview.js';
 import { RemotePlayer } from '../../src/multiplayer/RemotePlayer.js';
 import { generateRoomCode } from '../../src/multiplayer/NetworkManager.js';
+import { SaveSystem } from '../../src/core/SaveSystem.js';
+import { Inventory } from '../../src/entities/Inventory.js';
 
 function createMockCtx() {
   const calls = new Set();
@@ -108,5 +110,50 @@ assert.equal(rp.mesh.parent, null);
 // 4. Room Code Generator
 const code = generateRoomCode();
 assert.ok(typeof code === 'string' && code.length >= 4 && code === code.toUpperCase());
+
+// 5. RemotePlayer hammer weapon mount & smooth prediction
+const rpTool = new RemotePlayer(
+  scene,
+  { peerId: 'peer2', name: 'Builder' },
+  null,
+  [new THREE.AnimationClip('Run', 1, [])],
+  { hammer: new THREE.Group(), rifle: new THREE.Group() }
+);
+rpTool.applyNetworkState({ name: 'Builder', x: 0, y: 0, z: 0, equippedId: 'hammer', animState: 'Run' });
+assert.equal(rpTool.weaponModels.hammer.visible, true, 'Hammer should mount & show on RemotePlayer');
+assert.equal(rpTool.weaponModels.rifle.visible, false);
+rpTool.applyNetworkState({ x: 2, y: 0, z: 0, animState: 'Run' });
+rpTool.update(0.05, false);
+assert.ok(rpTool.mesh.position.x > 0.2, 'RemotePlayer should smoothly interpolate toward new position');
+rpTool.dispose();
+
+// 6. Multiplayer Per-Player Name Profile Persistence (SaveSystem)
+const saves = new SaveSystem(null);
+const invA = new Inventory();
+invA.addItem('wood', 4);
+invA.addItem('crop', 3);
+const profileGameA = {
+  coins: 450,
+  moveYaw: 1.2,
+  player: { mesh: { position: new THREE.Vector3(3, 0, -4) }, health: 85, maxHealth: 100, energy: 20, maxEnergy: 100, oxygen: 100, maxOxygen: 100, dead: false },
+  inventory: invA,
+  weapons: { weaponStates: { rifle: { mag: 18, mode: 'auto' }, pistol: { mag: 8, mode: 'semi' }, tank: { mag: 1, mode: 'semi' } } },
+};
+const serializedProfile = saves.serializePlayerProfile(profileGameA, 'Rohan');
+assert.equal(saves.normalizePlayerProfileKey('  Rohan '), 'rohan');
+
+const invB = new Inventory();
+const profileGameB = {
+  coins: 120,
+  moveYaw: 0,
+  player: { mesh: { position: new THREE.Vector3(0, 0, 0) }, health: 100, maxHealth: 100, energy: 25, maxEnergy: 100, oxygen: 100, maxOxygen: 100, dead: false },
+  inventory: invB,
+  weapons: { weaponStates: { rifle: { mag: 30, mode: 'auto' }, pistol: { mag: 12, mode: 'semi' }, tank: { mag: 1, mode: 'semi' } } },
+};
+saves.applyPlayerProfile(profileGameB, serializedProfile);
+assert.equal(profileGameB.coins, 450);
+assert.equal(profileGameB.inventory.getItemCount('wood'), 4);
+assert.equal(profileGameB.inventory.getItemCount('crop'), 3);
+assert.equal(profileGameB.weapons.weaponStates.rifle.mag, 18);
 
 console.log('ALL PHASE 4 STEP 8 (UI RADAR / STOREPREVIEW / MULTIPLAYER) TESTS PASSED');

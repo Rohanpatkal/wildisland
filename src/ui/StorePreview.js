@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ITEM_SVG_SHAPES, serializeSvgShapes } from '../lib/ItemSvgShapes.js';
 
 const SVG_CARD_COLORS = {
   wheatseed: ['#713f12', '#facc15', '🌰'],
@@ -9,6 +10,9 @@ const SVG_CARD_COLORS = {
   medkit: ['#065f46', '#34d399', '🏥'],
   energydrink: ['#1e3a8a', '#38bdf8', '🥤'],
   painkiller: ['#581c87', '#c084fc', '💊'],
+  vest1: ['#78350f', '#f59e0b', '🦺'],
+  vest2: ['#0f172a', '#38bdf8', '🦺'],
+  vest3: ['#1e293b', '#facc15', '🛡️'],
 };
 
 /**
@@ -187,6 +191,10 @@ export class StorePreview {
 
   _buildStyledBadgeSvg(item) {
     const [c1, c2, emoji] = SVG_CARD_COLORS[item.id] || ['#1e293b', '#84cc16', item.icon];
+    const shapes = ITEM_SVG_SHAPES[item.id];
+    const artwork = shapes
+      ? `<g transform="translate(62 27) scale(3)">${serializeSvgShapes(shapes)}</g>`
+      : `<text x="110" y="92" font-size="62" text-anchor="middle">${emoji}</text>`;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="150" viewBox="0 0 220 150">
       <defs>
         <radialGradient id="g" cx="50%" cy="48%" r="55%">
@@ -195,7 +203,7 @@ export class StorePreview {
         </radialGradient>
       </defs>
       <rect x="8" y="8" width="204" height="134" rx="16" fill="url(#g)" stroke="${c2}" stroke-opacity="0.45" stroke-width="2"/>
-      <text x="110" y="92" font-size="62" text-anchor="middle">${emoji}</text>
+      ${artwork}
     </svg>`;
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
   }

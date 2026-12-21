@@ -56,6 +56,7 @@ export function TouchControls() {
     vehRightEl: useRef(null),
     joyBaseEl: useRef(null),
     joyKnobEl: useRef(null),
+    sprintLockEl: useRef(null),
     vehSteerBaseEl: useRef(null),
     vehSteerKnobEl: useRef(null),
     fireBtn: useRef(null),
@@ -186,6 +187,10 @@ export function TouchControls() {
 
     return () => {
       for (const fn of cleanups) fn();
+      touchUI.destroy();
+      if (touchUIRef.current === touchUI) {
+        touchUIRef.current = null;
+      }
     };
   }, []);
 
@@ -228,6 +233,9 @@ export function TouchControls() {
           </svg>
         </button>
         <div ref={refs.joyBaseEl} id="touch-joy-base" className="touch-joy-base" aria-label="Movement joystick">
+          <div ref={refs.sprintLockEl} id="touch-sprint-lock" className="touch-sprint-lock" aria-hidden="true">
+            🏃<span>LOCK</span>
+          </div>
           <div ref={refs.joyKnobEl} id="touch-joy-knob" className="touch-joy-knob" />
           <span className="touch-joy-hint">MOVE</span>
         </div>
@@ -278,7 +286,16 @@ export function TouchControls() {
             aria-label="Scope / Aim"
             hidden={driving || !s.hasAimAction}
           >
-            {s.aimIcon || '🎯'}
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+              <path
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                d="M12 2.5V6M12 18V21.5M2.5 12H6M18 12H21.5"
+              />
+            </svg>
           </button>
           <button
             ref={refs.jumpBtn}
@@ -287,7 +304,12 @@ export function TouchControls() {
             type="button"
             aria-label="Jump"
           >
-            ⬆️
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 4.5l-6.2 6.2 1.8 1.8 3.1-3.1V19.5h2.6V9.4l3.1 3.1 1.8-1.8L12 4.5z"
+              />
+            </svg>
           </button>
           <button
             ref={refs.reloadBtn}
@@ -297,12 +319,26 @@ export function TouchControls() {
             aria-label={s.canRefillCan ? 'Refill Water' : 'Reload'}
             hidden={driving || !(s.hasGun || s.canRefillCan)}
           >
-            {s.canRefillCan ? '💧' : '🔄'}
+            {s.canRefillCan ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M12 3.2S6.5 9.8 6.5 14a5.5 5.5 0 0 0 11 0c0-4.2-5.5-10.8-5.5-10.8z"
+                />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+                />
+              </svg>
+            )}
           </button>
           <button
             ref={refs.fireBtn}
             id="touch-fire-btn"
-            className="touch-btn pubg-fire-trigger"
+            className="touch-btn pubg-fire-trigger ff-fire-trigger"
             type="button"
             aria-label="Fire / Action"
             hidden={driving || !s.hasPrimaryAction}
@@ -310,7 +346,7 @@ export function TouchControls() {
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 fill="currentColor"
-                d="M12 2L9.5 7v11.5a1.5 1.5 0 0 0 1.5 1.5h2a1.5 1.5 0 0 0 1.5-1.5V7L12 2zm-5 9.5L5.5 15v5h2v-5L7 11.5zm10 0L16.5 15v5h2v-5L17 11.5z"
+                d="M12 2.5L9.4 7.8v10.7a1.5 1.5 0 0 0 1.5 1.5h2.2a1.5 1.5 0 0 0 1.5-1.5V7.8L12 2.5zm-5.2 9.2L5.3 15v5h2v-5l-.5-3.3zm10.4 0L16.7 15v5h2v-5l-1.5-3.3z"
               />
             </svg>
             <span ref={refs.fireLabelEl} id="touch-fire-label">

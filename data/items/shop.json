@@ -189,10 +189,10 @@
       "price": 40,
       "amount": 1,
       "type": "item",
-      "description": "Forged hand hoe to till grass into farm soil on foot. Right Click to restore grass.",
+      "description": "Forged hand hoe to till grass into farm soil on foot. Press X to undo/restore nearby tile.",
       "stats": [
         ["Action", "LMB Till Grass -> Soil"],
-        ["Undo", "RMB Restore Grass"],
+        ["Undo", "X Key / Undo Tile"],
         ["Requirement", "Store Lv 1 (On Foot)"]
       ]
     },
@@ -481,9 +481,9 @@
       "price": 2,
       "amount": 1,
       "type": "item",
-      "description": "1 Seed Bag (Wheat sells for 3x at normal market 🪙 6): plant on tilled soil (LMB) or load Seed Drill (R).",
+      "description": "1 Seed Bag holds 5 Wheat Seeds (Harvest sells for 3x at normal market 🪙 6). Plant on tilled soil (LMB) or load Seed Drill (R).",
       "stats": [
-        ["Seed Cost", "🪙 2 / Bag (1 Plot)"],
+        ["Yield Cap", "5 Plants / Bag"],
         ["Hand Plant", "LMB on Tilled Soil"],
         ["Tractor", "Press R inside Tractor"]
       ]
@@ -773,6 +773,66 @@
         ["Boost", "+60 Energy"],
         ["Bonus", "Speed Boost T3–T4"],
         ["Use Key", "V"]
+      ]
+    },
+    {
+      "id": "vest1",
+      "category": "supplies",
+      "unlockLevel": 1,
+      "badge": "LV 1 ARMOR",
+      "name": "Patrol Vest (Lv.1)",
+      "icon": "🦺",
+      "price": 90,
+      "amount": 1,
+      "type": "armor",
+      "armorLevel": 1,
+      "maxArmor": 50,
+      "damageReduction": 0.25,
+      "description": "Lightweight leather-plated vest that absorbs 25% of incoming melee, arrow & blast damage (50 Durability).",
+      "stats": [
+        ["Damage Block", "-25% Incoming DMG"],
+        ["Durability", "50 Armor"],
+        ["Requirement", "Store Lv 1 (Auto-Equip)"]
+      ]
+    },
+    {
+      "id": "vest2",
+      "category": "supplies",
+      "unlockLevel": 2,
+      "badge": "LV 2 ARMOR",
+      "name": "Tactical Vest (Lv.2)",
+      "icon": "🦺",
+      "price": 190,
+      "amount": 1,
+      "type": "armor",
+      "armorLevel": 2,
+      "maxArmor": 90,
+      "damageReduction": 0.42,
+      "description": "Reinforced kevlar plate carrier blocking 42% of enemy & pirate attack damage (90 Durability).",
+      "stats": [
+        ["Damage Block", "-42% Incoming DMG"],
+        ["Durability", "90 Armor"],
+        ["Requirement", "Store Lv 2 (Auto-Equip)"]
+      ]
+    },
+    {
+      "id": "vest3",
+      "category": "supplies",
+      "unlockLevel": 3,
+      "badge": "LV 3 ARMOR",
+      "name": "Heavy Ballistic Vest (Lv.3)",
+      "icon": "🛡️",
+      "price": 340,
+      "amount": 1,
+      "type": "armor",
+      "armorLevel": 3,
+      "maxArmor": 140,
+      "damageReduction": 0.58,
+      "description": "Military titanium chest rig absorbing 58% of incoming combat damage (140 Durability).",
+      "stats": [
+        ["Damage Block", "-58% Incoming DMG"],
+        ["Durability", "140 Armor"],
+        ["Requirement", "Store Lv 3 (Auto-Equip)"]
       ]
     }
   ]

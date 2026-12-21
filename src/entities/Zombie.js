@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { defaultDataRegistry } from '../core/DataRegistry.js';
 import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
-import { circleIntersectsObstacleXZ } from '../lib/CollisionUtils.js';
+import { canMeleeAttackTarget, circleIntersectsObstacleXZ, hasObstacleBetweenXZ } from '../lib/CollisionUtils.js';
 import { createHealthBarWidget } from '../lib/HealthBarWidget.js';
 import { shortestAngleDiff } from '../lib/MathUtils.js';
 
@@ -9,10 +9,11 @@ export const ZOMBIE_SPECS = defaultDataRegistry.getAll('zombies');
 const ZOMBIE_LOOP_ONCE = new Set(['Attack', 'Death']);
 
 /**
- * Animated Zombie enemy supporting 3 variants:
+ * Animated Zombie enemy supporting 4 variants:
  * - 'normal': melee shambler
  * - 'blast': volatile runner that fuses near player and explodes with area radius damage
  * - 'arrow': ranged archer zombie shooting limited-range, limited-aim arrows
+ * - 'boss': armored Brute with Charge Rush telegraph, Ground-Slam AoE shockwave, and flanking stride
  */
 export class Zombie {
   constructor(x, z, model = null, animations = [], floorY = 0, type = 'normal', netId = null, difficulty = null) {
@@ -38,10 +39,22 @@ export class Zombie {
     this.flashTimer = 0;
     this.knockback = new THREE.Vector3();
     this._knockPush = new THREE.Vector3();
-    this.radius = 0.55;
+    this.baseScale = this.type === 'boss' ? Number(this.spec.scale || 1.55) : 1;
+    this.radius = this.type === 'boss' ? 0.85 : 0.55;
     this.yaw = Math.random() * Math.PI * 2;
     this.hitMeshes = [];
     this._localDisposables = [];
+
+    // Boss variant tactical state (Charge Rush + Ground Slam + Flanking Stride)
+    this.bossPhase = 'chase';
+    this.bossPhaseTimer = 0;
+    this.bossChargeCooldown = 2.4;
+    this.bossSlamCooldown = 1.8;
+    this.bossChargeDirX = 0;
+    this.bossChargeDirZ = 0;
+    this.bossStrafePhase = Math.random() * Math.PI * 2;
+    this.bossAuraMesh = null;
+    this.slamEvent = null;
 
     // Blast variant fuse state
     this.fusing = false;
@@ -54,6 +67,7 @@ export class Zombie {
 
     // Arrow variant projectile event & Fence melee event
     this.arrowEvent = null;
+    this._wasInMeleeRange = false;
     this.fenceAttackEvent = null;
 
     this.animRig = { mixer: null, actions: {}, currentState: null };
@@ -161,6 +175,62 @@ export class Zombie {
       bowGroup.add(bowArc, quiver);
       this.mesh.add(bowGroup);
       this._localDisposables.push(arcGeo, arcMat, quiverGeo, quiverMat);
+    } else if (this.type === 'boss') {
+      this.mesh.scale.setScalar(this.baseScale);
+      for (const m of this.hitMeshes) {
+        if (!m.material) continue;
+        if (m.name.includes('ZTorso')) {
+          m.material.color.setHex(0x450a0a);
+          m.material.emissive?.setHex(0x991b1b);
+          m.material.emissiveIntensity = 0.5;
+        } else if (m.name.includes('ZEye')) {
+          m.material.color.setHex(0xfef08a);
+          m.material.emissive?.setHex(0xef4444);
+          m.material.emissiveIntensity = 1.8;
+        } else if (m.name.includes('ZHead') || m.name.includes('ZArm')) {
+          m.material.color.setHex(0x3f2e26);
+        }
+      }
+
+      // Armored shoulder plates + spiked horn crown + ground telegraph ring
+      const armorMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.45,
+        roughness: 0.55,
+      });
+      const hornMat = new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        emissive: 0xdc2626,
+        emissiveIntensity: 0.85,
+        roughness: 0.4,
+      });
+      const shoulderGeo = new THREE.BoxGeometry(0.26, 0.16, 0.30);
+      const hornGeo = new THREE.ConeGeometry(0.06, 0.28, 5);
+      const shoulderL = new THREE.Mesh(shoulderGeo, armorMat);
+      shoulderL.position.set(-0.34, 1.32, 0);
+      const shoulderR = new THREE.Mesh(shoulderGeo, armorMat);
+      shoulderR.position.set(0.34, 1.32, 0);
+      const hornL = new THREE.Mesh(hornGeo, hornMat);
+      hornL.position.set(-0.14, 1.82, -0.02);
+      hornL.rotation.z = 0.28;
+      const hornR = new THREE.Mesh(hornGeo, hornMat);
+      hornR.position.set(0.14, 1.82, -0.02);
+      hornR.rotation.z = -0.28;
+
+      const auraGeo = new THREE.RingGeometry(0.7, 1.05, 24);
+      auraGeo.rotateX(-Math.PI / 2);
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.32,
+        side: THREE.DoubleSide,
+      });
+      const aura = new THREE.Mesh(auraGeo, auraMat);
+      aura.position.y = 0.05;
+      this.bossAuraMesh = aura;
+
+      this.mesh.add(shoulderL, shoulderR, hornL, hornR, aura);
+      this._localDisposables.push(armorMat, hornMat, shoulderGeo, hornGeo, auraGeo, auraMat);
     }
   }
 
@@ -226,7 +296,9 @@ export class Zombie {
     if (this.health <= 0) {
       this.dead = true;
       this.fusing = false;
-      this.mesh.scale.setScalar(1);
+      this.bossPhase = 'dead';
+      if (this.bossAuraMesh) this.bossAuraMesh.visible = false;
+      this.mesh.scale.setScalar(this.baseScale);
       this.deathTimer = 2.4;
       this.hpWidget.setVisible(false);
       this._playState('Death', 0.1, true);
@@ -242,9 +314,14 @@ export class Zombie {
       if (this.type === 'blast' && m.name.includes('ZTorso')) {
         m.material.emissive.setHex(0x9a3412);
         m.material.emissiveIntensity = 0.45;
+      } else if (this.type === 'boss' && m.name.includes('ZTorso')) {
+        m.material.emissive.setHex(0x991b1b);
+        m.material.emissiveIntensity = 0.5;
       } else if (m.name.includes('ZEye')) {
-        m.material.emissive.setHex(this.type === 'arrow' ? 0x0ea5e9 : 0xfacc15);
-        m.material.emissiveIntensity = 1.25;
+        m.material.emissive.setHex(
+          this.type === 'arrow' ? 0x0ea5e9 : this.type === 'boss' ? 0xef4444 : 0xfacc15
+        );
+        m.material.emissiveIntensity = this.type === 'boss' ? 1.8 : 1.25;
       } else {
         m.material.emissive.setHex(0x000000);
         m.material.emissiveIntensity = 0;
@@ -304,9 +381,21 @@ export class Zombie {
         dx,
         dz,
         dist,
+        playerPos,
         obstacles,
         otherZombies,
         reducedMotion,
+        attackRangeOverride
+      );
+    } else if (this.type === 'boss') {
+      dealtDamage = this._updateBossBehavior(
+        dt,
+        dx,
+        dz,
+        dist,
+        playerPos,
+        obstacles,
+        otherZombies,
         attackRangeOverride
       );
     } else if (this.type === 'arrow') {
@@ -323,26 +412,47 @@ export class Zombie {
     } else {
       const activeRange = attackRangeOverride ?? this.attackRange;
       if (dist <= activeRange) {
+        if (!this._wasInMeleeRange) {
+          this._wasInMeleeRange = true;
+          this.attackCooldown = Math.max(this.attackCooldown, 0.32);
+        }
         const targetYaw = Math.atan2(-dx, -dz);
         this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
         this.mesh.rotation.y = this.yaw;
 
-        if (this.attackCooldown <= 0) {
-          this.attackCooldown = 1.35;
-          this._playState('Attack', 0.08, true);
-          dealtDamage = Math.round(this.spec.damage * this.damageMult);
+        const meleeCheck = canMeleeAttackTarget(this.mesh.position, playerPos, 2.25, obstacles);
+        if (meleeCheck.allowed) {
+          if (this.attackCooldown <= 0) {
+            this.attackCooldown = 1.35;
+            this._playState('Attack', 0.08, true);
+            dealtDamage = Math.round(this.spec.damage * this.damageMult);
+          } else if (this.currentState !== 'Attack') {
+            this._playState('Idle', 0.15);
+          }
+        } else if (meleeCheck.blockingObstacle?.fenceId) {
+          if (this.attackCooldown <= 0) {
+            this.attackCooldown = 1.35;
+            this._playState('Attack', 0.08, true);
+            this.fenceAttackEvent = { fenceId: meleeCheck.blockingObstacle.fenceId, damage: 15 };
+          } else if (this.currentState !== 'Attack') {
+            this._playState('Idle', 0.15);
+          }
+        } else if (!meleeCheck.verticalBlocked) {
+          this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
         } else if (this.currentState !== 'Attack') {
-          this._playState('Idle', 0.15);
+          this._playState('Idle', 0.18);
         }
       } else if (dist < 42) {
+        this._wasInMeleeRange = false;
         this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
       } else {
+        this._wasInMeleeRange = false;
         this._playState('Idle', 0.2);
       }
     }
 
     if (getFloorY) {
-      this.mesh.position.y = getFloorY(this.mesh.position.x, this.mesh.position.z);
+      this.mesh.position.y = getFloorY(this.mesh.position.x, this.mesh.position.z, this.mesh.position.y);
     }
 
     if (this.mixer && !reducedMotion) {
@@ -352,16 +462,27 @@ export class Zombie {
     return dealtDamage;
   }
 
-  _updateBlastBehavior(dt, dx, dz, dist, obstacles, otherZombies, reducedMotion, attackRangeOverride) {
+  _updateBlastBehavior(dt, dx, dz, dist, playerPos, obstacles, otherZombies, reducedMotion, attackRangeOverride) {
     const vehicleExtra = attackRangeOverride ? Math.max(0, attackRangeOverride - 1.65) : 0;
     const triggerDist = this.spec.triggerRange + vehicleExtra;
+    const vertOk = Math.abs((playerPos?.y ?? 0) - this.mesh.position.y) <= 2.75;
 
-    if (!this.fusing && dist <= triggerDist) {
-      this.fusing = true;
-      this.justStartedFuse = true;
-      this.fuseTimer = this.spec.fuseDuration;
-      this.fuseElapsed = 0;
-      this._playState('Attack', 0.08, true);
+    if (!this.fusing && dist <= triggerDist && vertOk) {
+      const coverObs = hasObstacleBetweenXZ(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        playerPos.x,
+        playerPos.z,
+        obstacles,
+        { padding: 0.02 }
+      );
+      if (!coverObs || coverObs.fenceId) {
+        this.fusing = true;
+        this.justStartedFuse = true;
+        this.fuseTimer = this.spec.fuseDuration;
+        this.fuseElapsed = 0;
+        this._playState('Attack', 0.08, true);
+      }
     }
 
     if (this.fusing) {
@@ -393,9 +514,18 @@ export class Zombie {
         };
 
         const effRadius = this.spec.blastRadius + vehicleExtra * 0.5;
-        if (dist <= effRadius) {
+        if (dist <= effRadius && vertOk) {
           const factor = Math.max(0.35, 1 - dist / effRadius);
-          return Math.round(this.spec.maxDamage * this.damageMult * factor);
+          const wallCover = hasObstacleBetweenXZ(
+            this.mesh.position.x,
+            this.mesh.position.z,
+            playerPos.x,
+            playerPos.z,
+            obstacles,
+            { padding: 0.02 }
+          );
+          const coverScale = wallCover && !wallCover.fenceId ? 0.35 : 1.0;
+          return Math.round(this.spec.maxDamage * this.damageMult * factor * coverScale);
         }
       }
       return 0;
@@ -426,15 +556,34 @@ export class Zombie {
       const targetYaw = Math.atan2(-dx, -dz);
       this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
       this.mesh.rotation.y = this.yaw;
-      if (this.attackCooldown <= 0) {
-        this.attackCooldown = 2.0;
-        this._playState('Attack', 0.08, true);
-        return Math.round(this.spec.meleeDamage * this.damageMult);
+      const meleeCheck = canMeleeAttackTarget(this.mesh.position, playerPos, 2.25, obstacles);
+      if (meleeCheck.allowed) {
+        if (this.attackCooldown <= 0) {
+          this.attackCooldown = 2.0;
+          this._playState('Attack', 0.08, true);
+          return Math.round(this.spec.meleeDamage * this.damageMult);
+        }
+        return 0;
       }
-      return 0;
+      if (meleeCheck.blockingObstacle?.fenceId && this.attackCooldown <= 0) {
+        this.attackCooldown = 1.6;
+        this._playState('Attack', 0.08, true);
+        this.fenceAttackEvent = { fenceId: meleeCheck.blockingObstacle.fenceId, damage: 12 };
+        return 0;
+      }
     }
 
-    if (dist <= this.spec.shootMaxRange) {
+    const losBlocked =
+      dist <= this.spec.shootMaxRange &&
+      hasObstacleBetweenXZ(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        playerPos.x,
+        playerPos.z,
+        obstacles,
+        { padding: 0.02 }
+      );
+    if (dist <= this.spec.shootMaxRange && !losBlocked) {
       const targetYaw = Math.atan2(-dx, -dz);
       this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 8);
       this.mesh.rotation.y = this.yaw;
@@ -471,6 +620,178 @@ export class Zombie {
 
     if (dist < 44) {
       this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+    } else {
+      this._playState('Idle', 0.2);
+    }
+    return 0;
+  }
+
+  _updateBossBehavior(dt, dx, dz, dist, playerPos, obstacles, otherZombies, attackRangeOverride) {
+    this.bossChargeCooldown = Math.max(0, this.bossChargeCooldown - dt);
+    this.bossSlamCooldown = Math.max(0, this.bossSlamCooldown - dt);
+    this.bossStrafePhase += dt * 2.4;
+
+    const vehicleExtra = attackRangeOverride ? Math.max(0, attackRangeOverride - 1.65) : 0;
+    const activeRange = (this.spec.attackRange || 2.35) + vehicleExtra;
+    const slamRadius = (this.spec.slamRadius || 3.4) + vehicleExtra;
+
+    // 1. Telegraph phase before Bull-Rush Charge
+    if (this.bossPhase === 'telegraph') {
+      this.bossPhaseTimer -= dt;
+      const targetYaw = Math.atan2(-this.bossChargeDirX, -this.bossChargeDirZ);
+      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 14);
+      this.mesh.rotation.y = this.yaw;
+      if (this.bossAuraMesh?.material) {
+        this.bossAuraMesh.material.color.setHex(0xfacc15);
+        this.bossAuraMesh.material.opacity = 0.72;
+        this.bossAuraMesh.scale.setScalar(1.35);
+      }
+      this._playState('Idle', 0.08);
+      if (this.bossPhaseTimer <= 0) {
+        this.bossPhase = 'rush';
+        this.bossPhaseTimer = this.spec.chargeDuration || 0.85;
+      }
+      return 0;
+    }
+
+    // 2. Bull-Rush Charge phase (fast sprint forward, smashes fences, hits on impact)
+    if (this.bossPhase === 'rush') {
+      this.bossPhaseTimer -= dt;
+      const rushSpeed = this.speed * (this.spec.chargeSpeedMult || 2.35);
+      const nextX = this.mesh.position.x + this.bossChargeDirX * rushSpeed * dt;
+      const nextZ = this.mesh.position.z + this.bossChargeDirZ * rushSpeed * dt;
+
+      const hitX = this._findCollision(nextX, this.mesh.position.z, obstacles);
+      if (!hitX) this.mesh.position.x = nextX;
+      else if (hitX.fenceId) {
+        this.fenceAttackEvent = { fenceId: hitX.fenceId, damage: 45 };
+        this.bossPhaseTimer = 0;
+      }
+      const hitZ = this._findCollision(this.mesh.position.x, nextZ, obstacles);
+      if (!hitZ) this.mesh.position.z = nextZ;
+      else if (hitZ.fenceId) {
+        this.fenceAttackEvent = { fenceId: hitZ.fenceId, damage: 45 };
+        this.bossPhaseTimer = 0;
+      }
+
+      if (this.bossAuraMesh?.material) {
+        this.bossAuraMesh.material.color.setHex(0xf97316);
+        this.bossAuraMesh.material.opacity = 0.65;
+        this.bossAuraMesh.scale.setScalar(1.25);
+      }
+      this._playState('Walk', 0.08);
+
+      const impactDist = Math.hypot(playerPos.x - this.mesh.position.x, playerPos.z - this.mesh.position.z);
+      if (impactDist <= activeRange + 0.45) {
+        const meleeCheck = canMeleeAttackTarget(this.mesh.position, playerPos, 2.5, obstacles);
+        if (meleeCheck.allowed) {
+          this.bossPhase = 'chase';
+          this.bossChargeCooldown = this.spec.chargeCooldown || 6.2;
+          this.attackCooldown = 1.2;
+          this._playState('Attack', 0.06, true);
+          return Math.round((this.spec.damage || 18) * this.damageMult);
+        }
+      }
+
+      if (this.bossPhaseTimer <= 0 || (hitX && !hitX.fenceId && hitZ && !hitZ.fenceId)) {
+        this.bossPhase = 'chase';
+        this.bossChargeCooldown = this.spec.chargeCooldown || 6.2;
+      }
+      return 0;
+    }
+
+    // 3. Wind-up before Ground-Slam AoE Shockwave
+    if (this.bossPhase === 'slam_windup') {
+      this.bossPhaseTimer -= dt;
+      const targetYaw = Math.atan2(-dx, -dz);
+      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
+      this.mesh.rotation.y = this.yaw;
+      if (this.bossAuraMesh?.material) {
+        this.bossAuraMesh.material.color.setHex(0xef4444);
+        this.bossAuraMesh.material.opacity = 0.8;
+        this.bossAuraMesh.scale.setScalar(1.55);
+      }
+      this._playState('Attack', 0.08);
+      if (this.bossPhaseTimer <= 0) {
+        this.bossPhase = 'chase';
+        this.bossSlamCooldown = this.spec.slamCooldown || 4.6;
+        this.slamEvent = {
+          x: this.mesh.position.x,
+          y: this.mesh.position.y + 0.25,
+          z: this.mesh.position.z,
+          radius: slamRadius,
+        };
+        if (dist <= slamRadius) {
+          const check = canMeleeAttackTarget(this.mesh.position, playerPos, 2.6, obstacles);
+          if (check.allowed) {
+            return Math.round((this.spec.slamDamage || 22) * this.damageMult);
+          }
+        }
+      }
+      return 0;
+    }
+
+    // Normal chase state Aura
+    if (this.bossAuraMesh?.material) {
+      this.bossAuraMesh.material.color.setHex(0xef4444);
+      this.bossAuraMesh.material.opacity = 0.32;
+      this.bossAuraMesh.scale.setScalar(1.0);
+    }
+
+    // Decide tactical special move: Ground Slam when close OR Bull-Rush Charge when mid-range with clear LOS
+    if (dist <= slamRadius * 0.85 && this.bossSlamCooldown <= 0) {
+      const check = canMeleeAttackTarget(this.mesh.position, playerPos, 2.6, obstacles);
+      if (check.allowed) {
+        this.bossPhase = 'slam_windup';
+        this.bossPhaseTimer = 0.42;
+        return 0;
+      }
+    }
+
+    const minCharge = this.spec.chargeMinDist || 4.2;
+    const maxCharge = this.spec.chargeRange || 10.5;
+    if (dist >= minCharge && dist <= maxCharge && this.bossChargeCooldown <= 0 && Math.abs((playerPos?.y ?? 0) - this.mesh.position.y) <= 2.4) {
+      const cover = hasObstacleBetweenXZ(this.mesh.position.x, this.mesh.position.z, playerPos.x, playerPos.z, obstacles, { padding: 0.05 });
+      if (!cover) {
+        this.bossPhase = 'telegraph';
+        this.bossPhaseTimer = this.spec.chargeTelegraph || 0.72;
+        this.bossChargeDirX = dx / Math.max(0.001, dist);
+        this.bossChargeDirZ = dz / Math.max(0.001, dist);
+        return 0;
+      }
+    }
+
+    // Standard melee range or fence bash
+    if (dist <= activeRange) {
+      const targetYaw = Math.atan2(-dx, -dz);
+      this.yaw += shortestAngleDiff(this.yaw, targetYaw) * Math.min(1, dt * 10);
+      this.mesh.rotation.y = this.yaw;
+      const meleeCheck = canMeleeAttackTarget(this.mesh.position, playerPos, 2.4, obstacles);
+      if (meleeCheck.allowed) {
+        if (this.attackCooldown <= 0) {
+          this.attackCooldown = 1.25;
+          this._playState('Attack', 0.08, true);
+          return Math.round((this.spec.damage || 18) * this.damageMult);
+        }
+        if (this.currentState !== 'Attack') this._playState('Idle', 0.15);
+      } else if (meleeCheck.blockingObstacle?.fenceId) {
+        if (this.attackCooldown <= 0) {
+          this.attackCooldown = 1.25;
+          this._playState('Attack', 0.08, true);
+          this.fenceAttackEvent = { fenceId: meleeCheck.blockingObstacle.fenceId, damage: 30 };
+        }
+      } else if (!meleeCheck.verticalBlocked) {
+        this._moveToward(dx, dz, dist, dt, obstacles, otherZombies);
+      }
+      return 0;
+    }
+
+    // Tactical flanking approach (subtle sine strafe offset while closing distance)
+    if (dist < 46) {
+      const strafeMag = dist > 4.0 ? Math.sin(this.bossStrafePhase) * 0.42 * dist * 0.18 : 0;
+      const perpX = (-dz / Math.max(0.001, dist)) * strafeMag;
+      const perpZ = (dx / Math.max(0.001, dist)) * strafeMag;
+      this._moveToward(dx + perpX, dz + perpZ, dist, dt, obstacles, otherZombies);
     } else {
       this._playState('Idle', 0.2);
     }

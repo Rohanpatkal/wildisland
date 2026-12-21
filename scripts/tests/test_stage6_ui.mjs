@@ -45,6 +45,12 @@ function createFakeEl(initial = {}) {
       if (!listeners.has(ev)) listeners.set(ev, []);
       listeners.get(ev).push(fn);
     },
+    removeEventListener: (ev, fn) => {
+      const list = listeners.get(ev);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
     dispatchEvent: (ev, payload = {}) => {
       for (const fn of listeners.get(ev) || []) {
         fn({ cancelable: false, detail: 1, preventDefault: () => {}, ...payload });
@@ -335,6 +341,24 @@ assert.equal(input.getCameraTurn(), 0, 'KeyE must not rotate camera when bound t
 // CSS portrait-to-landscape (+90deg) touch mapping check
 assert.deepEqual(mapTouchToGameAxes(12, -8, false), { dx: 12, dy: -8 });
 assert.deepEqual(mapTouchToGameAxes(-10, 25, true), { dx: 25, dy: 10 });
+
+// Simultaneous forward hold + steering must preserve forward axis (BUG-008) & destroy() must prevent StrictMode double-toggle (BUG-002)
+touchRefs.fwdBtn.dispatchEvent('touchstart', { changedTouches: [{ identifier: 9 }] });
+touchRefs.vehSteerBaseEl.dispatchEvent('touchstart', { changedTouches: [{ identifier: 10, clientX: 120, clientY: 260 }] });
+assert.equal(input.getMoveAxes().forward, 1, 'Steering while holding forward must keep forward = 1');
+assert.ok(input.getMoveAxes().right > 0.5, 'Simultaneous steer + gas must work cleanly');
+touchRefs.fwdBtn.dispatchEvent('touchend', { changedTouches: [{ identifier: 9 }] });
+touchRefs.vehSteerBaseEl.dispatchEvent('touchend', { changedTouches: [{ identifier: 10 }] });
+
+touchUI.destroy();
+const touchUI2 = new TouchControlsUI({ refs: touchRefs, uiConfig: uiCfg.touch });
+touchUI2.bindInput(input);
+assert.equal(input.isAiming(), false);
+touchRefs.aimBtn.dispatchEvent('click');
+assert.equal(input.isAiming(), true, 'Remounting after destroy() must toggle aim exactly once');
+touchRefs.aimBtn.dispatchEvent('click');
+assert.equal(input.isAiming(), false);
+touchUI2.destroy();
 
 if (hadWindow) globalThis.window = prevWindow;
 else delete globalThis.window;

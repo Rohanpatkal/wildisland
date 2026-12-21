@@ -13,6 +13,7 @@ export class ZombieWaveManager {
     this.scene = scene;
     this.assets = assets;
     this.configManager = options.configManager || defaultConfigManager;
+    this.performance = options.performanceManager || null;
 
     this.zombies = [];
     this.arrows = [];
@@ -138,6 +139,7 @@ export class ZombieWaveManager {
     this.waveNumber += 1;
     this.phaseTimer = this.waveDurationSeconds;
     this.spawnTimer = 0.5;
+    this._bossSpawnedThisWave = false;
   }
 
   endWaveNow() {
@@ -181,6 +183,8 @@ export class ZombieWaveManager {
     this.wavePhase = 'waiting';
     this.waveNumber = 0;
     this.spawnIndex = 0;
+    this._bossSpawnedThisWave = false;
+    this._pendingBossSpawn = false;
     this.phaseTimer = this._pickNextDelaySeconds();
     this.spawnTimer = 1.5;
   }
@@ -215,7 +219,7 @@ export class ZombieWaveManager {
     blast.mesh.position.set(ev.x, ev.y, ev.z);
     blast.mesh.scale.setScalar(0.35);
     blast.mesh.material.opacity = 0.85;
-    blast.mesh.material.color.setHex(0xf97316);
+    blast.mesh.material.color.setHex(ev.color || 0xf97316);
     blast.mesh.visible = true;
     this.scene?.add?.(blast.mesh);
     this.blasts.push(blast);
@@ -366,6 +370,8 @@ export class ZombieWaveManager {
     let arrowHit = false;
     let fenceHit = false;
     let fenceDestroyed = false;
+    let bossSpawned = false;
+    let bossSlam = false;
 
     const targets = [];
     if (playerPos) {
@@ -418,6 +424,22 @@ export class ZombieWaveManager {
 
     for (let i = this.zombies.length - 1; i >= 0; i -= 1) {
       const z = this.zombies[i];
+      const dxP = playerPos ? playerPos.x - z.mesh.position.x : 0;
+      const dzP = playerPos ? playerPos.z - z.mesh.position.z : 0;
+      const distSqP = dxP * dxP + dzP * dzP;
+
+      if (this.performance && !this.performance.shouldShowHpBar(distSqP) && z.hpWidget) {
+        z.hpWidget.setVisible(false);
+      }
+
+      if (!z.dead && !z.fusing && this.performance && !this.performance.shouldUpdateAi(distSqP, i)) {
+        z._lodAccumDt = (z._lodAccumDt || 0) + dt;
+        if (z.mixer && !reducedMotion) z.mixer.update(dt);
+        continue;
+      }
+      const stepDt = Math.min(0.16, dt + (z._lodAccumDt || 0));
+      z._lodAccumDt = 0;
+
       let nearestTarget = combatTargets[0] || { peerId: null, pos: playerPos, reach: attackRangeOverride };
       let bestDistSq = Infinity;
       for (const t of combatTargets) {
@@ -433,11 +455,11 @@ export class ZombieWaveManager {
         ? world.queryNearbyObstacles(z.mesh.position.x, z.mesh.position.z, 3.6, this._nearbyObs)
         : (world?.obstacles || []);
       const dmg = z.update(
-        dt,
+        stepDt,
         nearestTarget.pos,
         cameraPos,
         zObs,
-        (x, zz) => world.getFloorY(x, zz),
+        (x, zz, refY = null) => world.getFloorY(x, zz, refY),
         this.zombies,
         reducedMotion,
         nearestTarget.reach
@@ -467,11 +489,31 @@ export class ZombieWaveManager {
         z.blastEvent = null;
         blastTriggered = true;
         if (world?.fences && world.damageFence) {
-          for (const fence of [...world.fences]) {
+          for (let fi = world.fences.length - 1; fi >= 0; fi -= 1) {
+            const fence = world.fences[fi];
+            if (!fence) continue;
             const fd = Math.hypot(fence.x - ev.x, fence.z - ev.z);
             if (fd <= ev.radius) {
               const fDmg = Math.max(30, Math.round(90 * (1 - fd / ev.radius)));
               const res = world.damageFence(fence.id, fDmg);
+              if (res?.damaged) fenceHit = true;
+              if (res?.destroyed) fenceDestroyed = true;
+            }
+          }
+        }
+      }
+      if (z.slamEvent) {
+        const ev = z.slamEvent;
+        this._spawnBlastEffect({ ...ev, color: 0xef4444 });
+        z.slamEvent = null;
+        bossSlam = true;
+        if (world?.fences && world.damageFence) {
+          for (let fi = world.fences.length - 1; fi >= 0; fi -= 1) {
+            const fence = world.fences[fi];
+            if (!fence) continue;
+            const fd = Math.hypot(fence.x - ev.x, fence.z - ev.z);
+            if (fd <= ev.radius) {
+              const res = world.damageFence(fence.id, 35);
               if (res?.damaged) fenceHit = true;
               if (res?.destroyed) fenceDestroyed = true;
             }
@@ -571,6 +613,11 @@ export class ZombieWaveManager {
       }
     }
 
+    if (this._pendingBossSpawn) {
+      bossSpawned = true;
+      this._pendingBossSpawn = false;
+    }
+
     return {
       playerDamage,
       remotePlayerHits,
@@ -582,12 +629,22 @@ export class ZombieWaveManager {
       arrowHit,
       fenceHit,
       fenceDestroyed,
+      bossSpawned,
+      bossSlam,
     };
   }
 
-  _spawnZombie(playerPos, world) {
+  spawnBossNow(playerPos, world) {
+    return this._spawnZombie(playerPos, world, 'boss');
+  }
+
+  _spawnZombie(playerPos, world, forcedVariant = null) {
     const types = ['normal', 'blast', 'arrow', 'normal', 'blast', 'arrow'];
-    const variant = types[this.spawnIndex % types.length];
+    let variant = forcedVariant;
+    if (!variant) {
+      const shouldSpawnBoss = this.waveNumber >= 2 && !this._bossSpawnedThisWave && (this.spawnIndex % 6 === 2);
+      variant = shouldSpawnBoss ? 'boss' : types[this.spawnIndex % types.length];
+    }
     this.spawnIndex += 1;
 
     for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -613,8 +670,13 @@ export class ZombieWaveManager {
       );
       this.scene?.add?.(zombie.mesh);
       this.zombies.push(zombie);
-      return;
+      if (variant === 'boss') {
+        this._bossSpawnedThisWave = true;
+        this._pendingBossSpawn = true;
+      }
+      return zombie;
     }
+    return null;
   }
 
   setDifficulty(spec) {

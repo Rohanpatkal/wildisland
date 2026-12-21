@@ -47,16 +47,17 @@ export function drawPlayerArrow(ctx, cx, cy, yaw, { size = 7, tail = 6, notch = 
 export function renderPirateRadar(ctx, { pos, yaw = 0, world = null, markers = [] } = {}) {
   if (!ctx || !pos || !world) return;
 
-  const w = 128;
-  const h = 128;
+  const w = ctx.canvas?.width || 168;
+  const h = ctx.canvas?.height || 168;
+  const rScale = Math.min(w, h) / 128;
   const cx = w / 2;
   const cy = h / 2;
-  const scale = 1.18;
+  const scale = 1.18 * rScale;
 
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#073654';
   ctx.beginPath();
-  ctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
+  ctx.arc(cx, cy, Math.min(cx, cy) - 1, 0, Math.PI * 2);
   ctx.fill();
 
   const toRadar = (wx, wz) => [cx + (wx - pos.x) * scale, cy + (wz - pos.z) * scale];
@@ -71,44 +72,48 @@ export function renderPirateRadar(ctx, { pos, yaw = 0, world = null, markers = [
     steps: 28,
     fillColor: '#4d7c0f',
     strokeColor: '#fde68a',
-    lineWidth: 2,
+    lineWidth: 2 * rScale,
   });
 
   // Volcano island silhouette to the East
   const [vx, vy] = toRadar(52, -10.5);
   ctx.fillStyle = '#57534e';
   ctx.beginPath();
-  ctx.arc(vx, vy, 15, 0, Math.PI * 2);
+  ctx.arc(vx, vy, 15 * rScale, 0, Math.PI * 2);
   ctx.fill();
   const [pkx, pky] = toRadar(55, -11.5);
   ctx.fillStyle = '#f97316';
   ctx.beginPath();
-  ctx.arc(pkx, pky, 4.5, 0, Math.PI * 2);
+  ctx.arc(pkx, pky, 4.5 * rScale, 0, Math.PI * 2);
   ctx.fill();
 
   // Watchtower & Dock markers
   const [tx, ty] = toRadar(-7.5, 18.8);
   ctx.fillStyle = '#d97706';
-  ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+  ctx.fillRect(tx - 2.5 * rScale, ty - 2.5 * rScale, 5 * rScale, 5 * rScale);
   const [dx, dy] = toRadar(-2.0, 27.5);
   ctx.fillStyle = '#b45309';
-  ctx.fillRect(dx - 2, dy - 4, 4, 8);
+  ctx.fillRect(dx - 2 * rScale, dy - 4 * rScale, 4 * rScale, 8 * rScale);
 
   // Pirate Ship & Raider threat dots
   for (const m of markers) {
     const [mx, my] = toRadar(m.x, m.z);
     ctx.fillStyle = m.color || '#ef4444';
     ctx.beginPath();
-    ctx.arc(mx, my, m.kind === 'ship' ? 4.8 : m.kind === 'captain' ? 3.8 : 2.8, 0, Math.PI * 2);
+    ctx.arc(mx, my, (m.kind === 'ship' ? 4.8 : m.kind === 'captain' ? 3.8 : 2.8) * rScale, 0, Math.PI * 2);
     ctx.fill();
     if (m.kind === 'ship') {
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.2 * rScale;
       ctx.stroke();
     }
   }
 
-  drawPlayerArrow(ctx, cx, cy, yaw, { size: 5, tail: 4.5, notch: 2.2 });
+  drawPlayerArrow(ctx, cx, cy, yaw, {
+    size: 5 * rScale,
+    tail: 4.5 * rScale,
+    notch: 2.2 * rScale,
+  });
 }
 
 function drawOffscreenThreatIndicator(ctx, cx, cy, mx, my, w, h, color, isShip = false) {

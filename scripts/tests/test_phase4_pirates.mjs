@@ -8,6 +8,7 @@ import {
   selectFactionForProgression,
 } from '../../src/config/pirateFactions.js';
 import { buildLootTargets } from '../../src/systems/pirates/PirateLoot.js';
+import { Pirate } from '../../src/entities/Pirate.js';
 import { Zombie } from '../../src/entities/Zombie.js';
 import { PirateRaidManager } from '../../src/world/PirateRaidManager.js';
 import { PirateManager } from '../../src/systems/pirates/PirateManager.js';
@@ -95,6 +96,47 @@ assert.equal(manager.raidsCleared, 0);
 manager.importState(saved);
 assert.equal(manager.raidsCleared, 4);
 assert.equal(manager.pirateKills, 19);
+
+// 5. Pirate AABB Building Collision (BUG-004) & Melee Fence/Elevation Blocking (BUG-005)
+const boxPirate = new Pirate(-3.0, 0, null, [], 0, { role: 'fighter' });
+const buildingObs = [{ x: 0, z: 0, halfW: 2.0, halfD: 2.0 }];
+for (let k = 0; k < 25; k += 1) {
+  boxPirate._moveTowardPoint(4.0, 0, 0.05, buildingObs, [], 1.0);
+}
+assert.ok(boxPirate.mesh.position.x <= -2.0 - boxPirate.radius + 0.05, 'Pirate must collide with rectangular AABB buildings without clipping inside');
+
+boxPirate.mesh.position.set(0, 0, 0);
+boxPirate.attackCooldown = 0;
+boxPirate._wasInMeleeRange = true;
+const pFenceRes = boxPirate.update(0.05, {
+  raidPhase: 'Combat',
+  playerPos: new THREE.Vector3(1.2, 0, 0),
+  obstacles: [{ x: 0.6, z: 0, radius: 0.35, fenceId: 'pf_1' }],
+  peers: [boxPirate],
+  boatPos: new THREE.Vector3(30, 0, 0),
+});
+assert.equal(pFenceRes.playerDamage, 0, 'Pirate must NOT hit player through a wooden fence');
+assert.equal(boxPirate.fenceAttackEvent?.fenceId, 'pf_1', 'Pirate blocked by fence must strike the fence');
+
+// 6. Verify 0.3s melee reaction windup when player first enters melee range + single-step vertical climb cap
+const windupPirate = new Pirate(0, 0, null, [], 0, { role: 'fighter' });
+windupPirate.attackCooldown = 0;
+windupPirate.mesh.position.set(0, 0, 0);
+const firstEntryRes = windupPirate.update(0.05, {
+  raidPhase: 'Combat',
+  playerPos: new THREE.Vector3(1.0, 0, 0),
+  obstacles: [],
+  peers: [windupPirate],
+  boatPos: new THREE.Vector3(30, 0, 0),
+});
+assert.equal(firstEntryRes.playerDamage, 0, 'First melee frame on entering range must delay ~0.3s for hit-and-run');
+assert.ok(windupPirate.attackCooldown >= 0.2, 'Windup delay should hold attackCooldown >= 0.2s');
+
+const wallRes = windupPirate._moveTowardPoint(0, 0, 0.05, [], [], (x, z, refY) => (refY < 1 ? 3.5 : 3.5));
+assert.ok(windupPirate.mesh.position.y < 1.0, 'Pirate must not teleport directly up 3.5m tower deck without stairs');
+windupPirate.dispose();
+boxPirate.dispose();
+
 manager.dispose();
 
 console.log('ALL PHASE 4 STEP 4 (MODULAR PIRATE SYSTEM) TESTS PASSED');

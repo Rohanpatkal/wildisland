@@ -62,7 +62,7 @@ export function TopBar() {
             <span aria-hidden="true">🕒</span>
             <strong id="top-clock-text">{topHud.clockStr}</strong>
           </span>
-          <span className="env-sep" aria-hidden="true">
+          <span className="env-sep env-date-sep" aria-hidden="true">
             |
           </span>
           <span className="env-date-chip">
@@ -121,7 +121,9 @@ export function TopBar() {
           aria-controls="multiplayer-menu"
           onClick={() => actions.onToggleMultiplayer?.()}
         >
-          {isLive ? `${mp.friendlyFire ? '⚔️' : '🟢'} ${summary.playerCount}P · ${summary.roomCode}` : '🌐 Solo'}
+          {isLive
+            ? `${mp.friendlyFire ? '⚔️' : '🟢'} ${summary.playerCount}P · ${summary.roomCode}${summary.pingMs != null ? ` · ${summary.pingMs}ms` : ''}`
+            : '🌐 Solo'}
         </button>
 
         {isLive ? (
@@ -180,7 +182,11 @@ export function TopBar() {
           aria-controls="shop-menu"
           onClick={() => actions.onToggleFarmHub?.()}
         >
-          🌾 <span className="hud-btn-text">Farm</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 20V7M12 7c0-3 3-4.5 5-4.5M12 11c-2.8 0-4.5-1.5-4.5-3.8" stroke="#a3e635" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="17" cy="4.5" r="2" fill="#facc15" />
+          </svg>
+          <span className="hud-btn-text">Farm</span>
         </button>
         <button
           id="bag-toggle"
@@ -191,7 +197,12 @@ export function TopBar() {
           aria-controls="inventory-menu"
           onClick={() => actions.onToggleInventory?.()}
         >
-          🎒 <span className="hud-btn-text">Bag</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 7V5a4 4 0 0 1 8 0v2" stroke="#cbd5e1" strokeWidth="2" strokeLinecap="round" />
+            <rect x="4" y="7" width="16" height="13" rx="3" fill="#475569" stroke="#cbd5e1" strokeWidth="1.8" />
+            <path d="M4 12h16" stroke="#facc15" strokeWidth="1.8" />
+          </svg>
+          <span className="hud-btn-text">Bag</span>
         </button>
         <button
           id="menu-toggle"
@@ -202,7 +213,10 @@ export function TopBar() {
           aria-controls="pause-menu"
           onClick={() => actions.onTogglePause?.()}
         >
-          ☰ <span className="hud-btn-text">Menu</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" stroke="#f8fafc" strokeWidth="2.3" strokeLinecap="round" />
+          </svg>
+          <span className="hud-btn-text">Menu</span>
         </button>
       </div>
     </header>

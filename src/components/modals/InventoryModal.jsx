@@ -112,6 +112,7 @@ export function InventoryModal() {
   );
 
   const draggedEntry = drag?.active ? drag.entry : null;
+  const selectedEntry = inv.slots[inv.selectedSlot];
 
   return (
     <Modal
@@ -122,59 +123,72 @@ export function InventoryModal() {
     >
       <div className="inventory-header">
         <div>
-          <h2 id="inventory-title">Inventory</h2>
+          <h2 id="inventory-title">🎒 Inventory</h2>
           <p className="inventory-hint">
-            Drag items between Backpack &amp; Hotbar (or click two slots) to move, stack, or swap.
+            Drag items between Backpack &amp; Hotbar (or tap two slots) to move, stack, or swap.
           </p>
         </div>
-        <button
-          id="inventory-close"
-          className="hud-button"
-          type="button"
-          onClick={() => actions.onToggleInventory?.()}
-        >
-          Close (E / Esc)
-        </button>
+        <div className="inventory-header-actions">
+          <button
+            id="use-item-header-btn"
+            className="primary-button inv-mini-use-btn"
+            type="button"
+            disabled={!selectedEntry}
+            onClick={() => actions.onUseSelectedItem?.()}
+          >
+            {selectedEntry ? `Use ${selectedEntry.meta?.name || 'Item'}` : 'Select Item'}
+          </button>
+          <button
+            id="inventory-close"
+            className="hud-button"
+            type="button"
+            onClick={() => actions.onToggleInventory?.()}
+          >
+            ✕ Close
+          </button>
+        </div>
       </div>
 
-      <div className="inventory-section-label">Backpack</div>
-      <div className="inventory-grid" id="backpack-grid" role="grid" aria-label="Backpack slots">
-        {Array.from({ length: backpackCount }, (_, offset) => {
-          const i = inv.hotbarSize + offset;
-          return (
+      <div className="inv-scroll-body">
+        <div className="inventory-section-label">Backpack</div>
+        <div className="inventory-grid" id="backpack-grid" role="grid" aria-label="Backpack slots">
+          {Array.from({ length: backpackCount }, (_, offset) => {
+            const i = inv.hotbarSize + offset;
+            return (
+              <SlotButton
+                key={i}
+                index={i}
+                entry={inv.slots[i]}
+                picked={i === inv.pickedSlotIndex}
+                dragSource={Boolean(drag?.active && drag.fromIndex === i)}
+                dragTarget={Boolean(drag?.active && drag.hoverIndex === i && drag.fromIndex !== i)}
+                onPointerDown={handleSlotPointerDown}
+                onClick={handleSlotClick}
+              />
+            );
+          })}
+        </div>
+
+        <div className="inventory-section-label">Hotbar</div>
+        <div className="inventory-grid" id="inventory-hotbar-grid" role="grid" aria-label="Hotbar slots">
+          {Array.from({ length: inv.hotbarSize }, (_, i) => (
             <SlotButton
               key={i}
               index={i}
               entry={inv.slots[i]}
+              keyHint={String(i + 1)}
+              selected={i === inv.selectedSlot}
               picked={i === inv.pickedSlotIndex}
               dragSource={Boolean(drag?.active && drag.fromIndex === i)}
               dragTarget={Boolean(drag?.active && drag.hoverIndex === i && drag.fromIndex !== i)}
               onPointerDown={handleSlotPointerDown}
               onClick={handleSlotClick}
             />
-          );
-        })}
+          ))}
+        </div>
       </div>
 
-      <div className="inventory-section-label">Hotbar</div>
-      <div className="inventory-grid" id="inventory-hotbar-grid" role="grid" aria-label="Hotbar slots">
-        {Array.from({ length: inv.hotbarSize }, (_, i) => (
-          <SlotButton
-            key={i}
-            index={i}
-            entry={inv.slots[i]}
-            keyHint={String(i + 1)}
-            selected={i === inv.selectedSlot}
-            picked={i === inv.pickedSlotIndex}
-            dragSource={Boolean(drag?.active && drag.fromIndex === i)}
-            dragTarget={Boolean(drag?.active && drag.hoverIndex === i && drag.fromIndex !== i)}
-            onPointerDown={handleSlotPointerDown}
-            onClick={handleSlotClick}
-          />
-        ))}
-      </div>
-
-      <div className="actions">
+      <div className="actions inv-bottom-actions">
         <button
           id="use-item-button"
           className="primary-button"

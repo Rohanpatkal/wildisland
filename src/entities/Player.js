@@ -28,6 +28,9 @@ export class Player {
     this.health = this.maxHealth;
     this.energy = Number(survivalCfg.startEnergy ?? 25);
     this.oxygen = this.maxOxygen;
+    this.armor = 0;
+    this.maxArmor = 0;
+    this.armorLevel = 0;
     this.damageCooldown = 0;
     this.underwater = false;
     this.inDeepWater = false;
@@ -191,6 +194,9 @@ export class Player {
     this.health = this.maxHealth;
     this.energy = Number(survivalCfg.startEnergy ?? 25);
     this.oxygen = this.maxOxygen;
+    this.armor = 0;
+    this.maxArmor = 0;
+    this.armorLevel = 0;
     this.damageCooldown = 0;
     this.underwater = false;
     this.inDeepWater = false;
@@ -222,9 +228,37 @@ export class Player {
     return this.energy - before;
   }
 
-  takeDamage(amount) {
+  equipArmor(level = 1, maxArmor = 50) {
+    const lv = Math.max(1, Math.min(3, Math.floor(Number(level) || 1)));
+    const cap = Math.max(1, Math.round(Number(maxArmor) || (lv === 3 ? 140 : lv === 2 ? 90 : 50)));
+    this.armorLevel = lv;
+    this.maxArmor = cap;
+    this.armor = cap;
+    return { level: this.armorLevel, armor: this.armor, maxArmor: this.maxArmor };
+  }
+
+  getArmorReduction() {
+    if (this.armor <= 0 || this.armorLevel <= 0) return 0;
+    if (this.armorLevel >= 3) return 0.58;
+    if (this.armorLevel === 2) return 0.42;
+    return 0.25;
+  }
+
+  takeDamage(amount, { bypassArmor = false } = {}) {
     if (this.dead || this.damageCooldown > 0 || amount <= 0) return false;
-    this.health = Math.max(0, this.health - amount);
+    let remaining = Number(amount) || 0;
+    if (!bypassArmor && this.armor > 0 && this.armorLevel > 0) {
+      const reduction = this.getArmorReduction();
+      const desiredAbsorb = Math.min(remaining - 1, Math.max(1, Math.round(remaining * reduction)));
+      const absorbed = Math.min(this.armor, Math.max(0, desiredAbsorb));
+      this.armor = Math.max(0, this.armor - absorbed);
+      remaining = Math.max(1, Math.round(remaining - absorbed));
+      if (this.armor <= 0) {
+        this.armorLevel = 0;
+        this.maxArmor = 0;
+      }
+    }
+    this.health = Math.max(0, this.health - remaining);
     this.damageCooldown = 0.85;
     if (this.health <= 0) {
       this.dead = true;
@@ -319,14 +353,14 @@ export class Player {
     const maxStepUp = 0.78;
 
     const canMoveX =
-      !this._collides(nextX, this.mesh.position.z, radius, obstacles) &&
+      !this._collides(nextX, this.mesh.position.z, radius, obstacles, curY) &&
       (!getFloorY || getFloorY(nextX, this.mesh.position.z, curY) - curY <= maxStepUp);
     if (canMoveX) {
       this.mesh.position.x = nextX;
     }
 
     const canMoveZ =
-      !this._collides(this.mesh.position.x, nextZ, radius, obstacles) &&
+      !this._collides(this.mesh.position.x, nextZ, radius, obstacles, curY) &&
       (!getFloorY || getFloorY(this.mesh.position.x, nextZ, curY) - curY <= maxStepUp);
     if (canMoveZ) {
       this.mesh.position.z = nextZ;
@@ -390,6 +424,7 @@ export class Player {
     this.survival.stepBoostAndOxygen(this, this.underwater, dt);
 
     const movingBackward = isMoving && aimLock && forward < 0;
+    this._isSprintingRiflePose = isMoving && sprinting && !aimLock && !this.inDeepWater;
     this._updateAnimation(dt, isMoving, sprinting, boost.speedBonus, reducedMotion, movingBackward);
   }
 
@@ -403,6 +438,7 @@ export class Player {
       recoilTimer: this.recoilTimer,
       recoilDuration: this.recoilDuration,
       celebrating: this.celebrating,
+      sprinting: Boolean(this._isSprintingRiflePose),
     });
   }
 
@@ -479,12 +515,13 @@ export class Player {
     }
   }
 
-  _collides(x, z, playerRadius, obstacles) {
+  _collides(x, z, playerRadius, obstacles, curY = 0) {
     if (!Array.isArray(obstacles)) return false;
     for (let i = 0; i < obstacles.length; i += 1) {
       const obstacle = obstacles[i];
       if (!obstacle) continue;
       if (obstacle.radius !== undefined && obstacle.radius <= 0) continue;
+      if (obstacle.rockTopY !== undefined && curY >= obstacle.rockTopY - 0.50) continue;
       if (circleIntersectsObstacleXZ(x, z, playerRadius, obstacle)) {
         return true;
       }

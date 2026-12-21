@@ -1,4 +1,5 @@
 import { defaultConfigManager } from '../../core/ConfigManager.js';
+import { canMeleeAttackTarget } from '../../lib/CollisionUtils.js';
 import { shortestAngleDiff } from '../../lib/MathUtils.js';
 
 /**
@@ -52,7 +53,10 @@ export function stepPirateAI(
   if (pirate.lootCooldown > 0) pirate.lootCooldown = Math.max(0, pirate.lootCooldown - dt);
 
   const oceanLevel = Number(defaultConfigManager.get('world', 'oceanLevel', -0.26));
-  const floorY = getFloorY ? getFloorY(pirate.mesh.position.x, pirate.mesh.position.z) : 0;
+  const curY = pirate.mesh.position.y;
+  const rawFloorY = getFloorY ? getFloorY(pirate.mesh.position.x, pirate.mesh.position.z, curY) : 0;
+  // Prevent pirates from snapping straight up onto the Watchtower deck without climbing the North stairs
+  const floorY = rawFloorY - curY > 0.95 ? curY : rawFloorY;
   pirate.inSwimWater = floorY < oceanLevel - 0.68;
   pirate._swimClock = (pirate._swimClock || 0) + dt;
   if (pirate.inSwimWater) {
@@ -112,18 +116,45 @@ export function stepPirateAI(
     return { playerDamage: 0 };
   }
 
-  // Close-quarters melee combat against Player
+  // Close-quarters melee combat against Player (blocked across solid walls/fences/high elevation)
   if (distP <= meleeReach) {
-    pirate.aiState = 'Combat';
+    if (!pirate._wasInMeleeRange) {
+      pirate._wasInMeleeRange = true;
+      pirate.attackCooldown = Math.max(pirate.attackCooldown, 0.32);
+    }
     const faceYaw = Math.atan2(-dxP, -dzP);
     pirate.yaw += shortestAngleDiff(pirate.yaw, faceYaw) * Math.min(1, dt * 12);
     pirate.mesh.rotation.y = pirate.yaw;
-    if (pirate.attackCooldown <= 0) {
-      pirate.attackCooldown = 1.25;
-      pirate._playState('Attack', 0.1, true);
-      return { playerDamage: pirate.damage };
+
+    const meleeCheck = canMeleeAttackTarget(pirate.mesh.position, playerPos, 2.25, obstacles);
+    if (meleeCheck.allowed) {
+      pirate.aiState = 'Combat';
+      if (pirate.attackCooldown <= 0) {
+        pirate.attackCooldown = 1.25;
+        pirate._playState('Attack', 0.1, true);
+        return { playerDamage: pirate.damage };
+      }
+      return { playerDamage: 0 };
     }
-    return { playerDamage: 0 };
+    if (meleeCheck.blockingObstacle?.fenceId) {
+      pirate.aiState = 'Combat';
+      if (pirate.attackCooldown <= 0) {
+        pirate.attackCooldown = 1.3;
+        pirate._playState('Attack', 0.1, true);
+        pirate.fenceAttackEvent = {
+          fenceId: meleeCheck.blockingObstacle.fenceId,
+          damage: Math.round(pirate.damage * 1.4),
+        };
+      }
+      return { playerDamage: 0 };
+    }
+    if (meleeCheck.verticalBlocked) {
+      pirate.aiState = 'Combat';
+      pirate._playState(pirate.inSwimWater && pirate.actions?.Swim ? 'Swim' : 'Idle', 0.2);
+      return { playerDamage: 0 };
+    }
+  } else {
+    pirate._wasInMeleeRange = false;
   }
 
   // Pursue detected Zombies if nearby (or closer than Player)
@@ -205,9 +236,14 @@ export function stepPirateAI(
     }
   }
 
-  // Fighter, Captain, Scout, or alerted Guard engage Player (or island core if far)
-  const targetX = distP <= pirate.detectRange || pirate.health < pirate.maxHealth ? playerPos.x : 0;
-  const targetZ = distP <= pirate.detectRange || pirate.health < pirate.maxHealth ? playerPos.z : 0;
+  // Fighter, Captain, Scout, or alerted Guard engage Player (steer to Watchtower North stairs if player is on tower deck)
+  let targetX = distP <= pirate.detectRange || pirate.health < pirate.maxHealth ? playerPos.x : 0;
+  let targetZ = distP <= pirate.detectRange || pirate.health < pirate.maxHealth ? playerPos.z : 0;
+  const onTowerSpot = Math.abs(targetX - -7.5) <= 2.3 && Math.abs(targetZ - 18.8) <= 2.3 && playerPos.y > floorY + 1.5;
+  if (onTowerSpot && pirate.mesh.position.z > 14.0 && pirate.mesh.position.y < 1.5) {
+    targetX = -7.5;
+    targetZ = 13.5;
+  }
   pirate.aiState = distP <= pirate.detectRange ? 'Combat' : 'Invasion';
   const blockedFenceId = pirate._moveTowardPoint(
     targetX,

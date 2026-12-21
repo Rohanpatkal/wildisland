@@ -28,6 +28,10 @@ export function VehicleDashboard() {
   const dashOffset = Math.round(arcTotal * (1 - ratio));
   const fuelPct = Math.max(0, Math.min(100, Math.round(data.fuelPct ?? 100)));
   const healthPct = Math.max(0, Math.min(100, Math.round(data.healthPct ?? 100)));
+  const gearLabel = (data.speedMs || 0) > 0.25 ? 'FWD' : (data.speedMs || 0) < -0.25 ? 'REV' : 'P';
+  const showImplement =
+    (data.mode === 'tractor' || data.mode === 'harvester') && Boolean(data.equipName);
+  const equipBarPct = Math.max(0, Math.min(100, Math.round(data.equipBarPct ?? 0)));
 
   return (
     <section id="vehicle-hud" className="veh-hud is-mobile-hud" aria-label="Vehicle dashboard">
@@ -67,9 +71,27 @@ export function VehicleDashboard() {
       <aside className="veh-minimap-card is-mobile-minimap" aria-label="Island tactical minimap">
         <canvas ref={minimapRef} id="veh-minimap" width={168} height={168} />
         <span className="radar-dir radar-n">N</span>
+        <span className="radar-dir radar-e">E</span>
+        <span className="radar-dir radar-s">S</span>
+        <span className="radar-dir radar-w">W</span>
       </aside>
 
       <aside className="veh-speedo-card is-mobile-compact" aria-label="Vehicle speedometer">
+        {showImplement ? (
+          <div className="veh-implement-chip" id="veh-implement-chip" aria-label="Implement and Hopper">
+            <div className="veh-imp-top">
+              <span className="veh-imp-name">
+                {data.equipIcon || '🚜'} {data.equipName}
+              </span>
+              <span className={`veh-imp-state${data.equipStateClass ? ` ${data.equipStateClass}` : ''}`}>
+                {data.equipState}
+              </span>
+            </div>
+            <div className="veh-imp-bar">
+              <div className="veh-imp-fill" style={{ width: `${equipBarPct}%` }} />
+            </div>
+          </div>
+        ) : null}
         <div className="veh-mobile-stat is-speed">
           <svg className="veh-speedo-svg" viewBox="0 0 150 150" aria-hidden="true">
             <circle className="speedo-bg-arc" cx="75" cy="75" r="58" strokeDasharray="273 365" />
@@ -88,7 +110,7 @@ export function VehicleDashboard() {
             <div className="veh-kph-num" id="veh-kph">
               {kph}
             </div>
-            <div className="veh-kph-unit">KPH</div>
+            <div className="veh-kph-unit">KPH · {gearLabel}</div>
           </div>
         </div>
 

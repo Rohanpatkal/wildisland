@@ -6,6 +6,7 @@ import { CameraController } from './CameraController.js';
 import { defaultConfigManager } from './ConfigManager.js';
 import { Engine } from './Engine.js';
 import { InputManager } from './InputManager.js';
+import { PerformanceManager } from './PerformanceManager.js';
 import { AUTOSAVE_SLOT_ID, SaveSystem } from './SaveSystem.js';
 import { SettingsManager } from './SettingsManager.js';
 import { SoundManager } from './SoundManager.js';
@@ -29,7 +30,12 @@ import { PirateRaidManager } from '../world/PirateRaidManager.js';
 import { computePlacementTarget, validateSandCollectorPlacement } from '../world/BuildingPlanner.js';
 import { DOCK_SPOT, FUEL_SPOT, PARKING_BAYS, PARKING_SPOT, REPAIR_SPOT, TANK_PARKING_SPOT, WATER_POOL_SPOT, World } from '../world/World.js';
 import { HUD } from '../ui/HUD.js';
-import { applyRespawnPenalties, SurvivalSystem } from '../systems/player/SurvivalSystem.js';
+import {
+  applyRespawnPenalties,
+  DEATH_DROP_DESPAWN_SECONDS,
+  extractDeathDrops,
+  SurvivalSystem,
+} from '../systems/player/SurvivalSystem.js';
 
 /**
  * Coordinates game loop, zombie horde waves, resource gathering, guns, defensive fences,
@@ -90,11 +96,16 @@ export class Game {
     this.activeWorldName = 'My WildLand Farm';
     this.autoSaveTimer = 12;
     this.sound = new SoundManager();
+    this.performance = new PerformanceManager({
+      configManager: defaultConfigManager,
+      renderer: this.engine.renderer,
+    });
     this.inventory = new Inventory();
     this.market = new MarketSystem();
     this.storage = new FarmStorage(200);
     this.weapons = new WeaponSystem(this.engine.scene, this.sound);
     this.farm = new FarmSystem(this.engine.scene);
+    this.performance.registerPool('farmParticles', this.farm.particlePool);
     this.zombies = null;
     this.world = null;
     this.player = null;
@@ -128,6 +139,8 @@ export class Game {
     this.buildRotationSteps = 0;
     this.buildSnapEnabled = true;
     this.lastDeathCause = 'other';
+    this.mpPeerProfiles = {};
+    this._peerProfileSyncTimer = 0;
     this.survival = new SurvivalSystem({ configManager: defaultConfigManager });
     this.cameraController = new CameraController({ configManager: defaultConfigManager });
     this.elapsed = 0;
@@ -204,7 +217,14 @@ export class Game {
       onWithdrawStorage: (id) => this._withdrawFromStorage(id),
       onPickupSilo: () => this.pickupNearestSilo(),
       onToggleMute: () => {
-        this.sound.setMuted(!this.sound.muted);
+        const nextMuted = !this.sound.muted;
+        if (this.settingsManager?.data?.audio) {
+          this.settingsManager.data.audio.muted = nextMuted;
+          this.settingsManager.save();
+          this.applyUserSettings(this.settingsManager.data);
+        } else {
+          this.sound.setMuted(nextMuted);
+        }
         return this.sound.muted;
       },
       onRespawn: () => this.respawnPlayer(),
@@ -217,6 +237,7 @@ export class Game {
       },
       onSwapInventorySlots: (from, to) => {
         this.inventory.swapSlots(from, to);
+        this.sound.ui?.playInventorySwap?.();
         this.hud.renderInventory(this.inventory);
         this._syncEquippedItem();
       },
@@ -295,9 +316,17 @@ export class Game {
 
     this.world = new World(this.engine.scene, this.assets);
     this.storage.setLocations(this.world.silos);
+    this.sound.attachListener(this.engine.camera);
     this.applyUserSettings(this.settingsManager.data);
-    this.zombies = new ZombieManager(this.engine.scene, this.assets);
-    this.pirates = new PirateRaidManager(this.engine.scene, this.assets);
+    this.zombies = new ZombieManager(this.engine.scene, this.assets, {
+      performanceManager: this.performance,
+    });
+    this.pirates = new PirateRaidManager(this.engine.scene, this.assets, {
+      performanceManager: this.performance,
+    });
+    this.performance.registerPool('zombieArrows', this.zombies.arrowPool);
+    this.performance.registerPool('zombieBlasts', this.zombies.blastPool);
+    this.performance.registerPool('pirateCannonballs', this.pirates.cannonballPool);
     this.saves.registerProvider('pirates', {
       exportState: () => this.pirates?.exportState?.(),
       importState: (state) => this.pirates?.importState?.(state),
@@ -466,12 +495,15 @@ export class Game {
     }
     this.paused = !this.paused;
     if (this.paused) {
+      this.sound.ui?.playMenuOpen?.();
       this.saveActiveWorld({ silent: true });
       const day = Math.floor((this.worldClockMinutes || 480) / 1440) + 1;
       this.hud.setActiveWorldName(this.activeWorldName, day);
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
+    } else {
+      this.sound.ui?.playMenuClose?.();
     }
     this.hud.setPaused(this.paused);
   }
@@ -625,6 +657,10 @@ export class Game {
     } else if (action.type === 'controls') {
       this.settingsManager.data.controls[action.key] = action.value;
       this.settingsManager.save();
+    } else if (action.type === 'audio') {
+      if (!this.settingsManager.data.audio) this.settingsManager.data.audio = {};
+      this.settingsManager.data.audio[action.key] = action.value;
+      this.settingsManager.save();
     } else if (action.type === 'offset') {
       this.settingsManager.setOffset(action.key, action.x, action.y);
     } else if (action.type === 'resetAll') {
@@ -639,6 +675,10 @@ export class Game {
     this.reducedMotion = Boolean(data.graphics.reducedMotion);
     this.engine.applyGraphics(data.graphics);
     this.world?.setShadowEnabled(data.graphics.shadows);
+    if (data.audio) {
+      this.sound?.setVolumes?.(data.audio);
+      this.hud?.store?.updateSlice?.('pause', { muted: Boolean(data.audio.muted) });
+    }
     this.hud.syncSettingsUI(data);
   }
 
@@ -723,6 +763,13 @@ export class Game {
 
   leaveMultiplayerRoom() {
     const wasClient = this.net.mode === 'client';
+    if (wasClient) {
+      this._saveLocalPeerProfile();
+      const profile = this.saves?.serializePlayerProfile?.(this, this.net.localName);
+      if (profile && this.net.hostPeerId) {
+        this.net.sendToPeer(this.net.hostPeerId, { kind: 'peer_profile_sync', profile });
+      }
+    }
     this.net.disconnect();
     this._disposeRemotePlayers();
     this.activeDrivers = {
@@ -848,7 +895,7 @@ export class Game {
     this.hud.setPaused(false);
     this.hud.setCoins(this.coins);
     this.hud.setActiveWorldName(cleanName, 1);
-    this.sound.playShopBuy();
+    this.sound.ui?.playSaveLoad?.() ?? this.sound.playShopBuy();
     this.hud.showBanner(
       `🌍 Created "${cleanName}" (${diffSpec.icon} ${diffSpec.label})! Progress auto-saves automatically.`,
       3800
@@ -874,7 +921,7 @@ export class Game {
     this.hud.setSaveOpen(false, null, this.activeWorldId);
     this.hud.setPaused(false);
     this.hud.setActiveWorldName(this.activeWorldName, data.summary?.day || 1);
-    this.sound.playShopBuy();
+    this.sound.ui?.playSaveLoad?.() ?? this.sound.playShopBuy();
     this.hud.showBanner(
       `▶ Loaded "${this.activeWorldName}" (Day ${data.summary?.day || 1} · 🪙 ${this.coins})!`,
       2600
@@ -1028,7 +1075,6 @@ export class Game {
       else if (hv && hv.hopper > 0 && nearSilo) vehInteractLabel = '🏛️ To Silo';
       else if (eqBase === 'trailer' && nearStore && eq.supply > 0) vehInteractLabel = '💲 Sell';
       else if (eqBase === 'trailer' && nearHarvesterGrain && eq.supply < eq.maxSupply) vehInteractLabel = '🌾 From Harvester';
-      else if (eqBase === 'plow') vehInteractLabel = this.plowRestoreMode ? '🌾 Plow Mode' : '🌱 Grass Mode';
 
       this.hud.setTouchHUDState({
         drivingMode: this.drivingMode,
@@ -1091,7 +1137,6 @@ export class Game {
       fireShortLabel,
       hasAimAction:
         hasGun ||
-        toolId === 'hoe' ||
         placeableId === 'fence' ||
         placeableId === 'decostone' ||
         placeableId === 'silo',
@@ -1114,9 +1159,12 @@ export class Game {
     if (this.paused || this.shopOpen || this.adminOpen || this.controlsOpen || this.saveOpen || this.storageOpen) return;
     this.inventoryOpen = !this.inventoryOpen;
     if (this.inventoryOpen) {
+      this.sound.ui?.playMenuOpen?.();
       this.input.exitPointerLock();
       this.sound.updateEngineSound(false);
       this.hud.setFreeLook(false);
+    } else {
+      this.sound.ui?.playMenuClose?.();
     }
     this.hud.renderInventory(this.inventory);
     this.hud.setInventoryOpen(this.inventoryOpen);
@@ -1188,17 +1236,6 @@ export class Game {
       const tr = this._getActiveTractor();
       const eq = tr?.attachedEquipment;
       const eqBase = eq?.baseType || eq?.type;
-      if (eqBase === 'plow') {
-        this.plowRestoreMode = !this.plowRestoreMode;
-        this.sound.playClick(this.plowRestoreMode ? 520 : 720, 0.06);
-        this.hud.showBanner(
-          this.plowRestoreMode
-            ? '🌱 Plow Mode: RESTORE GRASS — Drive over accidental furrows (N active) to revert to grass!'
-            : '🌾 Plow Mode: PLOW SOIL — Drive over island land to till new furrows.',
-          2200
-        );
-        return;
-      }
       if (eqBase === 'trailer') {
         if (this.world.isNearStore(tr.mesh.position, 3.2)) {
           this._sellTractorTrailerCargo();
@@ -1363,7 +1400,7 @@ export class Game {
       this.inventory.consumeItem(resId, qty);
     }
     collector.upgrade();
-    this.sound.playMineStone(true);
+    this.sound.farming?.playSandCollectorUpgrade?.() ?? this.sound.playMineStone(true);
     this.weapons.spawnSparks(new THREE.Vector3(collector.x, 1.3, collector.z), 0xfacc15);
     this.hud.renderInventory(this.inventory);
     this.hud.setResources(this.inventory);
@@ -1680,6 +1717,34 @@ export class Game {
       this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
       this._emitWorldAction('purchase_shared', { itemType: 'tank', x: bay.x, z: bay.z, yaw: bay.yaw });
       this.hud.showBanner('🛡️ Armored Tank deployed to Parking! Press F near it to drive & fire!', 3000);
+      return;
+    }
+
+    if (item.type === 'armor') {
+      const lv = Math.max(1, Math.min(3, Math.floor(Number(item.armorLevel) || 1)));
+      const maxArmor = Math.max(1, Math.round(Number(item.maxArmor) || (lv === 3 ? 140 : lv === 2 ? 90 : 50)));
+      const curLv = this.player?.armorLevel || 0;
+      const curArm = this.player?.armor || 0;
+      const curMax = this.player?.maxArmor || 0;
+      if (curLv > lv && curArm > 0) {
+        this.sound.playClick(240, 0.06);
+        this.hud.showBanner(`🛡️ Already wearing stronger Lv.${curLv} Vest (${Math.round(curArm)}/${curMax})!`, 2400);
+        return;
+      }
+      if (curLv === lv && curArm >= curMax) {
+        this.sound.playClick(240, 0.06);
+        this.hud.showBanner(`🛡️ Your Lv.${lv} Vest is already at full durability!`, 2200);
+        return;
+      }
+      this.coins -= itemPrice;
+      const equipped = this.player.equipArmor(lv, maxArmor);
+      this.sound.playShopBuy();
+      this._syncVitals();
+      this.hud.renderShop(this.coins, this._getOwnership(), this.inventory);
+      this.hud.showBanner(
+        `🛡️ Equipped ${item.name}! (-${Math.round(this.player.getArmorReduction() * 100)}% Damage · ${equipped.armor} Armor)`,
+        2600
+      );
       return;
     }
 
@@ -2136,7 +2201,7 @@ export class Game {
     if (tr.attachedEquipment) {
       this.plowRestoreMode = false;
       const detached = tr.detach(this.engine.scene, (x, z) => this.world.getFloorY(x, z));
-      this.sound.playClick(480, 0.06);
+      this.sound.farming?.playHitchAttach?.() ?? this.sound.playClick(480, 0.06);
       this._emitWorldAction('tractor_detach', { tractorId: tr.id, type: detached.type, x: detached.x, z: detached.z, yaw: detached.yaw });
       this.hud.showBanner(`Detached ${detached.name}`, 1400);
       return;
@@ -2145,7 +2210,7 @@ export class Game {
     const nearEq = this._findNearEquipment(tr);
     if (nearEq) {
       tr.attach(nearEq);
-      this.sound.playClick(740, 0.06);
+      this.sound.farming?.playHitchAttach?.() ?? this.sound.playClick(740, 0.06);
       this._emitWorldAction('tractor_attach', { tractorId: tr.id, type: nearEq.type });
       this.hud.showBanner(`Attached ${nearEq.name}! Press N when ready to START working.`, 2400);
     }
@@ -2203,16 +2268,18 @@ export class Game {
       const space = Math.max(0, eq.maxSupply - eq.supply);
       const seedCount = this.inventory.getItemCount('wheatseed');
       if (seedCount <= 0) {
-        this.hud.showBanner(`Need 🌰 Wheat Seed Bags (buy at Store) to load ${eq.name}!`, 2400);
+        this.hud.showBanner(`Need 🌰 Wheat Seed Bags (buy at Store) to load ${eq.name} (1 bag = 5 seeds)!`, 2400);
         return;
       }
-      const toLoad = Math.min(space, seedCount);
-      this.inventory.consumeItem('wheatseed', toLoad);
-      eq.refillSupply(toLoad);
+      const bagsNeeded = Math.max(1, Math.ceil(space / 5));
+      const bagsUsed = Math.min(bagsNeeded, seedCount);
+      const seedsAdded = Math.min(space, bagsUsed * 5);
+      this.inventory.consumeItem('wheatseed', bagsUsed);
+      eq.refillSupply(seedsAdded);
       this.sound.playPickup(false);
       this.hud.renderInventory(this.inventory);
       this.hud.setResources(this.inventory);
-      this.hud.showBanner(`🌰 Loaded ${toLoad} seeds into ${eq.name} (${eq.supply}/${eq.maxSupply})!`, 1800);
+      this.hud.showBanner(`🌰 Loaded ${bagsUsed} bag(s) → +${seedsAdded} seeds into ${eq.name} (${eq.supply}/${eq.maxSupply})!`, 1900);
       return;
     }
 
@@ -2299,12 +2366,13 @@ export class Game {
 
   useSelectedItem() {
     if (!this.player) return;
+    const preId = this.inventory.getSelectedItem()?.id || 'crop';
     const result = this.inventory.useSelected(this.player);
     if (result.message) {
       this.hud.showBanner(result.message, 2200);
     }
     if (result.used) {
-      this.sound.playPickup(false);
+      this.sound.player?.playConsume?.(preId) ?? this.sound.playPickup(false);
       this.player.playCelebrate();
       this._syncVitals();
       this.hud.renderInventory(this.inventory);
@@ -2336,6 +2404,7 @@ export class Game {
       pickupDelay: 0.9,
       throwFrom: { x: px, y: py + 1.05, z: pz },
     });
+    this.sound.ui?.playDrop?.();
     if (this.net?.mode !== 'solo') {
       this.net.broadcast({
         kind: 'item_drop',
@@ -2359,9 +2428,56 @@ export class Game {
       this.player.maxHealth,
       this.player.energy,
       this.player.maxEnergy,
-      this.player.getBoostState().tier
+      this.player.getBoostState().tier,
+      this.player.armor || 0,
+      this.player.maxArmor || 0,
+      this.player.armorLevel || 0
     );
     this.hud.setOxygen(this.player.oxygen, this.player.maxOxygen, this.player.underwater);
+  }
+
+  _handlePlayerDeath(cause = 'other', baseReason = 'You died.') {
+    this.lastDeathCause = cause;
+    this.drivingMode = null;
+    for (const tr of this.tractors || []) tr.toolActive = false;
+    for (const hv of this.harvesters || []) hv.headerActive = false;
+    this.sound.updateEngineSound(false);
+    this.input.exitPointerLock();
+    this.hud.setCrosshair({ visible: false });
+    this.hud.setVehicleHUD?.(null);
+
+    const dropResult = extractDeathDrops(this.inventory, 0.1);
+    this.lastDeathDropCount = dropResult.droppedCount;
+    if (dropResult.droppedItems.length > 0 && this.world && this.player) {
+      const px = this.player.mesh.position.x;
+      const pz = this.player.mesh.position.z;
+      const py = this.player.mesh.position.y;
+      const swimLim = Math.max(4, (this.world.getMaxLandRadiusAt?.(px, pz) || this.world.islandRadius || 28) - 1.5);
+      const dist = Math.hypot(px, pz);
+      const safeScale = dist > swimLim ? swimLim / dist : 1;
+      const cx = px * safeScale;
+      const cz = pz * safeScale;
+      dropResult.droppedItems.forEach((entry, idx) => {
+        const ang = (idx / dropResult.droppedItems.length) * Math.PI * 2;
+        const rad = dropResult.droppedItems.length === 1 ? 0.25 : 0.95;
+        const dx = cx + Math.cos(ang) * rad;
+        const dz = cz + Math.sin(ang) * rad;
+        this.world.spawnDrop(entry.id, entry.count, dx, dz, null, {
+          ttl: DEATH_DROP_DESPAWN_SECONDS,
+          pickupDelay: 1.0,
+          throwFrom: { x: px, y: py + 0.75, z: pz },
+        });
+      });
+      this.hud.renderInventory(this.inventory);
+      this.hud.setResources(this.inventory);
+    }
+
+    this._syncVitals();
+    const dropSuffix =
+      this.lastDeathDropCount > 0
+        ? ` (${this.lastDeathDropCount} item(s) dropped for 5 min)`
+        : '';
+    this.hud.setDead(true, `${baseReason}${dropSuffix}`);
   }
 
   respawnPlayer() {
@@ -2372,10 +2488,11 @@ export class Game {
     this.player.energy = 0;
     const penalty = applyRespawnPenalties({
       player: this.player,
-      inventory: this.inventory,
       deathCause: this.lastDeathCause,
     });
+    const droppedCount = this.lastDeathDropCount || 0;
     this.lastDeathCause = 'other';
+    this.lastDeathDropCount = 0;
     this.player.mesh.visible = true;
     this.cameraPivot.set(0, 0, 0);
     this.hud.setDead(false);
@@ -2385,15 +2502,11 @@ export class Game {
     this.hud.setResources(this.inventory);
     this._syncVitals();
     this._syncEquippedItem();
-    if (penalty.deathCause === 'pirate') {
+    if (droppedCount > 0) {
       this.hud.showBanner(
-        penalty.lostItems > 0
-          ? `🏴‍☠️ Respawned at ${penalty.health} HP — Pirates looted ${penalty.lostItems} item(s) (10%)!`
-          : `🏴‍☠️ Respawned at ${penalty.health} HP!`,
-        3200
+        `💀 Respawned at 50% HP (${penalty.health} HP) — ${droppedCount} dropped item(s) waiting for 5 min!`,
+        3600
       );
-    } else if (penalty.deathCause === 'zombie') {
-      this.hud.showBanner(`🧟 Respawned at ${penalty.health} HP (-5% Zombie penalty)!`, 2800);
     } else {
       this.hud.showBanner(`Respawned at half health (${penalty.health} HP)!`, 2400);
     }
@@ -2435,6 +2548,7 @@ export class Game {
     this.activeHarvester = this.harvester;
     this.farm.reset();
     this.inventory.reset();
+    this.mpPeerProfiles = {};
     this.market.reset();
     this.storage.reset();
     this.weapons.reset();
@@ -2584,6 +2698,7 @@ export class Game {
   }
 
   _update(dt) {
+    this.performance?.recordFrame(dt);
     const { x: mouseX, y: mouseY } = this.input.consumeLookDelta();
     const zoomDelta = this.input.consumeZoomDelta();
     const turn = this.input.getCameraTurn();
@@ -2722,6 +2837,7 @@ export class Game {
           FUEL_SPOT.interactRadius
       ) {
         activeVeh.refuel(activeVeh.maxFuel * 0.35 * dt);
+        if (this.sound._canPlay?.('refuel_pad', 600)) this.sound.vehicle?.playRefuel?.();
       }
       if (
         activeVeh &&
@@ -2730,6 +2846,7 @@ export class Game {
           REPAIR_SPOT.interactRadius
       ) {
         activeVeh.repair(activeVeh.maxHealth * 0.35 * dt);
+        if (this.sound._canPlay?.('repair_pad', 700)) this.sound.vehicle?.playRepair?.();
       }
     }
 
@@ -2774,7 +2891,12 @@ export class Game {
         tr.yaw,
         tr.steerAngle
       );
-      this.sound.updateEngineSound(true, tr.speed / tr.maxRoadSpeed, 'tractor');
+      this.sound.updateEngineSound(
+        true,
+        tr.speed / tr.maxRoadSpeed,
+        'tractor',
+        tr.attachedEquipment && tr.toolActive ? 0.55 : 0
+      );
       this._pushEnemiesFromVehicle(tr);
 
       // Realistic diesel exhaust smoke & tire dust particles when driving Tractor
@@ -2888,7 +3010,12 @@ export class Game {
         hv.yaw,
         hv.steerAngle
       );
-      this.sound.updateEngineSound(true, hv.speed / hv.maxForwardSpeed, 'tractor');
+      this.sound.updateEngineSound(
+        true,
+        hv.speed / hv.maxForwardSpeed,
+        'harvester',
+        hv.headerActive ? 0.55 : 0
+      );
       this._pushEnemiesFromVehicle(hv, 2.5);
 
       this.tractorDustTimer = Math.max(0, this.tractorDustTimer - dt);
@@ -2937,6 +3064,9 @@ export class Game {
       }
     } else {
       this.sound.updateEngineSound(false);
+      const prevPx = this.player.mesh.position.x;
+      const prevPz = this.player.mesh.position.z;
+      const jumpedNow = this.player.onGround && !this.player.inDeepWater && this.input.isJumpPressed();
       this.player.update(
         dt,
         this.input,
@@ -2948,18 +3078,22 @@ export class Game {
         () => this.world.getSwimBoundary(),
         (px, pz, py, nx, nz, onG) => this.world.clampWatchtowerBarrier(px, pz, py, nx, nz, onG)
       );
+      if (jumpedNow && !this.player.onGround) {
+        this.sound.player?.playJump?.();
+      }
+      const moveDist = Math.hypot(this.player.mesh.position.x - prevPx, this.player.mesh.position.z - prevPz);
+      const surf = this.world.getSurfaceAt?.(this.player.mesh.position.x, this.player.mesh.position.z, this.player.mesh.position.y) || 'grass';
+      this.sound.player?.updateLocomotion?.(dt, {
+        player: this.player,
+        moveDist,
+        surface: surf,
+        sprinting: this.input.isSprinting(),
+      });
       this.player.setAimPitch(weaponId || toolId ? -this.cameraPitch * 0.5 : 0);
     }
 
     if (this.player.dead) {
-      this.lastDeathCause = 'oxygen';
-      this.drivingMode = null;
-      this.hud.setVehicleHUD(null);
-      this.sound.updateEngineSound(false);
-      this.input.exitPointerLock();
-      this.hud.setCrosshair({ visible: false });
-      this._syncVitals();
-      this.hud.setDead(true, 'You ran out of oxygen in deep water. (Respawn at 50% HP)');
+      this._handlePlayerDeath('oxygen', 'You ran out of oxygen in deep water. (Respawn at 50% HP)');
       return;
     }
 
@@ -3018,7 +3152,7 @@ export class Game {
     }
 
     if (weaponResult.hitResult) {
-      this.hud.flashHitMarker(weaponResult.hitResult.isHead);
+      this.hud.flashHitMarker(weaponResult.hitResult.isHead, weaponResult.hitResult.damage);
       if (weaponResult.hitResult.type === 'player' && this.friendlyFire) {
         const target = this.remotePlayers.get(weaponResult.hitResult.peerId);
         target?.flashDamage();
@@ -3047,7 +3181,12 @@ export class Game {
             fromZ: weaponResult.hitResult.fromZ,
           });
         } else if (weaponResult.hitResult.killed) {
-          this._onZombieKilled(weaponResult.hitResult.x, weaponResult.hitResult.z, weaponResult.hitResult.isHead);
+          this._onZombieKilled(
+            weaponResult.hitResult.x,
+            weaponResult.hitResult.z,
+            weaponResult.hitResult.isHead,
+            weaponResult.hitResult.zombieType
+          );
         }
       }
     }
@@ -3131,9 +3270,17 @@ export class Game {
       }
     }
     if (zResult.waveStarted) {
+      this.sound.enemy?.playZombieWaveStart?.();
       this.hud.showBanner('🧟 ZOMBIE HORDE WAVE STARTED (2:00)! Guard your land & fences!', 3600);
     } else if (zResult.waveEnded) {
       this.hud.showBanner('☀️ Zombie Wave ended! Calm time until the next wave.', 2800);
+    }
+    if (zResult.bossSpawned) {
+      this.sound.enemy?.playBossSpawn?.();
+      this.hud.showBanner('👑 ZOMBIE BOSS BRUTE HAS ARRIVED! Watch out for Charge & Slam!', 4200);
+    }
+    if (zResult.bossSlam) {
+      this.sound.enemy?.playBossSlam?.(this.player.mesh.position) ?? this.sound.playExplosion();
     }
     if (zResult.fuseStarted) this.sound.playFuseHiss();
     if (zResult.arrowFired) this.sound.playArrowShoot();
@@ -3151,21 +3298,14 @@ export class Game {
     this.hud.setWaveStatus(this.zombies.getSessionStatus());
 
     if (zResult.playerDamage > 0 && this.player.takeDamage(zResult.playerDamage)) {
+      this.hud.flashDamageVignette();
       if (this.drivingMode) {
         const activeVeh = this._getActiveVehicle();
         activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
       }
       this.sound.playPlayerHurt();
       if (this.player.dead) {
-        this.lastDeathCause = 'zombie';
-        this.drivingMode = null;
-        for (const tr of this.tractors || []) tr.toolActive = false;
-        for (const hv of this.harvesters || []) hv.headerActive = false;
-        this.sound.updateEngineSound(false);
-        this.input.exitPointerLock();
-        this.hud.setCrosshair({ visible: false });
-        this._syncVitals();
-        this.hud.setDead(true, 'You were eliminated by Zombies. (Respawn at 45% HP)');
+        this._handlePlayerDeath('zombie', 'You were eliminated by Zombies. (Respawn at 50% HP)');
         return;
       }
       const hitSrc = zResult.blastTriggered
@@ -3194,6 +3334,15 @@ export class Game {
 
       if (pResult.killedZombies?.length > 0) {
         this.sound.playZombieDeath();
+      }
+      if (pResult.raidWarning) {
+        this.sound.enemy?.playPirateRaidWarning?.();
+      }
+      if (pResult.pirateLanding) {
+        this.sound.enemy?.playPirateLanding?.();
+      }
+      if (pResult.pirateAttack) {
+        this.sound.enemy?.playPirateSword?.();
       }
 
       if (pResult.cannonExplosion) {
@@ -3229,21 +3378,14 @@ export class Game {
       }
 
       if (pResult.playerDamage > 0 && this.player.takeDamage(pResult.playerDamage)) {
+        this.hud.flashDamageVignette();
         if (this.drivingMode) {
           const activeVeh = this._getActiveVehicle();
           activeVeh?.damageVehicle?.(this.drivingMode === 'tank' ? 2 : 3);
         }
         this.sound.playPlayerHurt();
         if (this.player.dead) {
-          this.lastDeathCause = 'pirate';
-          this.drivingMode = null;
-          for (const tr of this.tractors || []) tr.toolActive = false;
-          for (const hv of this.harvesters || []) hv.headerActive = false;
-          this.sound.updateEngineSound(false);
-          this.input.exitPointerLock();
-          this.hud.setCrosshair({ visible: false });
-          this._syncVitals();
-          this.hud.setDead(true, 'You fell defending the island against Pirates. (Respawn at 50% HP & -10% items)');
+          this._handlePlayerDeath('pirate', 'You fell defending the island against Pirates. (Respawn at 50% HP)');
           return;
         }
         this.hud.showBanner(`-${pResult.playerDamage} HP (🏴‍☠️ Pirate Attack!)`, 1300);
@@ -3266,7 +3408,7 @@ export class Game {
       this.hud.showBanner('🌾 Crops are ripe! Equip your Crop Sickle (Store Lv 1) to cut & collect.', 2600);
     }
 
-    // Update all placed Sand Collectors; gradually expand coastline in 8 visible continuous steps
+    // Update all placed Sand Collectors; gradually expand coastline in 8 visible continuous steps + coastal rewards
     for (const sc of this.sandCollectors) {
       const scRes = sc.update(dt, this.reducedMotion);
       if (scRes?.stepExpansion) {
@@ -3275,11 +3417,26 @@ export class Game {
           other.placeOnShore(this.world);
         }
         this._emitWorldAction('expand_island_step', scRes.stepExpansion);
-        this.sound.playPickup(false);
-        this.hud.showBanner(
-          `🏖️ Sand Collector Lv.${sc.level}: Shore reclaimed +${scRes.stepExpansion.boost.toFixed(2)}m (${scRes.stepExpansion.step}/${scRes.stepExpansion.totalSteps}) · ${sc.formatRemainingTime()} left`,
-          2600
-        );
+        if (scRes.dredgingLoot) {
+          const dropX = sc.x - Math.cos(sc.angle) * 2.1;
+          const dropZ = sc.z - Math.sin(sc.angle) * 2.1;
+          const dropY = this.world.getFloorY(dropX, dropZ);
+          this.world.spawnDrop(scRes.dredgingLoot.itemId, scRes.dredgingLoot.count, dropX, dropZ, null, {
+            pickupDelay: 0.4,
+            throwFrom: { x: sc.x, y: dropY + 1.0, z: sc.z },
+          });
+          this.sound.playPickup(scRes.dredgingLoot.itemId === 'coin');
+          this.hud.showBanner(
+            `💎 ${scRes.dredgingLoot.label} (+${scRes.dredgingLoot.count} ${scRes.dredgingLoot.itemId.toUpperCase()}) · Shore ${scRes.stepExpansion.step}/${scRes.stepExpansion.totalSteps}`,
+            2800
+          );
+        } else {
+          this.sound.playPickup(false);
+          this.hud.showBanner(
+            `🏖️ Sand Collector Lv.${sc.level}: Shore reclaimed +${scRes.stepExpansion.boost.toFixed(2)}m (${scRes.stepExpansion.step}/${scRes.stepExpansion.totalSteps}) · ${sc.formatRemainingTime()} left`,
+            2400
+          );
+        }
       }
       if (scRes?.justFinished) {
         const expansion = sc.triggerExpand();
@@ -3288,10 +3445,25 @@ export class Game {
           for (const other of this.sandCollectors) {
             other.placeOnShore(this.world);
           }
+          // Reward player with sunken treasure + sprout a fertile pine sapling on newly reclaimed beachhead
+          const treasureX = sc.x - Math.cos(sc.angle) * 2.6;
+          const treasureZ = sc.z - Math.sin(sc.angle) * 2.6;
+          const treasureY = this.world.getFloorY(treasureX, treasureZ);
+          this.world.spawnDrop('gold', 1, treasureX, treasureZ, null, {
+            pickupDelay: 0.5,
+            throwFrom: { x: sc.x, y: treasureY + 1.1, z: sc.z },
+          });
+          this.world.spawnDrop('coin', 8 + sc.level * 4, treasureX + 0.65, treasureZ - 0.5, null, {
+            pickupDelay: 0.5,
+            throwFrom: { x: sc.x, y: treasureY + 1.1, z: sc.z },
+          });
+          const sapX = sc.x - Math.cos(sc.angle) * 4.2 + Math.sin(sc.angle) * 1.6;
+          const sapZ = sc.z - Math.sin(sc.angle) * 4.2 - Math.cos(sc.angle) * 1.6;
+          this.world.plantSapling?.(sapX, sapZ, 90);
           this._emitWorldAction('expand_island', expansion);
           this.sound.playShopBuy();
           this.hud.showBanner(
-            `🔔 Lv.${sc.level} Collector finished +6.0m Shore Tile (${sc.expansionsDone}/${sc.maxExpansions})! [G] Pick Up & move or [R] Expand again.`,
+            `🎉 Reclaimed +6.0m Coast Tile (${sc.expansionsDone}/${sc.maxExpansions})! Sunken Gold + Coins + Sapling unlocked! [R] Expand / [G] Move`,
             5500
           );
         }
@@ -3311,6 +3483,26 @@ export class Game {
     this.stormBlend = THREE.MathUtils.lerp(this.stormBlend || 0, waveNow, Math.min(1, dt * 1.5));
     const sunDir = this.engine.setAtmosphere(this.elapsed, this.worldClockMinutes, this.stormBlend);
     this.world.setSunAtmosphere(sunDir, this.stormBlend);
+    const pirateState = this.pirates?.getStatus?.()?.state;
+    const pirateRaidActive = ['Approaching', 'Landing', 'Invasion', 'Looting', 'Combat'].includes(pirateState);
+    this.sound.update?.(dt, {
+      camera: this.engine.camera,
+      playerPos: this.player?.mesh?.position,
+      underwater: Boolean(this.player?.underwater),
+      worldClockMinutes: this.worldClockMinutes,
+      stormBlend: this.stormBlend || 0,
+      pirateRaidActive,
+      islandRadius: this.world?.islandRadius || 30,
+      oasisSpot: WATER_POOL_SPOT,
+      volcanoSpot: { x: 54, y: 1.5, z: -16 },
+      drivingMode: this.drivingMode,
+      activeTractor: this._getActiveTractor(),
+      activeHarvester: this._getActiveHarvester(),
+      sandCollectors: this.sandCollectors,
+      zombies: this.zombies?.zombies,
+      pirates: this.pirates,
+      paused: this.paused,
+    });
     if (this.drivingMode) {
       this.driveSeconds += dt;
     }
@@ -3466,15 +3658,7 @@ export class Game {
       if (hazard.damaged) {
         this.sound.playPlayerHurt();
         if (hazard.died) {
-          this.lastDeathCause = 'lava';
-          this.drivingMode = null;
-          for (const tr of this.tractors || []) tr.toolActive = false;
-          for (const hv of this.harvesters || []) hv.headerActive = false;
-          this.sound.updateEngineSound(false);
-          this.input.exitPointerLock();
-          this.hud.setCrosshair({ visible: false });
-          this._syncVitals();
-          this.hud.setDead(true, 'You burned in molten volcanic lava. (Respawn at 50% HP)');
+          this._handlePlayerDeath('lava', 'You burned in molten volcanic lava. (Respawn at 50% HP)');
           return;
         }
         this.hud.showBanner('-16 HP (🔥 Molten Lava Burn!)', 1100);
@@ -3499,7 +3683,8 @@ export class Game {
       this.elapsed,
       this.player.mesh.position,
       this.reducedMotion,
-      this.engine.camera.position
+      this.engine.camera.position,
+      { canCollectDrops: !this.player.dead }
     );
     if (collectedDrops.length > 0) {
       for (const drop of collectedDrops) {
@@ -3563,18 +3748,7 @@ export class Game {
 
       if (toolId === 'hoe') {
         if (canFarm && !plot) this.placePreview.material.color.setHex(0x22c55e);
-        else if (plot && plot.stage !== 'ripe') this.placePreview.material.color.setHex(0xf59e0b);
         else this.placePreview.material.color.setHex(0xef4444);
-
-        if (!freeLook && this.input.isAiming() && this.placeCooldown <= 0) {
-          this.placeCooldown = 0.28;
-          const restored = this.farm.applyEquipment('restore', gx, gz, this.world, this.moveYaw);
-          if (restored === 'restored') {
-            this.sound.playClick(620, 0.04);
-            this._emitWorldAction('farm_apply', { eqType: 'restore', x: gx, z: gz, yaw: this.moveYaw });
-            this.hud.showBanner('🌱 Restored tilled plot back to grass.', 1300);
-          }
-        }
         return;
       }
 
@@ -3591,13 +3765,14 @@ export class Game {
       if (!freeLook && this.input.isFiring() && this.placeCooldown <= 0) {
         this.placeCooldown = 0.28;
         if (canSeed && this.farm.applyEquipment('seeder', gx, gz, this.world, this.moveYaw) === 'seeded') {
-          this.inventory.consumeItem('wheatseed', 1);
-          this.sound.playClick(620, 0.04);
+          const seedRes = this.inventory.consumeSelectedSeed(5);
+          this.sound.farming?.playSeederPlant?.() ?? this.sound.playClick(620, 0.04);
           this.hud.renderInventory(this.inventory);
           this.hud.setResources(this.inventory);
           this._syncEquippedItem();
           this._emitWorldAction('farm_apply', { eqType: 'seeder', x: gx, z: gz, yaw: this.moveYaw });
-          this.hud.showBanner('🌱 Seed planted! Use Watering Can (LMB) to water it.', 1600);
+          const leftHint = seedRes?.seedsLeft ? ` (${seedRes.seedsLeft}/5 left in bag)` : '';
+          this.hud.showBanner(`🌱 Wheat Seed planted${leftHint}! Use Watering Can (LMB) to water.`, 1600);
         } else {
           this.hud.showBanner('Till grass with the Farming Hoe first, then plant Wheat Seeds!', 1500);
         }
@@ -4293,7 +4468,7 @@ export class Game {
         }
         if (res?.killed) {
           this.sound.playZombieDeath();
-          this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false);
+          this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false, z.type);
         } else if (res) {
           this.sound.playZombieHit();
         }
@@ -4482,6 +4657,7 @@ export class Game {
 
     const meleeDamage = toolId ? 30 : 20;
     const meleeReach = toolId ? 2.5 : 2.6;
+    this.sound.combat?.playMeleeSwing?.();
 
     if (this.friendlyFire && this.net.mode !== 'solo') {
       for (const rp of this.remotePlayers.values()) {
@@ -4508,7 +4684,7 @@ export class Game {
       const dz = z.mesh.position.z - pos.z;
       if (dx * dx + dz * dz <= meleeReach * meleeReach) {
         if (this.net.mode === 'client' && z.netId) {
-          this.hud.flashHitMarker(false);
+          this.hud.flashHitMarker(false, meleeDamage);
           this._emitWorldAction('hit_zombie', {
             zombieNetId: z.netId,
             damage: meleeDamage,
@@ -4519,10 +4695,10 @@ export class Game {
         } else {
           const res = z.takeDamage(meleeDamage, false, pos);
           if (res) {
-            this.hud.flashHitMarker(false);
+            this.hud.flashHitMarker(false, res.damage || meleeDamage);
             if (res.killed) {
               this.sound.playZombieDeath();
-              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false);
+              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, false, z.type);
             } else {
               this.sound.playZombieHit();
             }
@@ -4537,7 +4713,7 @@ export class Game {
       if (nearPirate) {
         const res = nearPirate.takeDamage(meleeDamage, false, pos);
         if (res) {
-          this.hud.flashHitMarker(false);
+          this.hud.flashHitMarker(false, res.damage || meleeDamage);
           if (res.killed) {
             this.sound.playZombieDeath();
             this._onPirateKilled(nearPirate.mesh.position.x, nearPirate.mesh.position.z, false);
@@ -4567,13 +4743,18 @@ export class Game {
     this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
   }
 
-  _onZombieKilled(x, z, isHead) {
+  _onZombieKilled(x, z, isHead, zombieType = 'normal') {
     this.zombies.kills += 1;
     this.hud.setKills(this.zombies.kills);
-    const cCount = isHead ? 10 : 6;
+    const isBoss = zombieType === 'boss';
+    const cCount = isBoss ? 35 : isHead ? 10 : 6;
     const dCoin = this.world.spawnDrop('coin', cCount, x, z);
     this._emitWorldAction('spawn_drop', { uid: dCoin.uid, itemId: 'coin', count: cCount, x, z });
-    if (Math.random() < 0.2) {
+    if (isBoss) {
+      const dGold = this.world.spawnDrop('gold', 2, x + 0.5, z + 0.5);
+      this._emitWorldAction('spawn_drop', { uid: dGold.uid, itemId: 'gold', count: 2, x: x + 0.5, z: z + 0.5 });
+      this.hud.showBanner('🏆 ZOMBIE BOSS SLAIN! (+35 Coins, +2 Gold Ore)', 3200);
+    } else if (Math.random() < 0.2) {
       const dGold = this.world.spawnDrop('gold', 1, x + 0.5, z + 0.5);
       this._emitWorldAction('spawn_drop', { uid: dGold.uid, itemId: 'gold', count: 1, x: x + 0.5, z: z + 0.5 });
     }
@@ -4697,6 +4878,7 @@ export class Game {
         hoe: this.assets.clone('hoe'),
         wateringcan: this.assets.clone('wateringCan'),
         sickle: this.assets.clone('sickle'),
+        hammer: this.assets.clone('hammer'),
       }
     );
     rp.setFriendlyFire(this.friendlyFire);
@@ -4735,6 +4917,8 @@ export class Game {
     }
 
     const snapshot = this.saves.buildPayload(this, this.activeWorldName);
+    const peerKey = this.saves.normalizePlayerProfileKey(peer.name);
+    const peerProfile = this.mpPeerProfiles?.[peerKey] || null;
     this.net.sendToPeer(peer.peerId, {
       kind: 'welcome',
       hostName: this.net.localName,
@@ -4744,6 +4928,7 @@ export class Game {
       players: existingPlayers,
       activeDrivers: this.activeDrivers,
       snapshot,
+      peerProfile,
     });
 
     // Notify existing peers about the newly joined player
@@ -4776,6 +4961,9 @@ export class Game {
       this.hud.appendChatMessage({ isSystem: true, text: `🔴 ${label} left the island.` });
       this.hud.showBanner(`👋 ${label} disconnected.`, 2000);
       this.hud.syncMultiplayerState(this.net.getSummary(), this.friendlyFire);
+      if (this.activeWorldId) {
+        this.saveActiveWorld({ silent: true });
+      }
     } else if (peerId === this.net.hostPeerId) {
       this.leaveMultiplayerRoom();
       this.hud.showBanner(`⚠️ ${reason || 'Host closed the multiplayer room.'}`, 3000);
@@ -4787,11 +4975,31 @@ export class Game {
     this.friendlyFire = Boolean(msg.friendlyFire);
     if (msg.activeDrivers) this.activeDrivers = { ...msg.activeDrivers };
 
-    // Apply shared world snapshot cleanly while keeping local player spawn, HP & bag
+    // Apply shared world snapshot cleanly while restoring or initializing this player's named inventory & stats
     this.player.reset();
     this.player.mesh.visible = true;
     this.drivingMode = null;
+    this.inventory.reset();
+    this.weapons.reset();
     this.applySavePayload(msg.snapshot, { sharedWorldOnly: true });
+    this.coins = Number(this.difficultySpec?.startCoins ?? 120);
+
+    const savedProfile = msg.peerProfile || this._loadLocalPeerProfile();
+    if (savedProfile) {
+      this.saves.applyPlayerProfile(this, savedProfile);
+    }
+    this._saveLocalPeerProfile();
+    if (this.net.hostPeerId) {
+      this.net.sendToPeer(this.net.hostPeerId, {
+        kind: 'peer_profile_sync',
+        profile: this.saves.serializePlayerProfile(this, this.net.localName),
+      });
+    }
+    this.hud.setCoins(this.coins);
+    this.hud.setResources(this.inventory);
+    this.hud.renderInventory(this.inventory);
+    this._syncVitals();
+    this._syncEquippedItem();
 
     this.activeWorldId = `mp-client-${this.net.roomCode}`;
     this.activeWorldName = msg.worldName || 'Multiplayer Island';
@@ -4843,6 +5051,15 @@ export class Game {
       }
       for (const k of ['vehicle', 'tank', 'tractor']) {
         if (this.activeDrivers[k] === msg.peerId) this.activeDrivers[k] = null;
+      }
+      return;
+    }
+
+    if (msg.kind === 'peer_profile_sync' && this.net.mode === 'host' && msg.profile) {
+      const peerKey = this.saves?.normalizePlayerProfileKey(msg.profile.name || msg.from);
+      if (peerKey) {
+        if (!this.mpPeerProfiles) this.mpPeerProfiles = {};
+        this.mpPeerProfiles[peerKey] = msg.profile;
       }
       return;
     }
@@ -5235,7 +5452,7 @@ export class Game {
               data.fromX !== undefined ? new THREE.Vector3(data.fromX, 0, data.fromZ) : null
             );
             if (res?.killed) {
-              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, Boolean(data.isHead));
+              this._onZombieKilled(z.mesh.position.x, z.mesh.position.z, Boolean(data.isHead), z.type);
             }
           }
         }
@@ -5260,6 +5477,32 @@ export class Game {
     }
   }
 
+  _getLocalPeerProfileKey() {
+    const room = String(this.net?.roomCode || 'room').trim().toUpperCase();
+    const key = this.saves?.normalizePlayerProfileKey(this.net?.localName);
+    return `wildland_mp_profile_${room}_${key}`;
+  }
+
+  _saveLocalPeerProfile() {
+    if (this.net?.mode !== 'client' || typeof localStorage === 'undefined' || !this.saves) return;
+    try {
+      const profile = this.saves.serializePlayerProfile(this, this.net.localName);
+      localStorage.setItem(this._getLocalPeerProfileKey(), JSON.stringify(profile));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  _loadLocalPeerProfile() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(this._getLocalPeerProfileKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
   _updateMultiplayer(dt) {
     for (const rp of this.remotePlayers.values()) {
       rp.update(dt, this.reducedMotion);
@@ -5268,27 +5511,39 @@ export class Game {
     if (this.net.mode === 'solo' || !this.player) return;
 
     this._netPlayerSyncTimer -= dt;
+    this._netKeepaliveTimer = (this._netKeepaliveTimer || 0) - dt;
     if (this._netPlayerSyncTimer <= 0) {
-      this._netPlayerSyncTimer = 0.065; // ~15 Hz player sync
+      this._netPlayerSyncTimer = 0.05; // 20 Hz active sync with stationary delta deduplication
       const equippedId = this._getEquippedWeaponId() || this._getEquippedToolId() || this._getEquippedPlaceableId();
-      this.net.broadcast({
-        kind: 'player_state',
-        name: this.net.localName,
-        color: this.net.localColor,
-        x: Number(this.player.mesh.position.x.toFixed(3)),
-        y: Number(this.player.mesh.position.y.toFixed(3)),
-        z: Number(this.player.mesh.position.z.toFixed(3)),
-        yaw: Number(this.player.mesh.rotation.y.toFixed(3)),
-        aimPitch: Number(this.player.weaponMount.rotation.x.toFixed(3)),
-        animState: this.player.currentState || 'Idle',
-        equippedId: equippedId || null,
-        firing: this._recentFire,
-        swinging: this._recentSwing,
-        dead: Boolean(this.player.dead),
-        health: Math.round(this.player.health),
-        maxHealth: Math.round(this.player.maxHealth),
-        drivingMode: this.drivingMode || null,
-      });
+      const px = Number(this.player.mesh.position.x.toFixed(2));
+      const py = Number(this.player.mesh.position.y.toFixed(2));
+      const pz = Number(this.player.mesh.position.z.toFixed(2));
+      const yaw = Number(this.player.mesh.rotation.y.toFixed(2));
+      const pitch = Number(this.player.weaponMount.rotation.x.toFixed(2));
+      const animState = this.player.currentState || 'Idle';
+      const sig = `${px}|${py}|${pz}|${yaw}|${pitch}|${animState}|${equippedId || ''}|${this._recentFire ? 1 : 0}|${this._recentSwing ? 1 : 0}|${this.player.dead ? 1 : 0}|${Math.round(this.player.health)}|${this.drivingMode || ''}`;
+      if (sig !== this._lastNetPlayerSig || this._netKeepaliveTimer <= 0) {
+        this._lastNetPlayerSig = sig;
+        this._netKeepaliveTimer = 0.45;
+        this.net.broadcast({
+          kind: 'player_state',
+          name: this.net.localName,
+          color: this.net.localColor,
+          x: px,
+          y: py,
+          z: pz,
+          yaw,
+          aimPitch: pitch,
+          animState,
+          equippedId: equippedId || null,
+          firing: this._recentFire,
+          swinging: this._recentSwing,
+          dead: Boolean(this.player.dead),
+          health: Math.round(this.player.health),
+          maxHealth: Math.round(this.player.maxHealth),
+          drivingMode: this.drivingMode || null,
+        });
+      }
       this._recentFire = false;
       this._recentSwing = false;
 
@@ -5310,6 +5565,18 @@ export class Game {
             toolActive: Boolean(this._getActiveTractor()?.toolActive),
             headerActive: Boolean(this._getActiveHarvester()?.headerActive),
           });
+        }
+      }
+    }
+
+    if (this.net.mode === 'client') {
+      this._peerProfileSyncTimer -= dt;
+      if (this._peerProfileSyncTimer <= 0) {
+        this._peerProfileSyncTimer = 1.5;
+        this._saveLocalPeerProfile();
+        const profile = this.saves?.serializePlayerProfile?.(this, this.net.localName);
+        if (profile && this.net.hostPeerId) {
+          this.net.sendToPeer(this.net.hostPeerId, { kind: 'peer_profile_sync', profile });
         }
       }
     }

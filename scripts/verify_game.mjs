@@ -125,11 +125,14 @@ assert.equal(headHit.killed, true);
 assert.equal(z.dead, true);
 
 const attacker = new Zombie(0, 1.0, null, [], 0);
-const dealt = attacker.update(0.1, new THREE.Vector3(0, 0, 0), null, [], null, [], true);
-assert.equal(dealt, 12, 'Zombie within melee range should deal 12 damage');
+const preDelayDealt = attacker.update(0.1, new THREE.Vector3(0, 0, 0), null, [], null, [], true);
+assert.equal(preDelayDealt, 0, 'Zombie must delay first strike (~0.32s) when entering melee range');
+const dealt = attacker.update(0.35, new THREE.Vector3(0, 0, 0), null, [], null, [], true);
+assert.equal(dealt, 12, 'Zombie within melee range should deal 12 damage after 0.32s windup');
 
 const vehAttacker = new Zombie(0, 2.3, null, [], 0);
-const vehDealt = vehAttacker.update(0.1, new THREE.Vector3(0, 0, 0), null, [], null, [], true, 2.65);
+assert.equal(vehAttacker.update(0.1, new THREE.Vector3(0, 0, 0), null, [], null, [], true, 2.65), 0);
+const vehDealt = vehAttacker.update(0.35, new THREE.Vector3(0, 0, 0), null, [], null, [], true, 2.65);
 assert.equal(vehDealt, 12, 'Zombie should damage player inside vehicles at vehicle attack reach');
 
 // 3a. Blast Zombie (fusing -> explosion animation -> blast radius damage)

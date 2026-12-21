@@ -150,7 +150,11 @@ export class Engine {
   applyGraphics({ quality = 'high', resolutionScale = 1.0, shadows = true, fov = 62 } = {}) {
     if (this.renderer) {
       const cap = quality === 'ultra' ? 2 : quality === 'high' ? 1.75 : quality === 'medium' ? 1.35 : 1.0;
-      const dpr = Math.min(window.devicePixelRatio || 1, cap);
+      const isCompactViewport =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 900);
+      const effCap = isCompactViewport ? Math.min(cap, 1.35) : cap;
+      const dpr = Math.min(window.devicePixelRatio || 1, effCap);
       this.renderer.setPixelRatio(Math.max(0.5, dpr * resolutionScale));
       this.renderer.shadowMap.enabled = Boolean(shadows);
       this.renderer.shadowMap.type =

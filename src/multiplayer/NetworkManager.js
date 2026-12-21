@@ -77,13 +77,27 @@ export class NetworkManager {
     this.mqttReady = false;
     this.status = 'offline'; // 'offline' | 'connecting' | 'connected' | 'error'
     this.statusText = 'Offline (Solo)';
+    this.pingMs = null;
 
-    // peerId -> { peerId, name, color, transport: 'bc' | 'lan' | 'wss' | 'rtc', conn?, queue?, isHost? }
+    // peerId -> { peerId, name, color, transport: 'bc' | 'lan' | 'wss' | 'rtc', conn?, queue?, isHost?, pingMs? }
     this.peers = new Map();
     this._joinTimer = null;
     this._helloRetryTimer = null;
     this._heartbeatTimer = null;
     this._lastSeen = new Map();
+  }
+
+  _handlePong(peerId, ts) {
+    const sent = Number(ts);
+    if (!Number.isFinite(sent) || sent <= 0) return;
+    const rtt = Math.max(1, Math.min(9999, Math.round(performance.now() - sent)));
+    const peer = this.peers.get(peerId);
+    if (peer) peer.pingMs = rtt;
+    const prevRounded = this.pingMs;
+    this.pingMs = prevRounded == null ? rtt : Math.round(prevRounded * 0.65 + rtt * 0.35);
+    if (prevRounded == null || Math.abs(this.pingMs - prevRounded) >= 3) {
+      this.onStatusChange?.(this.getSummary());
+    }
   }
 
   _setStatus(status, statusText) {
@@ -101,6 +115,7 @@ export class NetworkManager {
         color: p.color || '#38bdf8',
         isHost: Boolean(p.isHost),
         transport: p.transport,
+        pingMs: p.pingMs ?? null,
       });
     }
     return {
@@ -112,6 +127,7 @@ export class NetworkManager {
       hostPeerId: this.hostPeerId,
       status: this.status,
       statusText: this.statusText,
+      pingMs: this.pingMs,
       playerCount: this.mode === 'solo' ? 1 : 1 + this.peers.size,
       peers: peerList,
     };
@@ -274,7 +290,7 @@ export class NetworkManager {
       this._joinTimer = null;
       if (this.mode !== 'client' || this.status === 'connected') return;
       this._connectViaCloudAndPeerJs(cleanCode);
-    }, 240);
+    }, 100);
 
     return true;
   }
@@ -364,6 +380,7 @@ export class NetworkManager {
     if (!this.lanAvailable || typeof fetch !== 'function') return;
     fetch('/__wildland_mp', {
       method: 'POST',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room: this.roomCode, packet }),
     }).catch(() => {});
@@ -454,6 +471,12 @@ export class NetworkManager {
             this._lastSeen.set(msg.from, performance.now());
             this._setStatus('connected', `Connected to ${msg.hostName || 'Host'} (${roomCode})`);
             this.onWelcome?.(msg);
+          } else if (msg.kind === 'ping' && msg.from) {
+            this._lastSeen.set(msg.from, performance.now());
+            this.sendToPeer(msg.from, { kind: 'pong', ts: msg.ts });
+          } else if (msg.kind === 'pong' && msg.from) {
+            this._lastSeen.set(msg.from, performance.now());
+            this._handlePong(msg.from, msg.ts);
           } else if (this.peers.get(this.hostPeerId)?.transport === 'rtc') {
             this._lastSeen.set(msg.from || this.hostPeerId, performance.now());
             this.onPacket?.(msg);
@@ -537,6 +560,12 @@ export class NetworkManager {
           this.onStatusChange?.(this.getSummary());
           this.onPeerJoined?.(this.peers.get(peerId));
         }
+      } else if (msg.kind === 'ping' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+        this.sendToPeer(msg.from, { kind: 'pong', ts: msg.ts });
+      } else if (msg.kind === 'pong' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+        this._handlePong(msg.from, msg.ts);
       } else if (msg.from) {
         this._lastSeen.set(msg.from, performance.now());
         this._relayFromHost(msg, { excludePeerId: msg.from });
@@ -585,6 +614,10 @@ export class NetworkManager {
         this._handlePeerBye(msg.from);
       } else if (msg.kind === 'ping' && msg.from) {
         this._lastSeen.set(msg.from, performance.now());
+        this.sendToPeer(msg.from, { kind: 'pong', ts: msg.ts });
+      } else if (msg.kind === 'pong' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+        this._handlePong(msg.from, msg.ts);
       } else if (msg.from) {
         const sender = this.peers.get(msg.from);
         if (sender && sender.transport !== transport) return;
@@ -617,6 +650,10 @@ export class NetworkManager {
         this.onPeerLeft?.(msg.from, 'Host disconnected');
       } else if (msg.kind === 'ping' && msg.from) {
         this._lastSeen.set(msg.from, performance.now());
+        this.sendToPeer(msg.from, { kind: 'pong', ts: msg.ts });
+      } else if (msg.kind === 'pong' && msg.from) {
+        this._lastSeen.set(msg.from, performance.now());
+        this._handlePong(msg.from, msg.ts);
       } else if (this.peers.get(this.hostPeerId)?.transport === transport) {
         if (msg.from) this._lastSeen.set(msg.from, performance.now());
         this.onPacket?.(msg);
@@ -704,7 +741,7 @@ export class NetworkManager {
     this._stopHeartbeat();
     this._heartbeatTimer = setInterval(() => {
       if (this.mode === 'solo') return;
-      this.broadcast({ kind: 'ping' });
+      this.broadcast({ kind: 'ping', ts: performance.now() });
       const now = performance.now();
       for (const [peerId, p] of this.peers.entries()) {
         if (p.transport === 'bc' || p.transport === 'lan' || p.transport === 'wss') {
@@ -719,7 +756,7 @@ export class NetworkManager {
           }
         }
       }
-    }, 3000);
+    }, 2000);
   }
 
   _stopHeartbeat() {
@@ -796,6 +833,7 @@ export class NetworkManager {
     this.mode = 'solo';
     this.roomCode = '';
     this.hostPeerId = null;
+    this.pingMs = null;
     if (!silent) {
       this._setStatus('offline', 'Offline (Solo)');
     }

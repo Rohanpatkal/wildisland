@@ -108,22 +108,32 @@ export class SurvivalSystem {
   }
 }
 
+export const DEATH_DROP_DESPAWN_SECONDS = 300; // 5 minutes before dropped death items disappear
+
 /**
- * Applies post-death respawn penalties:
- * - Default: player respawns with half health (50% maxHealth).
- * - Death by Zombies: loses an extra 5% health (respawns at 45% maxHealth).
- * - Death by Pirates: respawns at 50% maxHealth and loses 10% of inventory items.
+ * Extracts ~10% of inventory items on death so they can drop physically at the death site
+ * instead of being permanently deleted.
  */
-export function applyRespawnPenalties({ player, inventory = null, deathCause = 'other' } = {}) {
-  if (!player) return { health: 0, lostItems: 0, deathCause };
+export function extractDeathDrops(inventory = null, fraction = 0.1) {
+  if (!inventory?.removePercentageOfItems) {
+    return { droppedCount: 0, droppedItems: [] };
+  }
+  const res = inventory.removePercentageOfItems(fraction);
+  return {
+    droppedCount: res.lostCount || 0,
+    droppedItems: Array.isArray(res.droppedItems) ? res.droppedItems : [],
+  };
+}
+
+/**
+ * Applies post-death respawn recovery:
+ * - Player always respawns with half health (50% maxHealth), no extra permanent HP or item deletion penalty.
+ */
+export function applyRespawnPenalties({ player, deathCause = 'other' } = {}) {
+  if (!player) return { health: 0, healthRatio: 0.5, lostItems: 0, deathCause };
   const maxHp = Math.max(1, Number(player.maxHealth) || 100);
   const cause = String(deathCause || 'other').toLowerCase();
-  const healthRatio = cause === 'zombie' ? 0.45 : 0.5;
+  const healthRatio = 0.5;
   player.health = Math.max(1, Math.round(maxHp * healthRatio));
-
-  let lostItems = 0;
-  if (cause === 'pirate' && inventory?.removePercentageOfItems) {
-    lostItems = inventory.removePercentageOfItems(0.1).lostCount;
-  }
-  return { health: player.health, healthRatio, lostItems, deathCause: cause };
+  return { health: player.health, healthRatio, lostItems: 0, deathCause: cause };
 }

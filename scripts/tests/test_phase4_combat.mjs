@@ -89,6 +89,52 @@ assert.ok(zHigh.damageMult > zMedium.damageMult && zMedium.damageMult > zNormal.
 const pNormal = new Pirate(0, 0, null, [], 0, { role: 'fighter', difficulty: getDifficultySpec('normal') });
 const pHigh = new Pirate(0, 0, null, [], 0, { role: 'fighter', difficulty: getDifficultySpec('high') });
 assert.ok(pHigh.maxHealth > pNormal.maxHealth && pHigh.damage > pNormal.damage && pHigh.speed > pNormal.speed);
+
+// 5. Fair Melee Cover, Elevation Gate & Arrow LOS Blocking (BUG-005)
+const zMelee = new Zombie(0, 0, null, [], 0, 'normal', 10);
+zMelee.attackCooldown = 0;
+zMelee._wasInMeleeRange = true;
+const fenceObs = [{ x: 0.6, z: 0, radius: 0.35, fenceId: 'f_cover_1' }];
+const blockedDmg = zMelee.update(0.05, new THREE.Vector3(1.2, 0, 0), null, fenceObs, null, [], true);
+assert.equal(blockedDmg, 0, 'Normal zombie must NOT damage player through a solid wooden fence');
+assert.equal(zMelee.fenceAttackEvent?.fenceId, 'f_cover_1', 'Normal zombie blocked by fence should attack the fence instead');
+
+const zHighCheck = new Zombie(0, 0, null, [], 0, 'normal', 11);
+zHighCheck.attackCooldown = 0;
+const highTowerDmg = zHighCheck.update(0.05, new THREE.Vector3(0.8, 3.6, 0), null, [], null, [], true);
+assert.equal(highTowerDmg, 0, 'Zombie on ground must NOT melee-hit player atop Watchtower');
+
+const zArch = new Zombie(0, 0, null, [], 0, 'arrow', 12);
+zArch.attackCooldown = 0;
+const wallObs = [{ x: 3.0, z: 0, halfW: 0.8, halfD: 2.0 }];
+zArch.update(0.05, new THREE.Vector3(8.0, 0, 0), null, wallObs, null, [], true);
+assert.equal(zArch.arrowEvent, null, 'Arrow zombie must hold fire when LOS is blocked by a solid wall');
+zMelee.dispose();
+zHighCheck.dispose();
+zArch.dispose();
+
+// 6. Zombie Boss Brute Tactics (Telegraph -> Charge Rush + Ground Slam AoE)
+const zBoss = new Zombie(0, 0, null, [], 0, 'boss', 13, getDifficultySpec('normal'));
+assert.ok(zBoss.maxHealth >= 250 && zBoss.baseScale > 1.3, 'Boss zombie must have high HP and scaled brute physique');
+zBoss.bossChargeCooldown = 0;
+zBoss.bossSlamCooldown = 10;
+zBoss.update(0.05, new THREE.Vector3(6.5, 0, 0), null, [], null, [], true);
+assert.equal(zBoss.bossPhase, 'telegraph', 'Boss at mid-range should enter Charge Rush telegraph');
+zBoss.update(0.8, new THREE.Vector3(6.5, 0, 0), null, [], null, [], true);
+assert.equal(zBoss.bossPhase, 'rush', 'Boss should launch Bull-Rush charge after telegraph expires');
+zBoss.update(0.25, new THREE.Vector3(6.5, 0, 0), null, [], null, [], true);
+assert.ok(zBoss.mesh.position.x > 0.2, 'Boss should surge rapidly toward locked rush direction');
+
+const zSlamBoss = new Zombie(0, 0, null, [], 0, 'boss', 14);
+zSlamBoss.bossSlamCooldown = 0;
+zSlamBoss.bossChargeCooldown = 10;
+zSlamBoss.update(0.05, new THREE.Vector3(1.5, 0, 0), null, [], null, [], true);
+assert.equal(zSlamBoss.bossPhase, 'slam_windup', 'Boss in close range should wind up Ground Slam');
+const slamDmg = zSlamBoss.update(0.5, new THREE.Vector3(1.5, 0, 0), null, [], null, [], true);
+assert.ok(slamDmg > 0 && zSlamBoss.slamEvent !== null, 'Boss Ground Slam must trigger AoE shockwave event and deal damage');
+zBoss.dispose();
+zSlamBoss.dispose();
+
 zNormal.dispose();
 zMedium.dispose();
 zHigh.dispose();

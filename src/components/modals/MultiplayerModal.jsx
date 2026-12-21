@@ -33,7 +33,7 @@ export function MultiplayerModal() {
         <div className="controls-header-actions">
           <button
             id="mp-back"
-            className="secondary-button menu-opt-btn"
+            className="secondary-button menu-opt-btn modal-close-btn"
             type="button"
             hidden={!mp.hasActiveWorld}
             onClick={() => actions.onBackToMenuFromMultiplayer?.()}
@@ -42,12 +42,12 @@ export function MultiplayerModal() {
           </button>
           <button
             id="mp-close"
-            className="hud-button"
+            className="hud-button modal-close-btn"
             type="button"
             hidden={!mp.hasActiveWorld}
             onClick={() => actions.onToggleMultiplayer?.()}
           >
-            Close
+            ✕ Close
           </button>
         </div>
       </div>
@@ -199,13 +199,17 @@ export function MultiplayerModal() {
                     : p.transport === 'lan'
                       ? '📶 Wi-Fi'
                       : '⚡ Tab';
+              const pingTag = p.pingMs != null ? ` · ${p.pingMs}ms` : '';
               return (
                 <div key={p.id || idx} className="mp-player-row">
                   <div className="mp-player-left">
                     <span className="mp-color-dot" style={{ background: p.color || '#a3e635' }} />
                     <span>{p.name}</span>
                   </div>
-                  <span className="mp-player-role">{badge}</span>
+                  <span className="mp-player-role">
+                    {badge}
+                    {pingTag}
+                  </span>
                 </div>
               );
             })}

@@ -15,6 +15,10 @@ function cloneSlotEntry(entry) {
     const w = Number(entry.water);
     if (Number.isFinite(w) && w >= 0) slot.water = Math.floor(w);
   }
+  if (entry.seeds !== undefined) {
+    const s = Number(entry.seeds);
+    if (Number.isFinite(s) && s >= 1) slot.seeds = Math.floor(s);
+  }
   return slot;
 }
 
@@ -250,6 +254,9 @@ export class SaveSystem {
         health: Number(game.player?.health ?? 100),
         energy: Number(game.player?.energy ?? 25),
         oxygen: Number(game.player?.oxygen ?? 100),
+        armor: Number(game.player?.armor ?? 0),
+        maxArmor: Number(game.player?.maxArmor ?? 0),
+        armorLevel: Number(game.player?.armorLevel ?? 0),
         dead: Boolean(game.player?.dead),
       },
       inventory: {
@@ -312,6 +319,10 @@ export class SaveSystem {
       farm: game.farm?.exportPlots ? game.farm.exportPlots() : [],
       world: game.world?.exportState ? game.world.exportState() : { expansions: [] },
       zombies: game.zombies?.exportState ? game.zombies.exportState() : { kills: 0 },
+      mpPeerProfiles:
+        game.mpPeerProfiles && typeof game.mpPeerProfiles === 'object'
+          ? JSON.parse(JSON.stringify(game.mpPeerProfiles))
+          : {},
       subsystems: this.exportRegisteredState(),
     };
   }
@@ -397,6 +408,76 @@ export class SaveSystem {
     return `${slug}-day${day}-${stamp}.json`;
   }
 
+  normalizePlayerProfileKey(name) {
+    return String(name || 'survivor').trim().toLowerCase() || 'survivor';
+  }
+
+  serializePlayerProfile(game, name = '') {
+    const pPos = game.player?.mesh?.position;
+    return {
+      name: String(name || 'Survivor').trim() || 'Survivor',
+      savedAt: new Date().toISOString(),
+      coins: Math.max(0, Math.floor(Number(game.coins) || 0)),
+      player: {
+        x: Number(pPos?.x || 0),
+        y: Number(pPos?.y || 0),
+        z: Number(pPos?.z || 0),
+        moveYaw: Number(game.moveYaw || 0),
+        health: Number(game.player?.health ?? 100),
+        energy: Number(game.player?.energy ?? 25),
+        oxygen: Number(game.player?.oxygen ?? 100),
+        armor: Number(game.player?.armor ?? 0),
+        maxArmor: Number(game.player?.maxArmor ?? 0),
+        armorLevel: Number(game.player?.armorLevel ?? 0),
+        dead: Boolean(game.player?.dead),
+      },
+      inventory: {
+        selectedSlot: Number(game.inventory?.selectedSlot || 0),
+        slots: (game.inventory?.slots || []).map(cloneSlotEntry),
+      },
+      weapons: JSON.parse(JSON.stringify(game.weapons?.weaponStates || {})),
+    };
+  }
+
+  applyPlayerProfile(target, profile) {
+    if (!target || !profile || typeof profile !== 'object') return false;
+    if (profile.coins !== undefined) {
+      target.coins = Math.max(0, Math.floor(Number(profile.coins) || 0));
+    }
+    if (target.inventory && profile.inventory && Array.isArray(profile.inventory.slots)) {
+      for (let i = 0; i < target.inventory.totalSize; i += 1) {
+        target.inventory.slots[i] = cloneSlotEntry(profile.inventory.slots[i]);
+      }
+      const sel = Math.floor(Number(profile.inventory.selectedSlot) || 0);
+      target.inventory.selectedSlot = Math.max(0, Math.min(target.inventory.hotbarSize - 1, sel));
+    }
+    if (target.weapons && profile.weapons) {
+      for (const wid of ['rifle', 'pistol', 'tank']) {
+        const ws = profile.weapons[wid];
+        if (ws && target.weapons.weaponStates[wid]) {
+          target.weapons.weaponStates[wid].mag = Math.max(0, Number(ws.mag) || 0);
+          if (ws.mode) target.weapons.weaponStates[wid].mode = ws.mode;
+        }
+      }
+    }
+    if (target.player && profile.player) {
+      const sp = profile.player;
+      if (Number.isFinite(Number(sp.x)) && Number.isFinite(Number(sp.z))) {
+        const floorY = target.world ? target.world.getFloorY(Number(sp.x), Number(sp.z)) : 0;
+        target.player.mesh?.position?.set(Number(sp.x), Math.max(floorY, Number(sp.y) || floorY), Number(sp.z));
+      }
+      if (sp.moveYaw !== undefined) target.moveYaw = Number(sp.moveYaw) || 0;
+      target.player.health = Math.max(0, Math.min(target.player.maxHealth || 100, Number(sp.health ?? 100)));
+      target.player.energy = Math.max(0, Math.min(target.player.maxEnergy || 100, Number(sp.energy ?? 25)));
+      target.player.oxygen = Math.max(0, Math.min(target.player.maxOxygen || 100, Number(sp.oxygen ?? 100)));
+      target.player.armorLevel = Math.max(0, Math.min(3, Math.floor(Number(sp.armorLevel) || 0)));
+      target.player.maxArmor = Math.max(0, Math.round(Number(sp.maxArmor) || 0));
+      target.player.armor = Math.max(0, Math.min(target.player.maxArmor, Number(sp.armor ?? 0)));
+      target.player.dead = Boolean(sp.dead);
+    }
+    return true;
+  }
+
   /**
    * Restores a validated save payload onto live game entities & systems.
    */
@@ -473,6 +554,10 @@ export class SaveSystem {
           }
         }
       }
+      target.mpPeerProfiles =
+        data.mpPeerProfiles && typeof data.mpPeerProfiles === 'object'
+          ? JSON.parse(JSON.stringify(data.mpPeerProfiles))
+          : {};
     }
 
     // 5. Sand Collectors
@@ -588,6 +673,9 @@ export class SaveSystem {
         target.player.health = Math.max(1, Math.min(target.player.maxHealth, Number(data.player.health ?? 100)));
         target.player.energy = Math.max(0, Math.min(target.player.maxEnergy, Number(data.player.energy ?? 25)));
         target.player.oxygen = Math.max(0, Math.min(target.player.maxOxygen, Number(data.player.oxygen ?? 100)));
+        target.player.armorLevel = Math.max(0, Math.min(3, Math.floor(Number(data.player.armorLevel) || 0)));
+        target.player.maxArmor = Math.max(0, Math.round(Number(data.player.maxArmor) || 0));
+        target.player.armor = Math.max(0, Math.min(target.player.maxArmor, Number(data.player.armor ?? 0)));
         target.player.dead = Boolean(data.player.dead);
         const px = Number(data.player.x || 0);
         const pz = Number(data.player.z || 0);

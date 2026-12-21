@@ -1,0 +1,14 @@
+1) player after jump can stay on rock
+2) pirets can directly on tower without using stairs
+3) check and add backround muisics according plans
+4) for pirates and zombis when player comes to near first attack after 0.3 seconds so player can hit and run fastly
+5) for run faster in mobile add one button on top of joystic and whene player pull till that button then charecter start fast running forword like free fire controll
+6) remove toglle of restore button of hoy
+7) check with real game's like fs 25 and improve shop ui for mobile and desktop
+8) wheryfy all sounds and backround musics are realy make sense and player intress like real prodectu tester
+9) after death don't loos 10% items or 5 % etc just drop 10% items down and after player come closer he can get if player not come for more time like 5 minutes drop items get disapire 
+10) seed 1 bag can place 5 wheet plants
+11) add weast of 3 levels and this can protect player by buying from shop
+12) improve low ping issue
+13) still expanding island is not fun so fix problem with good idea
+14) find more issues like aboue and fix them i want you to deep test full game

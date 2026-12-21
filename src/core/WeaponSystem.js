@@ -164,13 +164,13 @@ export class WeaponSystem {
     if (this.reloadingWeaponId) return false;
     if (state.mag >= spec.magSize) return false;
     if (inventory.getItemCount(spec.ammoId) <= 0) {
-      this.sound?.playClick(260, 0.05);
+      this.sound?.combat?.playEmptyClick?.() ?? this.sound?.playClick(260, 0.05);
       return false;
     }
 
     this.reloadingWeaponId = weaponId;
     this.reloadTimer = spec.reloadTime;
-    this.sound?.playClick(520, 0.06);
+    this.sound?.combat?.playReload?.() ?? this.sound?.playClick(520, 0.06);
     return true;
   }
 
@@ -245,13 +245,13 @@ export class WeaponSystem {
             remotePlayerMeshes,
             pirateMeshes
           );
-          this.sound?.playGunshot(spec.id);
+          this.sound?.combat?.playGunshot?.(spec.id, muzzleWorldPos, camera?.position) ?? this.sound?.playGunshot(spec.id);
 
           const adsRecoilScale = adsActive ? 0.72 : 1.0;
           recoilPitch = spec.recoilPitch * adsRecoilScale;
           recoilYaw = (Math.random() - 0.5) * 2 * spec.recoilYaw * adsRecoilScale;
         } else if (!this.wasTriggerDown) {
-          this.sound?.playClick(240, 0.05);
+          this.sound?.combat?.playEmptyClick?.() ?? this.sound?.playClick(240, 0.05);
           this.startReload(weaponId, inventory);
         }
       }
@@ -447,8 +447,8 @@ export class WeaponSystem {
                   z: pirate.mesh.position.z,
                 };
                 this.sound?.playClick(res.headshot ? 1320 : 980, 0.045);
-                if (res.killed) this.sound?.playZombieDeath();
-                else this.sound?.playZombieHit();
+                if (res.killed) this.sound?.enemy?.playPirateDeath?.(pirate.mesh.position, this._prevPos) ?? this.sound?.playZombieDeath();
+                else this.sound?.enemy?.playPirateHit?.(pirate.mesh.position, this._prevPos) ?? this.sound?.playZombieHit();
               }
             } else if (zombie) {
               const res = zombie.takeDamage(
@@ -460,6 +460,7 @@ export class WeaponSystem {
                 latestHit = {
                   ...res,
                   type: 'zombie',
+                  zombieType: zombie.type || 'normal',
                   zombieNetId: zombie.netId || null,
                   damage: b.damage,
                   fromX: this._prevPos.x,
@@ -469,8 +470,8 @@ export class WeaponSystem {
                   z: zombie.mesh.position.z,
                 };
                 this.sound?.playClick(res.isHead ? 1320 : 980, 0.045);
-                if (res.killed) this.sound?.playZombieDeath();
-                else this.sound?.playZombieHit();
+                if (res.killed) this.sound?.enemy?.playZombieDeath?.(zombie.mesh.position, this._prevPos) ?? this.sound?.playZombieDeath();
+                else this.sound?.enemy?.playZombieHit?.(zombie.mesh.position, this._prevPos) ?? this.sound?.playZombieHit();
               }
             } else if (remotePeerId) {
               const isHead = Boolean(hitObj.object.userData.isHead);
@@ -494,6 +495,9 @@ export class WeaponSystem {
                 y: hitObj.point.y,
                 z: hitObj.point.z,
               });
+              this.sound?.combat?.playBulletImpact?.('wood', hitObj.point, this._prevPos);
+            } else {
+              this.sound?.combat?.playBulletImpact?.('stone', hitObj.point, this._prevPos);
             }
           }
           hit = true;

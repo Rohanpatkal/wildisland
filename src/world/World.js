@@ -156,6 +156,7 @@ export class World {
     this.fences = [];
     this.saplings = [];
     this.decoStones = [];
+    this.rockPlatforms = [];
     this.silos = [];
     this.nextFenceId = 1;
     this.nextDecoId = 1;
@@ -332,6 +333,7 @@ export class World {
       const node = new ResourceNode('stone', x, y, z, mesh, 0.9 * scale);
       this.resourceNodes.push(node);
       this.obstacles.push(node.collider);
+      this.rockPlatforms.push(node.collider);
     }
 
     for (const [x, z, scale] of GOLD_SPOTS) {
@@ -346,6 +348,7 @@ export class World {
       const node = new ResourceNode('gold', x, y, z, mesh, 0.9 * scale);
       this.resourceNodes.push(node);
       this.obstacles.push(node.collider);
+      this.rockPlatforms.push(node.collider);
     }
 
     this._populateCoastalNature();
@@ -367,7 +370,15 @@ export class World {
         model.rotation.y = a * 2.1;
         this.scene.add(model);
         this._registerObstacleMeshes(model);
-        this.obstacles.push({ x, z, radius: 0.75 * scale, ignoreVehicleCollision: true });
+        const coastCol = {
+          x,
+          z,
+          radius: 0.75 * scale,
+          rockTopY: Number((y + 0.68 * scale).toFixed(2)),
+          ignoreVehicleCollision: true,
+        };
+        this.obstacles.push(coastCol);
+        this.rockPlatforms.push(coastCol);
       }
     }
 
@@ -1164,6 +1175,7 @@ export class World {
       }
       this.resourceNodes.push(node);
       this.obstacles.push(node.collider);
+      this.rockPlatforms.push(node.collider);
     }
   }
 
@@ -1378,7 +1390,43 @@ export class World {
       }
     }
 
+    if (refY !== null) {
+      for (let i = 0; i < this.rockPlatforms.length; i += 1) {
+        const rp = this.rockPlatforms[i];
+        if (!rp || rp.radius <= 0 || rp.rockTopY === undefined) continue;
+        const dx = x - rp.x;
+        const dz = z - rp.z;
+        const standR = rp.radius * 0.95;
+        if (dx * dx + dz * dz <= standR * standR && refY >= rp.rockTopY - 0.56) {
+          baseH = Math.max(baseH, rp.rockTopY);
+        }
+      }
+    }
+
     return baseH;
+  }
+
+  /**
+   * Returns ground surface material type ('wood' | 'stone' | 'sand' | 'grass') at world XZ/Y.
+   */
+  getSurfaceAt(x, z, y = 0) {
+    if (Math.abs(x - DOCK_SPOT.x) <= 1.72 && z >= DOCK_SPOT.z - 5.2 && z <= DOCK_SPOT.z + 4.8) {
+      return 'wood';
+    }
+    const tBaseY = this.watchtowerBaseY || 0;
+    if (y >= tBaseY + 0.35 && Math.hypot(x - WATCHTOWER_SPOT.x, z - WATCHTOWER_SPOT.z) <= 5.2) {
+      return 'wood';
+    }
+    if (Math.hypot(x - VOLCANO_ISLAND.centerX, z - VOLCANO_ISLAND.centerZ) <= VOLCANO_ISLAND.baseRadius + 1.5) {
+      return 'stone';
+    }
+    const distCenter = Math.hypot(x, z);
+    const angle = Math.atan2(z, x);
+    const coastR = getCoastRadius(angle, this.islandRadius);
+    if (distCenter >= coastR - GAME_SETTINGS.world.beachWidth - 1.2) {
+      return 'sand';
+    }
+    return 'grass';
   }
 
   /**
@@ -1849,8 +1897,15 @@ export class World {
         this.obstacleMeshes.push(child);
       }
     });
-    const col = { x, z, radius: 0.72 * scale, decoStoneId: id };
+    const col = {
+      x,
+      z,
+      radius: 0.72 * scale,
+      rockTopY: Number((y + 0.68 * scale).toFixed(2)),
+      decoStoneId: id,
+    };
     this.obstacles.push(col);
+    this.rockPlatforms.push(col);
     this.obstacleGrid.insert(col);
     const stone = { id, x, z, mesh, col, meshChildren };
     this.decoStones.push(stone);
@@ -1961,11 +2016,12 @@ export class World {
     this.obstacles = this.obstacles.filter((o) => o.decoStoneId !== stone.id);
     const removedSet = new Set(stone.meshChildren);
     this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
+    this.rockPlatforms = this.rockPlatforms.filter((rp) => rp !== stone.col);
     this.decoStones.splice(bestIdx, 1);
     return true;
   }
 
-  update(dt, elapsed, playerPos, reducedMotion, cameraPos = null) {
+  update(dt, elapsed, playerPos, reducedMotion, cameraPos = null, options = null) {
     if (!reducedMotion) {
       this._waterNormalTick += 1;
       if (this.waterMesh && this.waterBaseY) {
@@ -2032,8 +2088,12 @@ export class World {
     const collected = [];
     for (let i = this.drops.length - 1; i >= 0; i -= 1) {
       const drop = this.drops[i];
-      if (drop.update(dt, elapsed, playerPos, reducedMotion)) {
+      const picked = drop.update(dt, elapsed, playerPos, reducedMotion, Boolean(options?.canCollectDrops ?? true));
+      if (picked) {
         collected.push({ uid: drop.uid, id: drop.itemId, count: drop.count });
+        this.scene.remove(drop.mesh);
+        this.drops.splice(i, 1);
+      } else if (drop.expired) {
         this.scene.remove(drop.mesh);
         this.drops.splice(i, 1);
       }
@@ -2094,6 +2154,7 @@ export class World {
       this.obstacleMeshes = this.obstacleMeshes.filter((m) => !removedSet.has(m));
     }
     this.decoStones = [];
+    this.rockPlatforms = this.rockPlatforms.filter((rp) => rp.decoStoneId === undefined);
     for (const silo of this.silos) {
       this.scene.remove(silo.mesh);
       const removedSet = new Set(silo.meshChildren);
@@ -2130,12 +2191,13 @@ export class World {
       decoStones: this.decoStones.map((d) => ({ x: d.x, z: d.z })),
       silos: this.silos.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw })),
       drops: this.drops
-        .filter((d) => !d.collected)
+        .filter((d) => !d.collected && !d.expired)
         .map((d) => ({
           itemId: d.itemId,
           count: d.count,
           x: d.mesh.position.x,
           z: d.mesh.position.z,
+          ttl: d.ttl > 0 ? Number(d.ttl.toFixed(1)) : 0,
         })),
     };
   }
@@ -2232,7 +2294,8 @@ export class World {
     if (Array.isArray(state.drops)) {
       for (const dr of state.drops) {
         if (dr?.itemId && dr.count > 0) {
-          this.spawnDrop(dr.itemId, Number(dr.count), Number(dr.x), Number(dr.z));
+          const ttl = Number(dr.ttl) > 0 ? Number(dr.ttl) : 0;
+          this.spawnDrop(dr.itemId, Number(dr.count), Number(dr.x), Number(dr.z), null, ttl > 0 ? { ttl } : null);
         }
       }
     }

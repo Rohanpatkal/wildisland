@@ -52,7 +52,20 @@ const seedShopItem = SHOP_CATALOG.find((i) => i.id === 'wheatseed');
 assert.equal(seedShopItem?.price, 2);
 assert.equal(SELL_VALUES.crop, seedShopItem.price * 3, 'Normal wheat sell price must be 3x seed bag price');
 assert.equal(SHOP_CATEGORIES.length, 8);
-assert.equal(SHOP_CATALOG.length, 40);
+assert.equal(SHOP_CATALOG.length, 43);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'vest1')?.unlockLevel, 1);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'vest2')?.unlockLevel, 2);
+assert.equal(SHOP_CATALOG.find((i) => i.id === 'vest3')?.unlockLevel, 3);
+const seedInv = new Inventory();
+seedInv.addItem('wheatseed', 1);
+assert.equal(seedInv.slots[0]?.seeds, 5, '1 Wheat Seed Bag must hold 5 planting charges');
+seedInv.selectSlot(0);
+for (let c = 0; c < 4; c += 1) {
+  assert.equal(seedInv.consumeSelectedSeed(5)?.consumed, true);
+}
+assert.equal(seedInv.slots[0]?.seeds, 1);
+assert.equal(seedInv.consumeSelectedSeed(5)?.consumed, true);
+assert.equal(seedInv.slots[0], null, '5th planted crop should consume the Wheat Seed Bag');
 assert.equal(SHOP_CATALOG.find((i) => i.id === 'hammer')?.unlockLevel, 1);
 assert.equal(STORE_LEVELS.length, 3);
 assert.equal(STORE_LEVELS[1].upgradeCost, 500);
