@@ -63,6 +63,10 @@ export class ResourceNode {
     this.shakeTimer = 0;
     this.baseRotZ = mesh.rotation.z;
     this.collider = { x, z, radius };
+    if (type === 'stone' || type === 'gold') {
+      const rockScale = Math.max(0.5, radius / 0.9);
+      this.collider.rockTopY = Number((y + 0.72 * rockScale).toFixed(2));
+    }
   }
 
   canHarvestWith(toolId) {
@@ -136,6 +140,8 @@ export class ResourceDrop {
     this.targetX = x;
     this.targetZ = z;
     this.collected = false;
+    this.expired = false;
+    this.ttl = Number(opts?.ttl) > 0 ? Number(opts.ttl) : 0;
     this.phase = Math.random() * Math.PI * 2;
     this.pickupDelay = Number(opts?.pickupDelay || 0);
     this.throwElapsed = 0;
@@ -156,8 +162,19 @@ export class ResourceDrop {
     this.mesh.castShadow = true;
   }
 
-  update(dt, elapsed, playerPos, reducedMotion) {
-    if (this.collected) return false;
+  update(dt, elapsed, playerPos, reducedMotion, canCollect = true) {
+    if (this.collected || this.expired) return false;
+    if (this.ttl > 0) {
+      this.ttl = Math.max(0, this.ttl - dt);
+      if (this.ttl <= 0) {
+        this.expired = true;
+        return false;
+      }
+      if (this.ttl < 20 && !reducedMotion) {
+        const pulse = 0.68 + 0.32 * Math.abs(Math.sin(elapsed * 8));
+        this.mesh.scale.setScalar(pulse);
+      }
+    }
     if (this.pickupDelay > 0) {
       this.pickupDelay = Math.max(0, this.pickupDelay - dt);
     }
@@ -172,7 +189,7 @@ export class ResourceDrop {
       this.mesh.rotation.y += dt * 2.2;
       this.mesh.position.y = this.baseY + Math.sin(elapsed * 3.0 + this.phase) * 0.1;
     }
-    if (this.pickupDelay > 0) return false;
+    if (this.pickupDelay > 0 || !canCollect || !playerPos) return false;
     const dx = playerPos.x - this.mesh.position.x;
     const dz = playerPos.z - this.mesh.position.z;
     if (dx * dx + dz * dz <= 1.65 * 1.65) {

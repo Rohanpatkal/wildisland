@@ -10,6 +10,7 @@ export class InputManager {
     this.touchButtons = new Set();
     this.touchJustPressed = new Set();
     this.touchMove = { forward: 0, right: 0 };
+    this.touchSprintLocked = false;
     this.touchAimToggle = false;
     this.cameraTouch = null;
 
@@ -131,6 +132,14 @@ export class InputManager {
     this.touchMove.right = Math.max(-1, Math.min(1, Number(right) || 0));
   }
 
+  setTouchSprintLock(locked) {
+    this.touchSprintLocked = Boolean(locked);
+  }
+
+  setTouchSteer(right = 0) {
+    this.touchMove.right = Math.max(-1, Math.min(1, Number(right) || 0));
+  }
+
   setTouchHold(name, active) {
     if (active) this.touchButtons.add(name);
     else this.touchButtons.delete(name);
@@ -155,6 +164,7 @@ export class InputManager {
     this.touchJustPressed.clear();
     this.touchMove.forward = 0;
     this.touchMove.right = 0;
+    this.touchSprintLocked = false;
     this.touchAimToggle = false;
     this.cameraTouch = null;
   }
@@ -237,7 +247,8 @@ export class InputManager {
     const pedalRight =
       (this.touchButtons.has('steerRight') ? 1 : 0) - (this.touchButtons.has('steerLeft') ? 1 : 0);
 
-    const forward = Math.max(-1, Math.min(1, kbForward + this.touchMove.forward + pedalForward));
+    const lockForward = this.touchSprintLocked ? 1 : 0;
+    const forward = Math.max(-1, Math.min(1, kbForward + (this.touchMove.forward || lockForward) + pedalForward));
     const right = Math.max(-1, Math.min(1, kbRight + this.touchMove.right + pedalRight));
 
     return { forward, right };
@@ -286,6 +297,7 @@ export class InputManager {
 
   isSprinting() {
     return (
+      this.touchSprintLocked ||
       this.isDown('ShiftLeft') ||
       this.isDown('ShiftRight') ||
       this.touchButtons.has('sprint') ||

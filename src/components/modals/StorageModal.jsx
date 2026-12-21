@@ -1,5 +1,6 @@
 import React from 'react';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
+import { ItemIcon } from '../common/ItemIcon.jsx';
 import { Modal } from '../common/Modal.jsx';
 
 const SILO_SPECS = [
@@ -41,7 +42,7 @@ export function StorageModal() {
             <div key={s.id} className="silo-simple-row">
               <div className="silo-item-info">
                 <span className="silo-item-name">
-                  {s.icon} {s.label}
+                  <ItemIcon itemId={s.id} icon={s.icon} size="1.25em" /> {s.label}
                 </span>
                 <span className="silo-item-counts">
                   Silo <strong>{storedCount}</strong> · Bag <strong>{bagCount}</strong>

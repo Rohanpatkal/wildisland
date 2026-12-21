@@ -1,4 +1,5 @@
 import { defaultConfigManager } from './ConfigManager.js';
+import { AUDIO_DEFAULTS, clamp01 } from '../audio/AudioConfig.js';
 
 export const SETTINGS_STORAGE_KEY = 'wildland_user_settings_v1';
 
@@ -92,6 +93,7 @@ export function createDefaultSettings() {
       buttonOpacity: 0.92,
       offsets: JSON.parse(JSON.stringify(CONTROL_LAYOUT_PRESETS.classic.offsets)),
     },
+    audio: { ...AUDIO_DEFAULTS },
   };
 }
 
@@ -134,6 +136,7 @@ export class SettingsManager {
     const g = incoming.graphics || {};
     const s = incoming.sensitivity || {};
     const c = incoming.controls || {};
+    const a = incoming.audio || {};
 
     const offsets = { ...base.controls.offsets };
     if (c.offsets && typeof c.offsets === 'object') {
@@ -172,6 +175,13 @@ export class SettingsManager {
         buttonScale: clamp(c.buttonScale, 0.75, 1.35, base.controls.buttonScale),
         buttonOpacity: clamp(c.buttonOpacity, 0.35, 1.0, base.controls.buttonOpacity),
         offsets,
+      },
+      audio: {
+        master: clamp01(a.master, base.audio.master),
+        music: clamp01(a.music, base.audio.music),
+        sfx: clamp01(a.sfx, base.audio.sfx),
+        environment: clamp01(a.environment, base.audio.environment),
+        muted: a.muted !== undefined ? Boolean(a.muted) : Boolean(base.audio.muted),
       },
     };
   }

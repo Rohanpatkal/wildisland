@@ -30,8 +30,8 @@ export function AdminModal() {
             <code>npm run admin</code>.
           </p>
         </div>
-        <button id="admin-close" className="hud-button" type="button" onClick={() => actions.onToggleAdmin?.()}>
-          Close (F9 / Esc)
+        <button id="admin-close" className="hud-button modal-close-btn" type="button" onClick={() => actions.onToggleAdmin?.()}>
+          ✕ Close
         </button>
       </div>
 

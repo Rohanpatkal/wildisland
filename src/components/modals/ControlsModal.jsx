@@ -79,7 +79,7 @@ export function ControlsModal() {
         <div className="controls-header-actions">
           <button
             id="controls-back"
-            className="secondary-button menu-opt-btn"
+            className="secondary-button menu-opt-btn modal-close-btn"
             type="button"
             onClick={() => actions.onBackToMenuFromControls?.()}
           >
@@ -87,11 +87,11 @@ export function ControlsModal() {
           </button>
           <button
             id="controls-close"
-            className="hud-button"
+            className="hud-button modal-close-btn"
             type="button"
             onClick={() => actions.onToggleControls?.()}
           >
-            Close (Esc)
+            ✕ Close
           </button>
         </div>
       </div>

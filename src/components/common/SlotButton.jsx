@@ -23,10 +23,14 @@ export function SlotButton({
 
   const hasWaterLimit = Boolean(entry?.meta?.maxWater);
   const waterCur = hasWaterLimit ? (entry.water ?? entry.meta.maxWater) : 0;
+  const hasSeedCharges = entry?.id === 'wheatseed' && Number.isFinite(entry?.seeds) && entry.seeds < 5;
+  const totalSeedPlants = entry?.id === 'wheatseed' ? (entry.count - 1) * 5 + (entry.seeds ?? 5) : 0;
   const slotLabel = entry?.meta?.name
     ? hasWaterLimit
       ? `${entry.meta.name} (${waterCur}/${entry.meta.maxWater} water)`
-      : `${entry.meta.name}${entry.count > 1 ? ` x${entry.count}` : ''}`
+      : entry?.id === 'wheatseed'
+        ? `${entry.meta.name} (${totalSeedPlants} plants)`
+        : `${entry.meta.name}${entry.count > 1 ? ` x${entry.count}` : ''}`
     : `Empty slot ${index + 1}`;
 
   return (
@@ -48,6 +52,10 @@ export function SlotButton({
           {hasWaterLimit ? (
             <span className={`slot-count slot-water${waterCur <= 0 ? ' is-empty' : ''}`}>
               {waterCur}/{entry.meta.maxWater}
+            </span>
+          ) : entry.id === 'wheatseed' ? (
+            <span className="slot-count" title={`${totalSeedPlants} wheat plants left`}>
+              {hasSeedCharges ? `${totalSeedPlants}s` : entry.count}
             </span>
           ) : entry.count > 1 ? (
             <span className="slot-count">{entry.count}</span>

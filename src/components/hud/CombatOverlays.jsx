@@ -10,6 +10,7 @@ export function CombatOverlays() {
   const weapon = useUISlice('weapon');
   const crosshair = useUISlice('crosshair');
   const hitMarker = useUISlice('hitMarker');
+  const damageFlash = useUISlice('damageFlash');
   const interactPrompt = useUISlice('interactPrompt');
   const banner = useUISlice('banner');
   const farmHud = useUISlice('farmHud');
@@ -31,6 +32,11 @@ export function CombatOverlays() {
   return (
     <>
       <div id="underwater-tint" className="underwater-tint" aria-hidden="true" hidden={!vitals.underwater} />
+      <div
+        id="damage-vignette"
+        className={`damage-vignette${damageFlash.active ? ' is-active' : ''}`}
+        aria-hidden="true"
+      />
 
       <div id="status-banner" className="banner" role="status" aria-live="polite" hidden={!banner.visible}>
         {banner.message}
@@ -48,6 +54,9 @@ export function CombatOverlays() {
           height={168}
         />
         <span className="radar-dir radar-n">N</span>
+        <span className="radar-dir radar-e">E</span>
+        <span className="radar-dir radar-s">S</span>
+        <span className="radar-dir radar-w">W</span>
       </aside>
 
       <div
@@ -73,6 +82,11 @@ export function CombatOverlays() {
         <span />
         <span />
         <span />
+        {hitMarker.damage > 0 ? (
+          <strong className={`hit-damage-pop${hitMarker.isHead ? ' is-head' : ''}`}>
+            {hitMarker.isHead ? `CRIT -${hitMarker.damage}` : `-${hitMarker.damage}`}
+          </strong>
+        ) : null}
       </div>
 
       {weapon ? (

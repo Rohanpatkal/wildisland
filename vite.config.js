@@ -237,6 +237,23 @@ export default defineConfig({
         main: path.resolve(ROOT_DIR, 'index.html'),
         admin: path.resolve(ROOT_DIR, 'admin.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three-vendor';
+          if (id.includes('node_modules/react')) return 'react-vendor';
+          if (
+            id.includes('node_modules/peerjs') ||
+            id.includes('node_modules/webrtc') ||
+            id.includes('node_modules/mqtt') ||
+            id.includes('src/multiplayer/')
+          ) {
+            return 'net-vendor';
+          }
+          if (id.includes('/data/') || id.includes('\\data\\')) return 'game-data';
+          if (id.includes('/src/world/') || id.includes('\\src\\world\\')) return 'world-engine';
+          return undefined;
+        },
+      },
     },
   },
 });

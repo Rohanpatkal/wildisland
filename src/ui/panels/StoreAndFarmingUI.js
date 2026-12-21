@@ -38,8 +38,8 @@ export const STORE_MASTER_MENUS = [
     id: 'defence',
     icon: '🛡️',
     label: 'Defence',
-    subtitle: 'Weapons, Ammo & Combat Vehicles',
-    itemIds: ['pistol', 'ammo9', 'rifle', 'ammo556', 'vehicle', 'tank'],
+    subtitle: 'Armor Vests, Weapons, Ammo & Combat Vehicles',
+    itemIds: ['vest1', 'vest2', 'vest3', 'pistol', 'ammo9', 'rifle', 'ammo556', 'vehicle', 'tank'],
   },
   {
     id: 'tools',

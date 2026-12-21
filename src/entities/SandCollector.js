@@ -9,8 +9,8 @@ export const SAND_COLLECTOR_LEVELS = {
   1: {
     level: 1,
     name: 'Timber Steam Dredger',
-    maxFuel: 100, // 2 Wood logs (50% per Wood) — fills entire 4.5m cycle at once
-    cycleSeconds: 270, // 4 min 30 sec gradual island expansion
+    maxFuel: 100, // 2 Wood logs (50% per Wood) — fills entire 75s cycle at once
+    cycleSeconds: 75, // 1 min 15 sec exciting coastal reclaim cycle
     animSpeedMult: 1.0,
     upgradeCost: { wood: 4, stone: 3 },
     accentHex: 0xb87333,
@@ -19,7 +19,7 @@ export const SAND_COLLECTOR_LEVELS = {
     level: 2,
     name: 'Copper-Plated Dredger',
     maxFuel: 200, // 4 Wood logs storage
-    cycleSeconds: 180, // 3 min 00 sec (1.5x faster)
+    cycleSeconds: 52, // ~52 sec (1.45x faster)
     animSpeedMult: 1.38,
     upgradeCost: { stone: 5, gold: 2 },
     accentHex: 0x38bdf8,
@@ -28,7 +28,7 @@ export const SAND_COLLECTOR_LEVELS = {
     level: 3,
     name: 'Turbo Titan Dredger',
     maxFuel: 300, // 6 Wood logs storage
-    cycleSeconds: 120, // 2 min 00 sec (2.25x faster)
+    cycleSeconds: 34, // 34 sec turbo dredging
     animSpeedMult: 1.85,
     upgradeCost: null,
     accentHex: 0xfacc15,
@@ -418,6 +418,7 @@ export class SandCollector {
   update(dt, reducedMotion = false) {
     let justFinished = false;
     let stepExpansion = null;
+    let dredgingLoot = null;
 
     if (!this.completed && this.fuel > 0 && this.sandProgress < 100) {
       this.fuel = Math.max(0, this.fuel - this.fuelDrainPerSec * dt);
@@ -437,6 +438,13 @@ export class SandCollector {
           width: 0.48,
           level: Math.min(3, this.expansionsDone + 1),
         };
+        if (reachedStep === 2) {
+          dredgingLoot = { itemId: 'coin', count: 3 + this.level, label: 'Sea Coins Washed Ashore!' };
+        } else if (reachedStep === 4) {
+          dredgingLoot = { itemId: 'stone', count: 2, label: 'Dredged Sea Boulders!' };
+        } else if (reachedStep === 6) {
+          dredgingLoot = { itemId: 'wheatseed', count: 1, label: 'Watertight Seed Crate Found!' };
+        }
       }
 
       if (this.sandProgress >= 100) {
@@ -468,7 +476,7 @@ export class SandCollector {
     } else {
       this._syncVisualState(0, false);
     }
-    return { justFinished, stepExpansion };
+    return { justFinished, stepExpansion, dredgingLoot };
   }
 }
 

@@ -33,6 +33,20 @@ export class TouchControlsUI {
     this.uiConfig = uiConfig;
     this.isEditingLayout = isEditingLayoutFn;
     this.bound = false;
+    this._cleanups = [];
+  }
+
+  /**
+   * Removes all element and global listeners registered by `bindInput`.
+   */
+  destroy() {
+    this._resetJoysticks?.();
+    this._input?.clearTouchInput?.();
+    for (let i = 0; i < this._cleanups.length; i += 1) {
+      this._cleanups[i]();
+    }
+    this._cleanups.length = 0;
+    this.bound = false;
   }
 
   /**
@@ -40,22 +54,56 @@ export class TouchControlsUI {
    * @param {import('../../core/InputManager.js').InputManager} input
    */
   bindInput(input) {
-    if (!input || this.bound) return;
+    if (!input) return;
+    if (this.bound) {
+      if (this._input === input) return;
+      this.destroy();
+    }
     this.bound = true;
+
+    const win = typeof window !== 'undefined' ? window : null;
+    const doc = typeof document !== 'undefined' ? document : null;
+    const listen = (target, type, handler, opts) => {
+      if (!target?.addEventListener) return;
+      target.addEventListener(type, handler, opts);
+      this._cleanups.push(() => target.removeEventListener?.(type, handler, opts));
+    };
 
     const r = this.refs;
     this._input = input;
     let joyTouchId = null;
     let joyMouseDown = false;
+    let sprintLocked = false;
     let steerTouchId = null;
     let steerMouseDown = false;
     const maxRadius = this.uiConfig?.joystickMaxRadiusPx ?? 44;
     const steerRadius = this.uiConfig?.steerJoystickMaxRadiusPx ?? 40;
 
-    const resetJoy = () => {
+    const setSprintLockUI = (locked) => {
+      sprintLocked = Boolean(locked);
+      input.setTouchSprintLock?.(sprintLocked);
+      r.joyBaseEl?.classList?.toggle('is-sprint-locked', sprintLocked);
+      r.sprintLockEl?.classList?.toggle('is-active', sprintLocked);
+      if (sprintLocked && r.joyKnobEl) {
+        r.joyKnobEl.style.transform = `translate(0px, ${(-maxRadius * 0.92).toFixed(1)}px)`;
+      }
+    };
+
+    const resetJoy = ({ keepLock = false } = {}) => {
       joyTouchId = null;
       joyMouseDown = false;
+      if (keepLock && sprintLocked) {
+        input.setTouchMove(1, 0);
+        r.joyBaseEl?.classList?.add('is-sprinting');
+        r.joyBaseEl?.classList?.remove('is-sprint-ready');
+        if (r.joyKnobEl) {
+          r.joyKnobEl.style.transform = `translate(0px, ${(-maxRadius * 0.92).toFixed(1)}px)`;
+        }
+        return;
+      }
+      setSprintLockUI(false);
       input.setTouchMove(0, 0);
+      r.joyBaseEl?.classList?.remove('is-sprinting', 'is-sprint-ready');
       if (r.joyKnobEl) {
         r.joyKnobEl.style.transform = 'translate(0px, 0px)';
       }
@@ -64,7 +112,7 @@ export class TouchControlsUI {
     const resetSteer = () => {
       steerTouchId = null;
       steerMouseDown = false;
-      input.setTouchMove(0, 0);
+      input.setTouchSteer(0);
       if (r.vehSteerKnobEl) {
         r.vehSteerKnobEl.style.transform = 'translate(0px, 0px)';
       }
@@ -81,7 +129,11 @@ export class TouchControlsUI {
       const rect = r.joyBaseEl.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
-      let { dx, dy } = mapTouchToGameAxes(clientX - cx, clientY - cy, isCssLandscapeRotated());
+      const mapped = mapTouchToGameAxes(clientX - cx, clientY - cy, isCssLandscapeRotated());
+      let dx = mapped.dx;
+      let dy = mapped.dy;
+      const rawDy = dy;
+      const rawDx = dx;
       const dist = Math.hypot(dx, dy);
       if (dist > maxRadius) {
         const s = maxRadius / dist;
@@ -91,6 +143,15 @@ export class TouchControlsUI {
       if (r.joyKnobEl) {
         r.joyKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
       }
+      // Show Sprint Lock badge above joystick when pulling upward; lock when pulled past the upper edge
+      const pullingUp = rawDy < -maxRadius * 0.35;
+      r.joyBaseEl.classList?.toggle('is-sprint-ready', pullingUp);
+      if (rawDy <= -maxRadius * 1.05 && Math.abs(rawDx) <= maxRadius * 0.85) {
+        setSprintLockUI(true);
+      } else if (sprintLocked && rawDy > -maxRadius * 0.22) {
+        setSprintLockUI(false);
+      }
+      r.joyBaseEl.classList?.toggle('is-sprinting', sprintLocked || Math.min(1, dist / maxRadius) >= 0.85);
       input.setTouchMove(-dy / maxRadius, dx / maxRadius);
     };
 
@@ -104,12 +165,13 @@ export class TouchControlsUI {
       if (r.vehSteerKnobEl) {
         r.vehSteerKnobEl.style.transform = `translate(${dx.toFixed(1)}px, 0px)`;
       }
-      // Horizontal steering only; forward/backward comes strictly from right throttle pill
-      input.setTouchMove(0, dx / steerRadius);
+      // Horizontal steering only; preserves forward axis while FS16 throttle handles gas/reverse
+      input.setTouchSteer(dx / steerRadius);
     };
 
     if (r.joyBaseEl) {
-      r.joyBaseEl.addEventListener(
+      listen(
+        r.joyBaseEl,
         'touchstart',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -122,7 +184,8 @@ export class TouchControlsUI {
         },
         { passive: false }
       );
-      r.joyBaseEl.addEventListener(
+      listen(
+        r.joyBaseEl,
         'touchmove',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -137,32 +200,54 @@ export class TouchControlsUI {
         { passive: false }
       );
       const endJoy = (e) => {
+        if (joyTouchId === null) return;
         for (const t of e.changedTouches) {
           if (t.identifier === joyTouchId) {
-            if (e.cancelable) e.preventDefault();
-            resetJoy();
+            if (e.cancelable && e.target === r.joyBaseEl) e.preventDefault();
+            resetJoy({ keepLock: true });
             break;
           }
         }
       };
-      r.joyBaseEl.addEventListener('touchend', endJoy, { passive: false });
-      r.joyBaseEl.addEventListener('touchcancel', endJoy, { passive: false });
-      r.joyBaseEl.addEventListener('mousedown', (e) => {
+      if (r.sprintLockEl) {
+        listen(
+          r.sprintLockEl,
+          'touchstart',
+          (e) => {
+            if (this.isEditingLayout()) return;
+            if (e.cancelable) e.preventDefault();
+            if (sprintLocked) {
+              setSprintLockUI(false);
+              resetJoy({ keepLock: false });
+            } else {
+              setSprintLockUI(true);
+              resetJoy({ keepLock: true });
+            }
+          },
+          { passive: false }
+        );
+      }
+      listen(r.joyBaseEl, 'touchend', endJoy, { passive: false });
+      listen(r.joyBaseEl, 'touchcancel', () => resetJoy({ keepLock: false }), { passive: false });
+      listen(win, 'touchend', endJoy, { passive: true });
+      listen(win, 'touchcancel', () => resetJoy({ keepLock: false }), { passive: true });
+      listen(r.joyBaseEl, 'mousedown', (e) => {
         if (this.isEditingLayout()) return;
         e.preventDefault();
         joyMouseDown = true;
         updateJoyPoint(e.clientX, e.clientY);
       });
-      window.addEventListener('mousemove', (e) => {
+      listen(win, 'mousemove', (e) => {
         if (joyMouseDown) updateJoyPoint(e.clientX, e.clientY);
       });
-      window.addEventListener('mouseup', () => {
-        if (joyMouseDown) resetJoy();
+      listen(win, 'mouseup', () => {
+        if (joyMouseDown) resetJoy({ keepLock: true });
       });
     }
 
     if (r.vehSteerBaseEl) {
-      r.vehSteerBaseEl.addEventListener(
+      listen(
+        r.vehSteerBaseEl,
         'touchstart',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -175,7 +260,8 @@ export class TouchControlsUI {
         },
         { passive: false }
       );
-      r.vehSteerBaseEl.addEventListener(
+      listen(
+        r.vehSteerBaseEl,
         'touchmove',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -190,26 +276,29 @@ export class TouchControlsUI {
         { passive: false }
       );
       const endSteer = (e) => {
+        if (steerTouchId === null) return;
         for (const t of e.changedTouches) {
           if (t.identifier === steerTouchId) {
-            if (e.cancelable) e.preventDefault();
+            if (e.cancelable && e.target === r.vehSteerBaseEl) e.preventDefault();
             resetSteer();
             break;
           }
         }
       };
-      r.vehSteerBaseEl.addEventListener('touchend', endSteer, { passive: false });
-      r.vehSteerBaseEl.addEventListener('touchcancel', endSteer, { passive: false });
-      r.vehSteerBaseEl.addEventListener('mousedown', (e) => {
+      listen(r.vehSteerBaseEl, 'touchend', endSteer, { passive: false });
+      listen(r.vehSteerBaseEl, 'touchcancel', endSteer, { passive: false });
+      listen(win, 'touchend', endSteer, { passive: true });
+      listen(win, 'touchcancel', endSteer, { passive: true });
+      listen(r.vehSteerBaseEl, 'mousedown', (e) => {
         if (this.isEditingLayout()) return;
         e.preventDefault();
         steerMouseDown = true;
         updateSteerPoint(e.clientX, e.clientY);
       });
-      window.addEventListener('mousemove', (e) => {
+      listen(win, 'mousemove', (e) => {
         if (steerMouseDown) updateSteerPoint(e.clientX, e.clientY);
       });
-      window.addEventListener('mouseup', () => {
+      listen(win, 'mouseup', () => {
         if (steerMouseDown) resetSteer();
       });
     }
@@ -223,7 +312,8 @@ export class TouchControlsUI {
         btn.classList.toggle('is-active', isHeld);
         input.setTouchHold(holdName, isHeld);
       };
-      btn.addEventListener(
+      listen(
+        btn,
         'touchstart',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -234,13 +324,20 @@ export class TouchControlsUI {
         { passive: false }
       );
       const onTouchEnd = (e) => {
-        if (e.cancelable) e.preventDefault();
-        for (const t of e.changedTouches) activeTouchIds.delete(t.identifier);
-        syncHold();
+        let changed = false;
+        for (const t of e.changedTouches) {
+          if (activeTouchIds.delete(t.identifier)) changed = true;
+        }
+        if (changed) {
+          if (e.cancelable && e.target === btn) e.preventDefault();
+          syncHold();
+        }
       };
-      btn.addEventListener('touchend', onTouchEnd, { passive: false });
-      btn.addEventListener('touchcancel', onTouchEnd, { passive: false });
-      btn.addEventListener('mousedown', (e) => {
+      listen(btn, 'touchend', onTouchEnd, { passive: false });
+      listen(btn, 'touchcancel', onTouchEnd, { passive: false });
+      listen(win, 'touchend', onTouchEnd, { passive: true });
+      listen(win, 'touchcancel', onTouchEnd, { passive: true });
+      listen(btn, 'mousedown', (e) => {
         if (this.isEditingLayout()) return;
         e.preventDefault();
         mouseActive = true;
@@ -251,16 +348,16 @@ export class TouchControlsUI {
         mouseActive = false;
         syncHold();
       };
-      btn.addEventListener('mouseup', onMouseEnd);
-      btn.addEventListener('mouseleave', onMouseEnd);
-      window.addEventListener('mouseup', onMouseEnd);
+      listen(btn, 'mouseup', onMouseEnd);
+      listen(btn, 'mouseleave', onMouseEnd);
+      listen(win, 'mouseup', onMouseEnd);
       const resetThisHold = () => {
         activeTouchIds.clear();
         mouseActive = false;
         syncHold();
       };
       activeResetFns.push(resetThisHold);
-      window.addEventListener('blur', resetThisHold);
+      listen(win, 'blur', resetThisHold);
     };
 
     const bindTap = (btn, keyCode) => {
@@ -270,8 +367,8 @@ export class TouchControlsUI {
         if (e.cancelable) e.preventDefault();
         input.triggerTouchKey(keyCode);
       };
-      btn.addEventListener('touchstart', fireTap, { passive: false });
-      btn.addEventListener('click', (e) => {
+      listen(btn, 'touchstart', fireTap, { passive: false });
+      listen(btn, 'click', (e) => {
         if (this.isEditingLayout()) return;
         if (e.detail > 0) input.triggerTouchKey(keyCode);
       });
@@ -288,7 +385,15 @@ export class TouchControlsUI {
       let fireLastX = 0;
       let fireLastY = 0;
 
-      r.fireBtn.addEventListener(
+      const resetFire = () => {
+        fireTouchId = null;
+        r.fireBtn.classList.remove('is-active');
+        input.setTouchHold('fire', false);
+      };
+      activeResetFns.push(resetFire);
+
+      listen(
+        r.fireBtn,
         'touchstart',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -304,7 +409,8 @@ export class TouchControlsUI {
         },
         { passive: false }
       );
-      r.fireBtn.addEventListener(
+      listen(
+        r.fireBtn,
         'touchmove',
         (e) => {
           if (this.isEditingLayout()) return;
@@ -326,19 +432,20 @@ export class TouchControlsUI {
         { passive: false }
       );
       const endFire = (e) => {
+        if (fireTouchId === null) return;
         for (const t of e.changedTouches) {
           if (t.identifier === fireTouchId) {
-            if (e.cancelable) e.preventDefault();
-            fireTouchId = null;
-            r.fireBtn.classList.remove('is-active');
-            input.setTouchHold('fire', false);
+            if (e.cancelable && e.target === r.fireBtn) e.preventDefault();
+            resetFire();
             break;
           }
         }
       };
-      r.fireBtn.addEventListener('touchend', endFire, { passive: false });
-      r.fireBtn.addEventListener('touchcancel', endFire, { passive: false });
-      r.fireBtn.addEventListener('mousedown', (e) => {
+      listen(r.fireBtn, 'touchend', endFire, { passive: false });
+      listen(r.fireBtn, 'touchcancel', endFire, { passive: false });
+      listen(win, 'touchend', endFire, { passive: true });
+      listen(win, 'touchcancel', endFire, { passive: true });
+      listen(r.fireBtn, 'mousedown', (e) => {
         if (this.isEditingLayout()) return;
         e.preventDefault();
         r.fireBtn.classList.add('is-active');
@@ -348,8 +455,9 @@ export class TouchControlsUI {
         r.fireBtn.classList.remove('is-active');
         input.setTouchHold('fire', false);
       };
-      r.fireBtn.addEventListener('mouseup', stopMouseFire);
-      r.fireBtn.addEventListener('mouseleave', stopMouseFire);
+      listen(r.fireBtn, 'mouseup', stopMouseFire);
+      listen(r.fireBtn, 'mouseleave', stopMouseFire);
+      listen(win, 'mouseup', stopMouseFire);
     }
 
     if (r.aimBtn) {
@@ -359,14 +467,15 @@ export class TouchControlsUI {
         const active = input.toggleTouchAim();
         r.aimBtn.classList.toggle('is-active', active);
       };
-      r.aimBtn.addEventListener('touchstart', onAimToggle, { passive: false });
-      r.aimBtn.addEventListener('click', (e) => {
+      listen(r.aimBtn, 'touchstart', onAimToggle, { passive: false });
+      listen(r.aimBtn, 'click', (e) => {
         if (e.detail > 0) onAimToggle(e);
       });
     }
 
     if (r.weaponModeEl) {
-      r.weaponModeEl.addEventListener(
+      listen(
+        r.weaponModeEl,
         'touchstart',
         (e) => {
           if (e.cancelable) e.preventDefault();
@@ -374,10 +483,22 @@ export class TouchControlsUI {
         },
         { passive: false }
       );
-      r.weaponModeEl.addEventListener('click', (e) => {
+      listen(r.weaponModeEl, 'click', (e) => {
         if (e.detail > 0) input.triggerTouchKey('KeyB');
       });
     }
+
+    const onVisChange = () => {
+      if (doc?.hidden) {
+        this._resetJoysticks?.();
+        input.clearTouchInput();
+      }
+    };
+    listen(doc, 'visibilitychange', onVisChange);
+    listen(win, 'blur', () => {
+      this._resetJoysticks?.();
+      input.clearTouchInput();
+    });
 
     bindTap(r.jumpBtn, 'Space');
     bindTap(r.reloadBtn, 'KeyR');
@@ -426,12 +547,10 @@ export class TouchControlsUI {
       if (r.fireLeftBtn) r.fireLeftBtn.hidden = !state.hasPrimaryAction;
       if (r.aimBtn) {
         r.aimBtn.hidden = !state.hasAimAction;
-        r.aimBtn.textContent = state.aimIcon || '🎯';
         r.aimBtn.classList.toggle('is-active', Boolean(state.aimActive));
       }
       if (r.reloadBtn) {
         r.reloadBtn.hidden = !(state.hasGun || state.canRefillCan);
-        r.reloadBtn.textContent = state.canRefillCan ? '💧' : '🔄';
       }
       if (r.modeBtn) {
         r.modeBtn.hidden = !state.canToggleMode;

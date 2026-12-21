@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getDifficultyShopPrice } from '../../config/difficulty.js';
 import { SHOP_CATALOG, SHOP_CATEGORIES } from '../../entities/ShopCatalog.js';
 import {
@@ -10,6 +10,7 @@ import {
   PARKING_SPAWN_TYPES,
 } from '../../ui/panels/StoreAndFarmingUI.js';
 import { defaultUIStore, useUISlice } from '../../ui/UIStore.js';
+import { ItemIcon } from '../common/ItemIcon.jsx';
 import { Modal } from '../common/Modal.jsx';
 
 const SELL_SPECS = [
@@ -29,6 +30,7 @@ function isOwnedUnique(item, ownership = {}) {
 export function StoreAndFarmingModal() {
   const shop = useUISlice('shop');
   const uiConfig = useUISlice('uiConfig');
+  const [tierFilter, setTierFilter] = useState('all');
   const stageRef = useRef(null);
   const actions = defaultUIStore.actions;
 
@@ -69,9 +71,13 @@ export function StoreAndFarmingModal() {
       );
     } else {
       list = filterCatalogItems(SHOP_CATALOG, shop.activeCategory, shop.searchQuery);
+      if (tierFilter !== 'all') {
+        const lvTarget = Number(tierFilter);
+        list = list.filter((item) => Math.max(1, Number(item.unlockLevel) || 1) === lvTarget);
+      }
     }
     return [...list].sort((a, b) => (Number(a.unlockLevel) || 1) - (Number(b.unlockLevel) || 1));
-  }, [isSellTab, isGarageTab, shop.activeTopTab, shop.activeFarmSubTab, shop.activeCategory, shop.searchQuery, ownership, itemCounts]);
+  }, [isSellTab, isGarageTab, shop.activeTopTab, shop.activeFarmSubTab, shop.activeCategory, shop.searchQuery, ownership, itemCounts, tierFilter]);
 
   const storeLevel = Math.max(1, Math.floor(Number(ownership.storeLevel) || 1));
   const activeItem = useMemo(
@@ -267,6 +273,25 @@ export function StoreAndFarmingModal() {
               aria-label="Search store and farming items"
               onChange={(e) => actions.onSetShopSearch?.(e.target.value)}
             />
+            {shop.activeTopTab === 'store' ? (
+              <div className="fs-tier-pills" role="group" aria-label="Filter by Store Level">
+                {[
+                  ['all', 'All'],
+                  ['1', 'Lv.1'],
+                  ['2', 'Lv.2'],
+                  ['3', 'Lv.3'],
+                ].map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`fs-tier-pill${tierFilter === val ? ' is-active' : ''}`}
+                    onClick={() => setTierFilter(val)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <span className="fs-store-notice" id="shop-location-notice" hidden={canBuyHere}>
               📍 Browse only — visit Supply Store [G] to buy or sell
             </span>
@@ -341,7 +366,9 @@ export function StoreAndFarmingModal() {
                   return (
                     <div key={spec.id} className="fs-sell-row">
                       <div className="fs-sell-row-left">
-                        <span className="fs-sell-row-icon">{spec.icon}</span>
+                        <span className="fs-sell-row-icon">
+                          <ItemIcon itemId={spec.id} icon={spec.icon} size="1.35em" />
+                        </span>
                         <div>
                           <div className="fs-sell-row-name">{spec.label}</div>
                           <div className="fs-sell-row-sub">
@@ -411,6 +438,9 @@ export function StoreAndFarmingModal() {
                     <div className="fs-card-name">
                       {isLevelLocked ? `🔒 Store Lv ${reqLevel}` : item.name}
                     </div>
+                    {!isLevelLocked && item.stats?.[0]?.[1] ? (
+                      <div className="fs-card-spec">{item.stats[0][1]}</div>
+                    ) : null}
                     <div className="fs-card-bottom">
                       {isGarageTab ? (
                         <>

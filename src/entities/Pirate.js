@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bindAnimationClips, playClipState } from '../lib/AnimationUtils.js';
+import { circleIntersectsObstacleXZ, resolveCircleObstacles } from '../lib/CollisionUtils.js';
 import { createHealthBarWidget } from '../lib/HealthBarWidget.js';
 import { shortestAngleDiff } from '../lib/MathUtils.js';
 import { stepPirateAI } from '../systems/pirates/PirateAI.js';
@@ -41,6 +42,7 @@ export class Pirate {
     this.boarded = false;
 
     this.attackCooldown = 0.6 + Math.random() * 0.6;
+    this._wasInMeleeRange = false;
     this.lootCooldown = 0;
     this.carriedLoot = {};
     this.carriedTotal = 0;
@@ -55,6 +57,7 @@ export class Pirate {
     this.aiState = 'Invasion';
     this.inSwimWater = false;
     this._swimClock = Math.random() * Math.PI * 2;
+    this._movePush = { x: 0, z: 0 };
     this._localDisposables = [];
 
     this.animRig = { mixer: null, actions: {}, currentState: null };
@@ -220,21 +223,19 @@ export class Pirate {
     if (!Number.isFinite(nextZ)) nextZ = this.mesh.position.z + nz * step;
 
     let blockedFenceId = null;
-    for (const obs of obstacles) {
-      if (!obs || obs.radius <= 0) continue;
-      const ox = nextX - obs.x;
-      const oz = nextZ - obs.z;
-      const minD = this.radius + obs.radius;
-      const dSq = ox * ox + oz * oz;
-      if (dSq < minD * minD) {
-        if (obs.fenceId) {
+    if (Array.isArray(obstacles)) {
+      for (let i = 0; i < obstacles.length; i += 1) {
+        const obs = obstacles[i];
+        if (!obs?.fenceId) continue;
+        if (circleIntersectsObstacleXZ(nextX, nextZ, this.radius + 0.1, obs)) {
           blockedFenceId = obs.fenceId;
+          break;
         }
-        const d = Math.sqrt(dSq) || 0.001;
-        nextX = obs.x + (ox / d) * minD;
-        nextZ = obs.z + (oz / d) * minD;
       }
     }
+    const resolved = resolveCircleObstacles(nextX, nextZ, this.radius, obstacles, this._movePush);
+    nextX = resolved.x;
+    nextZ = resolved.z;
 
     this.mesh.position.x = nextX;
     this.mesh.position.z = nextZ;

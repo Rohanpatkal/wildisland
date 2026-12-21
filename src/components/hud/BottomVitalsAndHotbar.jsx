@@ -27,6 +27,10 @@ export function BottomVitalsAndHotbar() {
   const enPct = Math.max(0, Math.min(100, (vitals.energy / Math.max(1, vitals.maxEnergy)) * 100));
   const ox = Math.round(vitals.oxygen);
   const oxPct = Math.max(0, Math.min(100, (vitals.oxygen / Math.max(1, vitals.maxOxygen)) * 100));
+  const arm = Math.round(vitals.armor || 0);
+  const armMax = Math.max(0, Math.round(vitals.maxArmor || 0));
+  const armLv = Math.max(0, Math.round(vitals.armorLevel || 0));
+  const armPct = armMax > 0 ? Math.max(0, Math.min(100, (arm / armMax) * 100)) : 0;
 
   let boostLabel = '⚡ BOOST';
   let boostSpeed = false;
@@ -62,6 +66,26 @@ export function BottomVitalsAndHotbar() {
           </div>
           <span className="vital-num" id="oxygen-text">
             {ox}
+          </span>
+        </div>
+
+        <div className="boost-row" id="armor-row" hidden={armMax <= 0 || arm <= 0}>
+          <span className="boost-badge is-armor" id="armor-badge">
+            🛡️ LV {armLv}
+          </span>
+          <div
+            className="pubg-boost-track"
+            id="armor-progressbar"
+            role="progressbar"
+            aria-label="Armor Vest Durability"
+            aria-valuemin={0}
+            aria-valuemax={armMax || 100}
+            aria-valuenow={arm}
+          >
+            <div className="pubg-armor-fill" id="armor-fill" style={{ width: `${armPct}%` }} />
+          </div>
+          <span className="vital-num" id="armor-text">
+            {arm}
           </span>
         </div>
 
@@ -119,25 +143,55 @@ export function BottomVitalsAndHotbar() {
       </div>
 
       <div id="selected-item-label" className="selected-item-caption" hidden={!inv.selectedLabel}>
-        {inv.slots[inv.selectedSlot]?.id === 'hoe' ? (
-          <>
-            <ItemIcon itemId="hoe" size="1.1em" /> {inv.slots[inv.selectedSlot]?.meta?.name || 'Farming Hoe'}
-          </>
-        ) : (
-          inv.selectedLabel
-        )}
+        {(() => {
+          const sel = inv.slots[inv.selectedSlot];
+          if (!sel) return inv.selectedLabel;
+          const sid = sel.id || sel.meta?.id;
+          const meta = sel.meta;
+          if (!meta) return inv.selectedLabel;
+          const waterSuffix =
+            meta.maxWater > 0 ? ` (${sel.water ?? meta.maxWater}/${meta.maxWater})` : '';
+          return (
+            <>
+              <ItemIcon itemId={sid} icon={meta.icon} size="1.15em" /> {meta.name}
+              {waterSuffix}
+            </>
+          );
+        })()}
       </div>
-      <div className="hotbar" id="hotbar" role="toolbar" aria-label="Hotbar">
-        {Array.from({ length: inv.hotbarSize }, (_, i) => (
-          <SlotButton
-            key={i}
-            index={i}
-            entry={inv.slots[i]}
-            keyHint={String(i + 1)}
-            selected={i === inv.selectedSlot}
-            onClick={(slot) => actions.onSelectHotbarSlot?.(slot)}
-          />
-        ))}
+      <div className="hotbar-row">
+        <button
+          id="hotbar-prev-btn"
+          className="hotbar-cycle-btn"
+          type="button"
+          aria-label="Previous hotbar slot"
+          onClick={() =>
+            actions.onSelectHotbarSlot?.((inv.selectedSlot - 1 + inv.hotbarSize) % inv.hotbarSize)
+          }
+        >
+          ◀
+        </button>
+        <div className="hotbar" id="hotbar" role="toolbar" aria-label="Hotbar">
+          {Array.from({ length: inv.hotbarSize }, (_, i) => (
+            <SlotButton
+              key={i}
+              index={i}
+              entry={inv.slots[i]}
+              keyHint={String(i + 1)}
+              selected={i === inv.selectedSlot}
+              onClick={(slot) => actions.onSelectHotbarSlot?.(slot)}
+            />
+          ))}
+        </div>
+        <button
+          id="hotbar-next-btn"
+          className="hotbar-cycle-btn"
+          type="button"
+          aria-label="Next hotbar slot"
+          onClick={() => actions.onSelectHotbarSlot?.((inv.selectedSlot + 1) % inv.hotbarSize)}
+        >
+          ▶
+        </button>
       </div>
     </section>
   );

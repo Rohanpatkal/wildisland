@@ -153,6 +153,7 @@ export class CharacterWeaponPose {
     recoilTimer = 0,
     recoilDuration = 0.12,
     celebrating = false,
+    sprinting = false,
   } = {}) {
     const isGun = equippedId === 'rifle' || equippedId === 'pistol';
     const isTool = equippedId === 'axe' || equippedId === 'pickaxe' || equippedId === 'hoe' || equippedId === 'wateringcan' || equippedId === 'sickle' || equippedId === 'hammer';
@@ -187,6 +188,15 @@ export class CharacterWeaponPose {
         : 0;
 
     if (equippedId === 'rifle') {
+      if (sprinting && kick === 0) {
+        // Two-handed tactical sprint cradle across chest (matches shooter locomotion)
+        this._blendBone('Torso', [0.14, -0.26, 0], blend * 0.78);
+        this._blendBone('Arm_R', [0.78, -0.24, 0.34], blend);
+        this._blendBone('Forearm_R', [0.84, 0.08, 0.12], blend);
+        this._blendBone('Arm_L', [0.92, 0.34, -0.66], blend);
+        this._blendBone('Forearm_L', [0.94, 0.36, -0.28], blend);
+        return;
+      }
       this._blendBone('Torso', [-0.10 - aimPitch * 0.22 + 0.09 * kick, -0.16, 0], blend * 0.72);
       this._blendBone('Arm_R', [0.96 + aimPitch * 0.72 + 0.20 * kick, 0.06, 0.18], blend);
       this._blendBone('Forearm_R', [0.61 + aimPitch * 0.12 + 0.16 * kick, 0, 0], blend);

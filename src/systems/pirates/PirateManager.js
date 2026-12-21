@@ -31,6 +31,7 @@ export class PirateManager {
     this.scene = scene;
     this.assets = assets;
     this.configManager = options.configManager || defaultConfigManager;
+    this.performance = options.performanceManager || null;
 
     this.state = 'Idle';
     this.phaseTimer = PIRATE_RAID_CONFIG.initialDelaySeconds;
@@ -223,6 +224,9 @@ export class PirateManager {
       fenceHit: false,
       fenceDestroyed: false,
       cannonExplosion: false,
+      raidWarning: false,
+      pirateLanding: false,
+      pirateAttack: false,
       rewards: null,
       killedZombies: [],
       stateChanged: false,
@@ -270,6 +274,7 @@ export class PirateManager {
       this.state = 'Warning';
       this.phaseTimer = PIRATE_RAID_CONFIG.warningSeconds;
       result.stateChanged = true;
+      result.raidWarning = true;
       result.banners.push(
         `☠️ PIRATE RAID WARNING! ${this.activeFaction.name} (${this.activeFaction.difficulty}) approaching in ${PIRATE_RAID_CONFIG.warningSeconds}s!`
       );
@@ -286,6 +291,7 @@ export class PirateManager {
       this.state = 'Invasion';
       this.phaseTimer = this.activeFaction.raidDuration || 110;
       result.stateChanged = true;
+      result.pirateLanding = true;
       result.banners.push(`🏴‍☠️ Pirates Attack! Defend your island!`);
     }
 
@@ -299,16 +305,34 @@ export class PirateManager {
       for (let i = this.pirates.length - 1; i >= 0; i -= 1) {
         const p = this.pirates[i];
         const wasDead = p.dead;
+        const dxP = playerPos ? playerPos.x - p.mesh.position.x : 0;
+        const dzP = playerPos ? playerPos.z - p.mesh.position.z : 0;
+        const distSqP = dxP * dxP + dzP * dzP;
+
+        if (this.performance && !this.performance.shouldShowHpBar(distSqP) && p.hpWidget) {
+          p.hpWidget.setVisible(false);
+        }
+
+        if (!p.dead && this.performance && !this.performance.shouldUpdateAi(distSqP, i)) {
+          p._lodAccumDt = (p._lodAccumDt || 0) + dt;
+          if (p.mixer && !reducedMotion) p.mixer.update(dt);
+          if (p.aiState === 'Looting') hasLooterActive = true;
+          if (p.aiState === 'Combat') hasCombatActive = true;
+          continue;
+        }
+        const stepDt = Math.min(0.16, dt + (p._lodAccumDt || 0));
+        p._lodAccumDt = 0;
+
         const pObs = world?.queryNearbyObstacles
           ? world.queryNearbyObstacles(p.mesh.position.x, p.mesh.position.z, 3.6, this._nearbyObs)
           : (world?.obstacles || []);
-        const pRes = p.update(dt, {
+        const pRes = p.update(stepDt, {
           raidPhase: this.state,
           playerPos: playerPos || this._defaultPlayerPos,
           obstacles: pObs,
           peers: this.pirates,
           boatPos,
-          getFloorY: world ? (x, z) => world.getFloorY(x, z) : null,
+          getFloorY: world ? (x, z, refY = null) => world.getFloorY(x, z, refY) : null,
           lootTargets,
           onStealLoot: (pirate, target) =>
             this._handlePirateSteal(pirate, target, storage, farm, world, result.banners),
@@ -320,6 +344,7 @@ export class PirateManager {
 
         if (pRes.playerDamage > 0) {
           result.playerDamage += pRes.playerDamage;
+          result.pirateAttack = true;
         }
         if (pRes.killedZombie) {
           result.killedZombies.push(pRes.killedZombie);

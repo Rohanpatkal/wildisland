@@ -3,9 +3,10 @@ import * as THREE from 'three';
 
 import { Inventory } from '../../src/entities/Inventory.js';
 import { Player } from '../../src/entities/Player.js';
-import { applyRespawnPenalties, SurvivalSystem } from '../../src/systems/player/SurvivalSystem.js';
+import { applyRespawnPenalties, DEATH_DROP_DESPAWN_SECONDS, extractDeathDrops, SurvivalSystem } from '../../src/systems/player/SurvivalSystem.js';
 import { CameraController } from '../../src/core/CameraController.js';
 import { ConfigManager } from '../../src/core/ConfigManager.js';
+import { ResourceDrop } from '../../src/entities/ResourceNode.js';
 import { EventManager } from '../../src/core/EventManager.js';
 
 const configManager = new ConfigManager();
@@ -99,25 +100,44 @@ assert.equal(viewRes.camUnderwater, false);
 assert.ok(camCtrl.currentFov < 60 && camCtrl.currentFov >= 42);
 assert.ok(Number.isFinite(cam.position.x) && cam.position.y >= 0.34);
 
-// 7. Respawn penalties: Half Health (50%), Zombie (-5% -> 45%), Pirate (-10% items)
+// 7. Respawn recovery (always 50% HP, physical death drop with 5-minute TTL) + 3-Level Armor Vests
 const invPenalty = new Inventory();
 invPenalty.addItem('wood', 20);
 invPenalty.addItem('crop', 10);
 
 player.reset();
-const otherRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'oxygen' });
+const otherRespawn = applyRespawnPenalties({ player, deathCause: 'oxygen' });
 assert.equal(otherRespawn.health, 50, 'Default death must respawn with half health (50/100)');
 assert.equal(otherRespawn.lostItems, 0);
 
 player.reset();
-const zombieRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'zombie' });
-assert.equal(zombieRespawn.health, 45, 'Zombie death must lose extra 5% health (45/100)');
+const zombieRespawn = applyRespawnPenalties({ player, deathCause: 'zombie' });
+assert.equal(zombieRespawn.health, 50, 'Zombie death must also respawn with half health (no permanent -5% penalty)');
 assert.equal(zombieRespawn.lostItems, 0);
 
-player.reset();
-const pirateRespawn = applyRespawnPenalties({ player, inventory: invPenalty, deathCause: 'pirate' });
-assert.equal(pirateRespawn.health, 50, 'Pirate death must respawn with half health (50/100)');
-assert.equal(pirateRespawn.lostItems, 3, 'Pirate death must remove 10% of 30 items (3 lost)');
+const droppedRes = extractDeathDrops(invPenalty, 0.1);
+assert.equal(droppedRes.droppedCount, 3, '10% of 30 items should be extracted as physical drops');
 assert.equal(invPenalty.getItemCount('wood') + invPenalty.getItemCount('crop'), 27);
+const physDrop = new ResourceDrop(droppedRes.droppedItems[0].id, droppedRes.droppedItems[0].count, 2, 0, 2, null, {
+  ttl: DEATH_DROP_DESPAWN_SECONDS,
+});
+assert.equal(physDrop.ttl, 300);
+assert.equal(physDrop.expired, false);
+physDrop.update(299, 1, new THREE.Vector3(20, 0, 20), true);
+assert.equal(physDrop.expired, false);
+physDrop.update(2, 3, new THREE.Vector3(20, 0, 20), true);
+assert.equal(physDrop.expired, true, 'Death drops must expire cleanly after 5 minutes (300s)');
+
+// 8. 3-Level Armor Vests damage reduction
+player.reset();
+player.equipArmor(1, 50);
+player.takeDamage(20);
+assert.equal(player.health, 85, 'Lv1 Vest must block 25% of 20 dmg (5 absorbed, 15 HP lost)');
+assert.equal(player.armor, 45);
+player.equipArmor(3, 140);
+player.damageCooldown = 0;
+player.takeDamage(20);
+assert.equal(player.health, 77, 'Lv3 Vest must block 58% (~12 absorbed, 8 HP lost)');
+assert.equal(player.armor, 128);
 
 console.log('ALL PHASE 4 STEP 1 (PLAYER / SURVIVAL / CAMERA) TESTS PASSED');

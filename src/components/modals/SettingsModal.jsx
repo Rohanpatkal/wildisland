@@ -14,9 +14,11 @@ export function SettingsModal() {
   const g = data.graphics || {};
   const s = data.sensitivity || {};
   const c = data.controls || {};
+  const a = data.audio || {};
   const activeTab = settings.activeTab || 'graphics';
 
   const applySetting = (type, value) => actions.onApplySettingsAction?.({ type, value });
+  const applyAudio = (key, value) => actions.onApplySettingsAction?.({ type: 'audio', key, value });
 
   return (
     <>
@@ -36,7 +38,7 @@ export function SettingsModal() {
           <div className="controls-header-actions">
             <button
               id="settings-back"
-              className="secondary-button menu-opt-btn"
+              className="secondary-button menu-opt-btn modal-close-btn"
               type="button"
               onClick={() => actions.onBackToMenuFromSettings?.()}
             >
@@ -44,11 +46,11 @@ export function SettingsModal() {
             </button>
             <button
               id="settings-close"
-              className="hud-button"
+              className="hud-button modal-close-btn"
               type="button"
               onClick={() => actions.onToggleSettings?.()}
             >
-              Close
+              ✕ Close
             </button>
           </div>
         </div>
@@ -56,6 +58,7 @@ export function SettingsModal() {
         <div className="settings-tabs" id="settings-tabs" role="tablist">
           {[
             ['graphics', '🎨 Graphics'],
+            ['audio', '🔊 Audio'],
             ['sensitivity', '🎯 Sensitivity'],
             ['controls', '🎮 Control Layout'],
           ].map(([tabId, label]) => (
@@ -247,6 +250,92 @@ export function SettingsModal() {
                 <span>↕️ Invert Vertical Look (Y)</span>
               </label>
             </div>
+          </div>
+        </section>
+
+        <section
+          id="settings-tab-audio"
+          className="settings-pane"
+          hidden={activeTab !== 'audio'}
+        >
+          <div className="settings-preset-row">
+            <span>Audio Output</span>
+            <div className="settings-pills">
+              <button
+                id="set-audio-muted"
+                type="button"
+                className={`settings-pill${a.muted ? ' is-active' : ''}`}
+                onClick={() => applyAudio('muted', !a.muted)}
+              >
+                {a.muted ? '🔇 Muted (Tap to Unmute)' : '🔊 Audio Enabled'}
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-grid">
+            <label className="admin-control">
+              <div className="admin-label-row">
+                <span>🔊 Master Volume</span>
+                <strong id="set-audio-master-val">{Math.round((a.master ?? 0.85) * 100)}%</strong>
+              </div>
+              <input
+                id="set-audio-master"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round((a.master ?? 0.85) * 100)}
+                onChange={(e) => applyAudio('master', Number(e.target.value) / 100)}
+              />
+            </label>
+
+            <label className="admin-control">
+              <div className="admin-label-row">
+                <span>🎵 Music Volume</span>
+                <strong id="set-audio-music-val">{Math.round((a.music ?? 0.35) * 100)}%</strong>
+              </div>
+              <input
+                id="set-audio-music"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round((a.music ?? 0.35) * 100)}
+                onChange={(e) => applyAudio('music', Number(e.target.value) / 100)}
+              />
+            </label>
+
+            <label className="admin-control">
+              <div className="admin-label-row">
+                <span>💥 Sound Effects</span>
+                <strong id="set-audio-sfx-val">{Math.round((a.sfx ?? 0.9) * 100)}%</strong>
+              </div>
+              <input
+                id="set-audio-sfx"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round((a.sfx ?? 0.9) * 100)}
+                onChange={(e) => applyAudio('sfx', Number(e.target.value) / 100)}
+              />
+            </label>
+
+            <label className="admin-control">
+              <div className="admin-label-row">
+                <span>🌊 Environment</span>
+                <strong id="set-audio-env-val">{Math.round((a.environment ?? 0.65) * 100)}%</strong>
+              </div>
+              <input
+                id="set-audio-env"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round((a.environment ?? 0.65) * 100)}
+                onChange={(e) => applyAudio('environment', Number(e.target.value) / 100)}
+              />
+            </label>
           </div>
         </section>
 

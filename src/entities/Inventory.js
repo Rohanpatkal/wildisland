@@ -79,6 +79,9 @@ export class Inventory {
         if (meta.maxWater > 0) {
           slot.water = meta.maxWater;
         }
+        if (id === 'wheatseed') {
+          slot.seeds = 5;
+        }
         this.slots[i] = slot;
         remaining -= add;
       }
@@ -110,6 +113,27 @@ export class Inventory {
     const added = Math.max(0, meta.maxWater - cur);
     entry.water = meta.maxWater;
     return { added, water: entry.water, maxWater: meta.maxWater };
+  }
+
+  /**
+   * Consumes 1 seed plant charge from the selected `wheatseed` bag (each bag plants 5 wheat crops).
+   */
+  consumeSelectedSeed(seedsPerBag = 5) {
+    const entry = this.slots[this.selectedSlot];
+    if (!entry || entry.id !== 'wheatseed' || entry.count <= 0) return null;
+    const cur = Number.isFinite(entry.seeds) ? entry.seeds : seedsPerBag;
+    const next = cur - 1;
+    if (next <= 0) {
+      entry.count -= 1;
+      if (entry.count <= 0) {
+        this.slots[this.selectedSlot] = null;
+        return { consumed: true, seedsLeft: 0, bagsLeft: 0 };
+      }
+      entry.seeds = seedsPerBag;
+      return { consumed: true, seedsLeft: seedsPerBag, bagsLeft: entry.count };
+    }
+    entry.seeds = next;
+    return { consumed: true, seedsLeft: next, bagsLeft: entry.count };
   }
 
   swapSlots(fromIndex, toIndex) {
@@ -192,7 +216,7 @@ export class Inventory {
   }
 
   /**
-   * Removes a percentage of total item units across inventory (e.g. 10% on pirate death).
+   * Extracts a percentage of total item units across inventory (e.g. 10% on death to drop on ground).
    * Prefers stackable/multi-count slots first so unique 1-count tools are spared when possible.
    */
   removePercentageOfItems(fraction = 0.1) {
@@ -202,9 +226,10 @@ export class Inventory {
       if (slot && slot.count > 0) totalUnits += slot.count;
     }
     if (totalUnits <= 0 || frac <= 0) {
-      return { lostCount: 0, remainingCount: totalUnits };
+      return { lostCount: 0, remainingCount: totalUnits, droppedItems: [] };
     }
     const toLose = Math.min(totalUnits, Math.max(1, Math.round(totalUnits * frac)));
+    const droppedMap = new Map();
     let removed = 0;
     while (removed < toLose) {
       const multiSlots = [];
@@ -218,12 +243,15 @@ export class Inventory {
       const pool = multiSlots.length > 0 ? multiSlots : anySlots;
       if (pool.length === 0) break;
       const pickIdx = pool[Math.floor(Math.random() * pool.length)];
-      this.slots[pickIdx].count -= 1;
-      if (this.slots[pickIdx].count <= 0) {
+      const picked = this.slots[pickIdx];
+      droppedMap.set(picked.id, (droppedMap.get(picked.id) || 0) + 1);
+      picked.count -= 1;
+      if (picked.count <= 0) {
         this.slots[pickIdx] = null;
       }
       removed += 1;
     }
-    return { lostCount: removed, remainingCount: totalUnits - removed };
+    const droppedItems = Array.from(droppedMap, ([id, count]) => ({ id, count }));
+    return { lostCount: removed, remainingCount: totalUnits - removed, droppedItems };
   }
 }

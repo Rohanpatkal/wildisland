@@ -43,6 +43,7 @@ export class RemotePlayer {
     if (weaponModels.hoe) this.weaponModels.hoe = weaponModels.hoe;
     if (weaponModels.wateringcan) this.weaponModels.wateringcan = weaponModels.wateringcan;
     if (weaponModels.sickle) this.weaponModels.sickle = weaponModels.sickle;
+    if (weaponModels.hammer) this.weaponModels.hammer = weaponModels.hammer;
     for (const wm of Object.values(this.weaponModels)) {
       wm.visible = false;
       this.weaponMount.add(wm);
@@ -184,7 +185,29 @@ export class RemotePlayer {
     if (!state) return;
     if (state.name) this.name = state.name;
     if (state.x !== undefined && state.y !== undefined && state.z !== undefined) {
-      this.targetPos.set(Number(state.x), Number(state.y), Number(state.z));
+      const nx = Number(state.x);
+      const ny = Number(state.y);
+      const nz = Number(state.z);
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this._hasFirstPos && this._lastNetAtMs > 0) {
+        const dtNet = Math.max(0.02, Math.min(0.45, (nowMs - this._lastNetAtMs) / 1000));
+        const vx = (nx - this.targetPos.x) / dtNet;
+        const vz = (nz - this.targetPos.z) / dtNet;
+        const spd = Math.hypot(vx, vz);
+        if (spd <= 22) {
+          this._netVelX = vx;
+          this._netVelZ = vz;
+        } else {
+          this._netVelX = 0;
+          this._netVelZ = 0;
+        }
+      } else {
+        this.mesh.position.set(nx, ny, nz);
+        this._hasFirstPos = true;
+      }
+      this._lastNetAtMs = nowMs;
+      this._netSinceUpdate = 0;
+      this.targetPos.set(nx, ny, nz);
     }
     if (state.yaw !== undefined) this.targetYaw = Number(state.yaw) || 0;
     if (state.aimPitch !== undefined) this.targetAimPitch = Number(state.aimPitch) || 0;
@@ -231,7 +254,14 @@ export class RemotePlayer {
   }
 
   update(dt, reducedMotion = false) {
-    const alpha = reducedMotion ? 1 : Math.min(1, dt * 14);
+    this._netSinceUpdate = (this._netSinceUpdate || 0) + dt;
+    if (!reducedMotion && this._netSinceUpdate < 0.24 && (this._netVelX || this._netVelZ)) {
+      const decay = Math.exp(-3.5 * this._netSinceUpdate);
+      this.targetPos.x += this._netVelX * decay * dt;
+      this.targetPos.z += this._netVelZ * decay * dt;
+    }
+
+    const alpha = reducedMotion ? 1 : Math.min(1, dt * 16);
     if (this.mesh.position.distanceToSquared(this.targetPos) > 100) {
       this.mesh.position.copy(this.targetPos);
     } else {
@@ -271,6 +301,7 @@ export class RemotePlayer {
       recoilTimer: this.recoilTimer,
       recoilDuration: this.recoilDuration,
       celebrating: this.targetAnimState === 'Celebrate',
+      sprinting: this.targetAnimState === 'Run',
     });
   }
 

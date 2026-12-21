@@ -342,7 +342,7 @@ export class FarmSystem {
       const alignEW = Math.abs(Math.sin(tractorYaw)) > Math.abs(Math.cos(tractorYaw));
       plot = this._createPlot(key, gx, gz, y, alignEW);
       this.plots.set(key, plot);
-      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
+      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.78);
       this._spawnBurst(gx, y + 0.12, gz, 0x6b4423, 10, 2.3);
       return 'tilled';
     }
@@ -381,7 +381,18 @@ export class FarmSystem {
 
     this.scene?.remove?.(plot.group);
     this.plots.delete(key);
-    world?.restoreFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
+    const clearRadius = this.plotSize * 0.78;
+    world?.restoreFoliageInBounds?.(gx, gz, clearRadius);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = gx + dx * this.plotSize;
+        const nz = gz + dz * this.plotSize;
+        if (this.plots.has(this._key(nx, nz))) {
+          world?.clearFoliageInBounds?.(nx, nz, clearRadius);
+        }
+      }
+    }
     this._spawnBurst(gx, plot.y + 0.14, gz, 0x4ade80, 10, 1.8);
     return true;
   }
@@ -560,7 +571,7 @@ export class FarmSystem {
         this._buildRipeCrops(plot);
       }
       this.plots.set(key, plot);
-      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.56);
+      world?.clearFoliageInBounds?.(gx, gz, this.plotSize * 0.78);
     }
   }
 

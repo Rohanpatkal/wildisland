@@ -26,5 +26,22 @@
     "arrowRange": 18.5,
     "aimSpreadRad": 0.28,
     "fireInterval": 2.6
+  },
+  "boss": {
+    "maxHealth": 280,
+    "speedMin": 2.35,
+    "speedVar": 0.25,
+    "damage": 18,
+    "attackRange": 2.35,
+    "chargeRange": 10.5,
+    "chargeMinDist": 4.2,
+    "chargeSpeedMult": 2.35,
+    "chargeTelegraph": 0.72,
+    "chargeDuration": 0.85,
+    "chargeCooldown": 6.2,
+    "slamRadius": 3.4,
+    "slamDamage": 22,
+    "slamCooldown": 4.6,
+    "scale": 1.55
   }
 }

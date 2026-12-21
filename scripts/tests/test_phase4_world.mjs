@@ -90,7 +90,7 @@ assert.ok(collector.mixer && collector.actions.Idle && collector.actions.Operate
 assert.equal(collector.animRig.currentState, 'Idle');
 assert.equal(collector.level, 1);
 assert.equal(collector.maxFuel, 100);
-assert.equal(collector.cycleSeconds, 270);
+assert.equal(collector.cycleSeconds, 75);
 
 assert.equal(collector.addFuel(2), 2);
 assert.equal(collector.fuel, 100);
@@ -101,14 +101,15 @@ assert.equal(collector._splashPool.some((p) => p.mesh.visible), true, 'Underwate
 assert.equal(collector._sandPool.some((p) => p.mesh.visible), true, 'Chute falling sand particles animate while dredging');
 assert.equal(collector._sandBankMesh.visible, true, 'Continuous shore sandbank grows between mesh rebuild steps');
 
-// Advance past 12.5% to verify progressive step expansion (1/8 -> +0.75m)
-const stepRes = collector.update(34, false);
+// Advance past 12.5% to verify progressive step expansion (1/8 -> +0.75m) & dredging loot on step 2
+const stepRes = collector.update(9.4, false);
 assert.ok(stepRes.stepExpansion && stepRes.stepExpansion.step === 1);
 assert.equal(stepRes.stepExpansion.boost, 0.75);
 world.applyProgressiveExpansion(stepRes.stepExpansion);
 assert.equal(world.expansions.length, 1);
-const step2Res = collector.update(34, false);
+const step2Res = collector.update(9.4, false);
 assert.ok(step2Res.stepExpansion && step2Res.stepExpansion.step === 2);
+assert.ok(step2Res.dredgingLoot && step2Res.dredgingLoot.itemId === 'coin', 'Dredging Step 2 washes up sea coins');
 world.applyProgressiveExpansion(step2Res.stepExpansion);
 assert.equal(world.expansions.length, 1, 'Progressive steps mutate the single sector expansion entry in place');
 assert.equal(world.expansions[0].boost, 1.5);
@@ -116,15 +117,15 @@ assert.equal(world.expansions[0].boost, 1.5);
 collector.update(0.2, true);
 assert.equal(collector._smokePool.every((p) => !p.mesh.visible), true, 'Reduced motion hides particle pools');
 
-// Upgrade Lv 1 -> Lv 2 -> Lv 3: increases fuel capacity (200 -> 300) and dredging speed (180s -> 120s)
+// Upgrade Lv 1 -> Lv 2 -> Lv 3: increases fuel capacity (200 -> 300) and dredging speed (52s -> 34s)
 assert.equal(collector.upgrade(), true);
 assert.equal(collector.level, 2);
 assert.equal(collector.maxFuel, 200);
-assert.equal(collector.cycleSeconds, 180);
+assert.equal(collector.cycleSeconds, 52);
 assert.equal(collector.upgrade(), true);
 assert.equal(collector.level, 3);
 assert.equal(collector.maxFuel, 300);
-assert.equal(collector.cycleSeconds, 120);
+assert.equal(collector.cycleSeconds, 34);
 assert.equal(collector.upgrade(), false);
 
 const scShop = SHOP_CATALOG.find((i) => i.id === 'sandcollector');
@@ -204,5 +205,12 @@ assert.equal(world.upgradeFenceToStone(wf.id), true);
 assert.equal(wf.tier, 'stone');
 assert.equal(wf.maxHealth, 360);
 assert.equal(wf.health, 360);
+
+// Verify player can stand on top of rock platforms when jumping onto them
+const firstRock = world.rockPlatforms[0];
+assert.ok(firstRock && firstRock.rockTopY > 0.3, 'World should expose rock platforms with rockTopY');
+const lowY = world.getFloorY(firstRock.x, firstRock.z, 0);
+const topY = world.getFloorY(firstRock.x, firstRock.z, firstRock.rockTopY + 0.1);
+assert.ok(topY >= firstRock.rockTopY - 0.05 && topY > lowY + 0.25, 'Player jumped onto rock must stand atop rockTopY');
 
 console.log('ALL PHASE 4 STEP 7 (WORLD / WATCHTOWER / OCEAN SHADER / INSTANCED PROPS) TESTS PASSED');

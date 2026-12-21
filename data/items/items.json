@@ -113,7 +113,7 @@
     "name": "Wheat Seed Bag",
     "icon": "🌰",
     "maxStack": 5,
-    "description": "Plant directly on tilled soil (LMB) or load Tractor Seed Drill (R · 1 bag = 1 plot)"
+    "description": "1 bag plants 5 Wheat crops on tilled soil (LMB) or loads +5 seeds into Tractor Seed Drill (R)"
   },
   "sapling": {
     "id": "sapling",

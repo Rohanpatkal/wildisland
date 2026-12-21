@@ -20,6 +20,7 @@ export class HUD {
 
     this.bannerTimer = null;
     this.hitMarkerTimer = null;
+    this.damageFlashTimer = null;
     this.lastShopState = { coins: 100, ownership: {}, inventory: null };
     this.lastInventory = null;
     this._lastRadarAt = 0;
@@ -630,7 +631,8 @@ export class HUD {
     const kph = Math.round(Math.abs(data.speedMs || 0) * 3.6);
     const fuelPct = Math.round(data.fuelPct ?? 100);
     const healthPct = Math.round(data.healthPct ?? 100);
-    const key = `${data.mode || ''}:${kph}:${fuelPct}:${healthPct}`;
+    const gear = (data.speedMs || 0) > 0.25 ? 'FWD' : (data.speedMs || 0) < -0.25 ? 'REV' : 'P';
+    const key = `${data.mode || ''}:${kph}:${fuelPct}:${healthPct}:${gear}:${Math.round(data.equipBarPct ?? 0)}:${data.equipState || ''}`;
 
     if (!prev.visible || key !== this._lastVehKey || now - this._lastVehHudAt >= 100) {
       this._lastVehKey = key;
@@ -731,19 +733,31 @@ export class HUD {
     this.store.setSlice('crosshair', { visible: vis, spreadRatio, adsActive: ads });
   }
 
-  flashHitMarker(isHead = false) {
+  flashHitMarker(isHead = false, damage = 0) {
     if (this.hitMarkerTimer) clearTimeout(this.hitMarkerTimer);
-    this.store.setSlice('hitMarker', { visible: true, isHead: Boolean(isHead) });
+    this.store.setSlice('hitMarker', {
+      visible: true,
+      isHead: Boolean(isHead),
+      damage: Math.max(0, Math.round(Number(damage) || 0)),
+    });
     this.hitMarkerTimer = setTimeout(() => {
-      this.store.setSlice('hitMarker', { visible: false, isHead: false });
-    }, 140);
+      this.store.setSlice('hitMarker', { visible: false, isHead: false, damage: 0 });
+    }, 180);
+  }
+
+  flashDamageVignette() {
+    if (this.damageFlashTimer) clearTimeout(this.damageFlashTimer);
+    this.store.setSlice('damageFlash', { active: true });
+    this.damageFlashTimer = setTimeout(() => {
+      this.store.setSlice('damageFlash', { active: false });
+    }, 320);
   }
 
   setWeaponHUD(info) {
     this.store.setSlice('weapon', info ? { ...info } : null);
   }
 
-  setVitals(health, maxHealth, energy, maxEnergy, boostTier = 0) {
+  setVitals(health, maxHealth, energy, maxEnergy, boostTier = 0, armor = 0, maxArmor = 0, armorLevel = 0) {
     this.store.updateSlice('vitals', (prev) => ({
       ...prev,
       health,
@@ -751,6 +765,9 @@ export class HUD {
       energy,
       maxEnergy,
       boostTier,
+      armor,
+      maxArmor,
+      armorLevel,
     }));
   }
 
